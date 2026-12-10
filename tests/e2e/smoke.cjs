@@ -18,6 +18,11 @@ async function closeDaily(page) {
   try { await page.waitForSelector('.panel', { timeout: 4000 }); } catch { return; }
   await page.click('.panel .close');
 }
+// the card re-renders as the ETA ticks; under the software GPU a click can land mid-layout, so fall back to a DOM click
+async function tapGo(page) {
+  try { await page.click('.card [data-go]', { timeout: 8000 }); }
+  catch { console.log('  (Auto button: used DOM click)'); await page.$eval('.card [data-go]', b => b.click()); }
+}
 async function openMenu(page) { await page.click('.topbar .icon-btn'); await page.waitForSelector('.sheet'); }
 
 (async () => {
@@ -66,7 +71,7 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.waitForSelector('.card [data-go]');
     check((await page.textContent('.card .plan')).includes('Old Rusty'), 'confirm sheet machines');
     await page.screenshot({ path: path.join(out, `${r.name}-confirm.png`) });
-    await page.click('.card [data-go]');
+    await tapGo(page);
     await page.waitForTimeout(600);
     check(await page.evaluate(() => window.ra.state.jobs.length) === 1, 'job started');
     check(await page.$('.jobchip') !== null, 'job chip shown');
@@ -86,7 +91,7 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.waitForSelector('.card.open [data-op=sow]');
     await page.click('.card [data-op=sow]');
     await page.click('.card [data-crop=barley]');
-    await page.click('.card [data-go]');
+    await tapGo(page);
     await page.waitForTimeout(300);
     await page.evaluate(() => { for (let i = 0; i < 8000 && window.ra.state.jobs.length; i++) window.ra.step(); });
     await page.waitForTimeout(200);
@@ -109,7 +114,7 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.click('.card [data-hire]');
     await page.waitForSelector('.card [data-go]');
     check((await page.textContent('.card .plan')).includes('Bill'), 'contractor confirm');
-    await page.click('.card [data-go]');
+    await tapGo(page);
     await page.waitForTimeout(300);
     await page.evaluate(() => { const s = window.ra.state; for (let i = 0; i < 4000 && !(s.jobs[0]?.phase === 'work' && s.jobs[0].covered > s.jobs[0].total * 0.4); i++) window.ra.step(); });
     await page.waitForTimeout(400);

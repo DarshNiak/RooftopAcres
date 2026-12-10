@@ -59,7 +59,7 @@ i.coin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; ver
 .card .sub, .sheet .sub { margin: 2px 0 0; font-size: 13px; opacity: 0.75; }
 .card .state { margin: 10px 0; font-size: 14px; font-weight: 600; }
 .card .actions { display: flex; gap: 8px; }
-.card .actions button { flex: 1; }
+.card .actions button { flex: 1; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .card .close { border: none; background: transparent; }
 
 /* jobs (§7.6): chips under the presence strip, progress in the card, confirm sheet */
