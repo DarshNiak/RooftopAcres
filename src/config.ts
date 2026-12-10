@@ -1,7 +1,7 @@
 /** Game name: the only place it is defined (plus the menu text that reads it). */
 export const GAME_NAME = 'Rooftop Acres';
 export const STUDIO = 'RTE — Roof Top Entertainment';
-export const VERSION = '0.4.0-m4';
+export const VERSION = '0.5.0-3d';
 /** Simulation tick length (§3.3): 10 ticks per second. */
 export const TICK_MS = 100;
 export const FEATURES = {

@@ -200,6 +200,13 @@ function startGame(initial: GameState, rev: number, me: string) {
   };
 
   window.addEventListener('resize', () => world.resize());
+  // ?fps shows frame rate, resolution scale and draw calls (for checking phones)
+  if (new URLSearchParams(location.search).has('fps')) {
+    const el = document.createElement('div');
+    el.className = 'fps-meter';
+    document.body.append(el);
+    setInterval(() => { const st = world.stats; el.textContent = `${st.fps} fps · ×${st.pr.toFixed(2)} · ${st.calls} calls · ${Math.round(st.tris / 1000)}k tris`; }, 500);
+  }
 
   // ---- loop: fixed 10 Hz sim, render only when something changed (§2 idle throttling)
   let acc = 0, last = performance.now(), lastMinute = -1, lastRefresh = 0, lastAmbient = 0;

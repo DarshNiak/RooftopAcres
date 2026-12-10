@@ -436,7 +436,7 @@ export class Hud {
       if (k === 'members') { this.openMembers(); return; }
       if (k === 'settings') { this.openSettings(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M4: everything you do now sounds and sparkles — engines, gulls behind the plough, grain streams, coins flying to the wallet, music and birdsong. Sound levels are in ⚙️ Sound & settings.</p>${back}`;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');

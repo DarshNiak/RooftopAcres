@@ -1,9 +1,14 @@
-// Renderer: sky, ground chunks, depth-sorted objects, world-space labels.
-// Draws only when something changed ("idle throttling", §2).
+// 3D world renderer (three.js / WebGL). Same interface as the old 2D renderer, so the
+// sim, HUD, input and juice code do not change. A 2D overlay canvas on top draws the
+// crisp screen-space bits: field labels, place names, name tags, gauges, floaters.
+import {
+  BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
+  Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+} from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
-import { drawModel } from './models';
 import { Fx } from './fx';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
@@ -11,9 +16,14 @@ import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
 import { resultState } from '../sim/fields';
 import { Camera } from './camera';
-import { Ground } from './ground';
-import { BUILDINGS, drawBuilding, drawTree, generateTrees, type Building, type Tree } from './objects';
 import { PAL, shade } from './palette';
+import { Sky } from './sky';
+import { Terrain } from './terrain';
+import { Fields3D } from './fields3d';
+import { Props3D } from './props3d';
+import { Particles3D, type ExtraPoint } from './particles3d';
+import { VehicleObj, selectionRing } from './vehicles3d';
+import { setMaxAniso } from './textures';
 
 export interface FieldView {
   num: number; rect: Rect; owned: boolean; state: Field['state'];
@@ -29,10 +39,6 @@ function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop
     cropGreen: crop?.green ?? '#7DB84A', cropRipe: crop?.colour ?? '#E8C35A', cropRipeDark: shade(crop?.colour ?? '#E8C35A', -0.15),
   };
 }
-
-export function fieldViews(s: GameState): FieldView[] {
-  return s.fields.map(f => fieldView(s, f));
-}
 export function fieldView(s: GameState, f: Field): FieldView {
   const v = view(f, s, f.state, f.crop);
   // covered cells show the result while the job is on the field (incl. a harvester's silo trips)
@@ -44,272 +50,128 @@ export function fieldView(s: GameState, f: Field): FieldView {
   return v;
 }
 
-type Drawable = { depth: number; tree?: Tree; building?: Building };
+const mobile = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
 export class WorldRenderer {
   readonly cam = new Camera();
-  readonly ctx: CanvasRenderingContext2D;
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly overlay: HTMLCanvasElement;
+  private octx: CanvasRenderingContext2D;
   dpr = 1;
   dirty = true;
   selectedField: number | null = null;
   selectedVehicle: number | null = null;
   readonly fx = new Fx();
-  /** vehicle the camera follows (§20.1), until the user pans */
   follow: number | null = null;
-  /** previous-tick poses for interpolation (§3.3) */
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number }>();
   alpha = 1;
-  private ground: Ground;
-  private trees = generateTrees();
-  private sortedFor = -1;
-  private drawables: Drawable[] = [];
+  private sky: Sky;
+  private terrain: Terrain;
+  private fields: Fields3D;
+  private props: Props3D;
+  private particles: Particles3D;
+  private vobjs = new Map<number, VehicleObj>();
+  private ring = selectionRing();
+  /** full-screen multiply quad for the time-of-day grade */
+  private grade = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform vec3 uCol; void main() { gl_FragColor = vec4(uCol, 1.0); }',
+    uniforms: { uCol: { value: new Color('#ffffff') } },
+    depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
+    blending: CustomBlending, blendSrc: DstColorFactor, blendDst: ZeroFactor,
+  }));
+  private fieldFrame = new Group();
+  private t0 = performance.now();
+  private lastFrame = performance.now();
+  // adaptive resolution (§2: hold 60 fps on phones)
+  private maxPr: number;
+  pr: number;
+  private slow = 0; private fast = 0; private ema = 16.7;
+  /** frames per second over the last second */
+  fps = 60;
+  /** last frame's draw calls and triangles (debug) */
+  get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles, pr: this.pr, fps: this.fps }; }
+  private fpsN = 0; private fpsT = performance.now();
 
   constructor(readonly canvas: HTMLCanvasElement, private state: () => GameState) {
-    this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.ground = new Ground(() => fieldViews(this.state()));
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+    const r = this.renderer;
+    r.outputColorSpace = SRGBColorSpace;
+    r.toneMapping = NeutralToneMapping;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = PCFShadowMap;
+    setMaxAniso(Math.min(8, r.capabilities.getMaxAnisotropy()));
+    this.maxPr = Math.min(window.devicePixelRatio || 1, 2);
+    this.pr = this.maxPr;
+    const pmrem = new PMREMGenerator(r);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.sky = new Sky(this.scene, mobile);
+    this.terrain = new Terrain(this.scene);
+    this.fields = new Fields3D(this.scene);
+    this.props = new Props3D(this.scene, mobile);
+    this.particles = new Particles3D(this.scene);
+    this.scene.add(this.ring);
+    const fm = new MeshBasicMaterial({ color: '#FFF7E6', transparent: true, opacity: 0.95, depthWrite: false });
+    for (let i = 0; i < 4; i++) this.fieldFrame.add(new Mesh(new BoxGeometry(1, 1, 1), fm));
+    this.scene.add(this.fieldFrame);
+    // the grade quad sits right in front of the camera and draws last
+    this.grade.frustumCulled = false; this.grade.renderOrder = 100;
+    this.scene.add(this.grade);
+
+    this.overlay = document.createElement('canvas');
+    this.overlay.className = 'world-overlay';
+    canvas.after(this.overlay);
+    this.octx = this.overlay.getContext('2d')!;
     this.resize();
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = window.innerWidth, H = window.innerHeight;
-    this.canvas.width = Math.floor(W * this.dpr); this.canvas.height = Math.floor(H * this.dpr);
-    this.canvas.style.width = W + 'px'; this.canvas.style.height = H + 'px';
-    this.cam.W = W; this.cam.H = H;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.pr);
+    this.renderer.setSize(W, H, true);
+    this.overlay.width = Math.floor(W * this.dpr); this.overlay.height = Math.floor(H * this.dpr);
+    this.overlay.style.width = W + 'px'; this.overlay.style.height = H + 'px';
+    this.cam.setSize(W, H);
     this.dirty = true;
   }
-  invalidateFields(r?: Rect) { this.ground.invalidate(r); this.dirty = true; }
-  paintCells(fieldId: number, cells: number[]) {
-    const s = this.state();
-    const f = s.fields.find(f => f.id === fieldId);
-    if (f) { this.ground.paintCells(fieldView(s, f), cells); this.dirty = true; }
-  }
-  /** Remember poses before a sim step so rendering can interpolate. */
+  invalidateFields(_r?: Rect) { this.dirty = true; }
+  paintCells(_fieldId: number, _cells: number[]) { this.dirty = true; }
   snapshot() {
     for (const v of this.state().vehicles) this.prevPose.set(v.id, { x: v.pos.x, y: v.pos.y, dx: v.dir.x, dy: v.dir.y });
   }
-  /** Interpolated pose of a vehicle for drawing. */
   pose(v: Vehicle): { pos: { x: number; y: number }; dir: { x: number; y: number } } {
     const p = this.prevPose.get(v.id), a = this.alpha;
     if (!p || v.mode === 'parked') return { pos: v.pos, dir: v.dir };
     const dx = p.dx + (v.dir.x - p.dx) * a, dy = p.dy + (v.dir.y - p.dy) * a, l = Math.hypot(dx, dy) || 1;
     return { pos: { x: p.x + (v.pos.x - p.x) * a, y: p.y + (v.pos.y - p.y) * a }, dir: { x: dx / l, y: dy / l } };
   }
-  /** Anything moving that needs continuous redraw? */
-  get animating(): boolean {
-    return this.state().vehicles.some(v => v.mode !== 'parked') || this.follow !== null || this.fx.active;
-  }
-  /** Move the camera toward the followed vehicle. */
+  /** The 3D world always has something moving (wind, water): render every frame. */
+  get animating(): boolean { return true; }
+  get ambientMotion(): boolean { return true; }
   updateFollow(dt: number) {
     if (this.follow === null) return;
     const v = this.state().vehicles.find(v => v.id === this.follow);
     if (!v) { this.follow = null; return; }
     const p = this.pose(v).pos;
-    // far away (e.g. Bill arriving from town): jump there, then glide
     const far = Math.abs(p.x - this.cam.x) + Math.abs(p.y - this.cam.y) > 160;
     const t = far ? 1 : Math.min(1, dt * 4);
     this.cam.x += (p.x - this.cam.x) * t; this.cam.y += (p.y - this.cam.y) * t;
-    this.dirty = true;
+    this.cam.sync();
   }
-  /** Vehicle under a screen point (CSS px), nearest first. */
   vehicleAt(sx: number, sy: number): number | null {
-    let best: number | null = null, bd = Math.max(18, this.cam.k * 3);
+    let best: number | null = null, bd = Math.max(24, this.cam.k * 3.2);
     for (const v of this.state().vehicles) {
       const { pos } = this.pose(v);
-      const [x, y] = this.cam.toScreen(pos.x, pos.y, 1);
+      if (!this.cam.inFront(pos.x, pos.y, 1.5)) continue;
+      const [x, y] = this.cam.toScreen(pos.x, pos.y, 1.5);
       const d = Math.hypot(x - sx, y - sy);
       if (d < bd) { bd = d; best = v.id; }
     }
     return best;
   }
-
-  private sortDrawables() {
-    if (this.sortedFor === this.cam.rot) return;
-    const cam = this.cam;
-    this.drawables = [
-      ...this.trees.map(t => ({ depth: cam.depth(t.x, t.y), tree: t })),
-      ...BUILDINGS.map(b => ({ depth: cam.depth(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2), building: b })),
-    ].sort((a, b) => a.depth - b.depth);
-    this.sortedFor = cam.rot;
-  }
-
-  render() {
-    const { ctx, cam, dpr } = this;
-    this.dirty = false;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // 1. sky / valley edge
-    const sky = ctx.createLinearGradient(0, 0, 0, cam.H);
-    sky.addColorStop(0, '#BFE6FB'); sky.addColorStop(1, '#A9D98A');
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, cam.W, cam.H);
-
-    // 2. ground chunks in world space through the iso matrix
-    const view = cam.viewBounds(4);
-    const m = cam.matrix();
-    ctx.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
-    ctx.imageSmoothingEnabled = true;
-    const pk = cam.k * dpr; // device px per metre (horizontal)
-    this.ground.draw(ctx, view, Ground.resFor(pk));
-    // selection highlight
-    if (this.selectedField != null) {
-      const f = this.state().fields.find(f => f.num === this.selectedField);
-      if (f) {
-        ctx.strokeStyle = '#FFF7E6'; ctx.lineWidth = 2.2; ctx.setLineDash([3, 2]);
-        ctx.strokeRect(f.rect.x - 2.5, f.rect.y - 2.5, f.rect.w + 5, f.rect.h + 5); ctx.setLineDash([]);
-      }
-    }
-
-    // 3. objects + vehicles, depth sorted (vehicles merged into the static order), culled
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.fx.drawWaves(ctx, cam, this.state().fields);
-    this.sortDrawables();
-    const vb = cam.viewBounds(30);
-    const st = this.state();
-    const vehicles = st.vehicles
-      .map(v => ({ v, ...this.pose(v) }))
-      .filter(o => o.pos.x > vb.x && o.pos.x < vb.x + vb.w && o.pos.y > vb.y && o.pos.y < vb.y + vb.h)
-      .map(o => ({ ...o, depth: cam.depth(o.pos.x, o.pos.y) }))
-      .sort((a, b) => a.depth - b.depth);
-    let vi = 0;
-    const drawVehicle = (o: (typeof vehicles)[number]) => {
-      const sel = o.v.id === this.selectedVehicle;
-      if (sel) {
-        const [x, y] = cam.toScreen(o.pos.x, o.pos.y);
-        ctx.strokeStyle = '#FFF7E6'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 3]);
-        ctx.beginPath(); ctx.ellipse(x, y, 3.4 * cam.k, 1.7 * cam.k, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      }
-      drawModel(ctx, cam, o.v.model, o.pos, o.dir, { lowered: o.v.lowered });
-    };
-    for (const d of this.drawables) {
-      while (vi < vehicles.length && vehicles[vi].depth <= d.depth) drawVehicle(vehicles[vi++]);
-      if (d.tree) {
-        const t = d.tree;
-        if (t.x < vb.x || t.x > vb.x + vb.w || t.y < vb.y || t.y > vb.y + vb.h) continue;
-        drawTree(ctx, cam, t, pk, dpr);
-      } else if (d.building) {
-        const r = d.building.rect;
-        if (r.x + r.w < vb.x || r.x > vb.x + vb.w || r.y + r.h < vb.y || r.y > vb.y + vb.h) continue;
-        drawBuilding(ctx, cam, d.building);
-      }
-    }
-    while (vi < vehicles.length) drawVehicle(vehicles[vi++]);
-
-    // driver name tags (presence, §17): who is driving what
-    ctx.font = `700 ${Math.round(Math.max(10, Math.min(13, 8 + cam.zoom * 3)))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const o of vehicles) {
-      if (!o.v.user) continue;
-      const [x, y] = cam.toScreen(o.pos.x, o.pos.y, 4);
-      const w = ctx.measureText(o.v.user).width + 12;
-      ctx.fillStyle = colourFor(o.v.user);
-      ctx.beginPath(); ctx.roundRect(x - w / 2, y - 9, w, 18, 9); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(o.v.user, x, y + 0.5);
-    }
-
-    this.drawGrain(vehicles);
-    this.fx.draw(ctx, cam);
-    // 4. time of day (§22.7): colour grade + headlights at night
-    this.drawDaylight(vehicles);
-    // 5. world-space UI: field labels and place names, floating numbers
-    this.drawLabels();
-    this.fx.drawText(ctx, cam);
-  }
-
-  /** Ripening grain in view: wind waves keep moving (rendered at a lower rate). */
-  get ambientMotion(): boolean {
-    const v = this.cam.viewBounds(0);
-    return this.state().fields.some(f => (f.state === 'GROW3' || f.state === 'READY')
-      && f.rect.x < v.x + v.w && f.rect.x + f.rect.w > v.x && f.rect.y < v.y + v.h && f.rect.y + f.rect.h > v.y);
-  }
-
-  /** Grain streams from unloading harvesters into the silo, and tank gauges (§23 Unload). */
-  private drawGrain(vehicles: { v: Vehicle; pos: { x: number; y: number }; dir: { x: number; y: number } }[]) {
-    const { ctx, cam } = this;
-    const now = performance.now() / 1000;
-    for (const o of vehicles) {
-      const v = o.v, def = MACHINES[v.model];
-      if (v.kind !== 'harvester' || !v.tank) continue;
-      if (v.mode === 'unloading' && v.tank.litres > 0) {
-        // pipe swings out on the side facing the silo
-        const lx = -o.dir.y, ly = o.dir.x;
-        const side = (SILO_TOP.x - o.pos.x) * lx + (SILO_TOP.y - o.pos.y) * ly >= 0 ? 1 : -1;
-        const tip = { x: o.pos.x + lx * side * 3.6, y: o.pos.y + ly * side * 3.6 };
-        const [ax, ay] = cam.toScreen(tip.x, tip.y, 3.3);
-        const [bx, by] = cam.toScreen(SILO_TOP.x, SILO_TOP.y, SILO_TOP.z);
-        const [px, py] = cam.toScreen(o.pos.x, o.pos.y, 3.2);
-        ctx.strokeStyle = '#4A4540'; ctx.lineWidth = Math.max(2, cam.k * 0.3); ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ax, ay); ctx.stroke();
-        const cx = (ax + bx) / 2, cy = Math.min(ay, by) - 4 * cam.k;
-        const col = GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A';
-        for (let i = 0; i < 26; i++) {
-          const t = ((i / 26) + now * 1.6) % 1;
-          const x = (1 - t) * (1 - t) * ax + 2 * (1 - t) * t * cx + t * t * bx;
-          const y = (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * cy + t * t * by;
-          ctx.fillStyle = i % 3 ? col : shade(col, -0.2);
-          ctx.beginPath(); ctx.arc(x + Math.sin(i * 7.3) * 1.2, y, Math.max(1.2, cam.k * (0.22 - t * 0.08)), 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      // tank gauge above our harvesters
-      if (def.tank && def.tank < 1e8 && v.tank.litres > 0) {
-        const [x, y] = cam.toScreen(o.pos.x, o.pos.y, 6.2);
-        const w = 34, f = Math.min(1, v.tank.litres / def.tank);
-        ctx.fillStyle = '#FFF7E6'; ctx.strokeStyle = '#8A6A45'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(x - w / 2, y - 4, w, 8, 4); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = f >= 1 ? '#F06B5A' : '#E8C35A';
-        ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, y - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
-      }
-    }
-  }
-
-  private drawDaylight(vehicles: { v: Vehicle; pos: { x: number; y: number }; dir: { x: number; y: number } }[]) {
-    const { ctx, cam } = this;
-    const g = daylight(this.state().clock.minute);
-    if (g.a <= 0.001) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = `rgb(${g.r},${g.g},${g.b})`;
-    ctx.fillRect(0, 0, cam.W, cam.H);
-    // headlights once it's dark-ish (§22.7)
-    if (g.night > 0.3) {
-      ctx.globalCompositeOperation = 'lighter';
-      for (const o of vehicles) {
-        if (o.v.mode === 'parked' || o.v.kind === 'implement' || o.v.kind === 'trailer') continue;
-        const fx = o.pos.x + o.dir.x * 7, fy = o.pos.y + o.dir.y * 7;
-        const [x, y] = cam.toScreen(fx, fy);
-        const r = 7 * cam.k;
-        const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-        grad.addColorStop(0, `rgba(255,236,170,${0.45 * g.night})`); grad.addColorStop(1, 'rgba(255,236,170,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  private drawLabels() {
-    const { ctx, cam } = this;
-    const s = this.state();
-    const fs = Math.round(Math.max(10, Math.min(15, 9 + cam.zoom * 3)));
-    ctx.font = `700 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const f of s.fields) {
-      const [sx, sy] = cam.toScreen(f.rect.x + f.rect.w / 2, f.rect.y + f.rect.h / 2);
-      if (sx < -60 || sy < -30 || sx > cam.W + 60 || sy > cam.H + 30) continue;
-      const locked = f.unlockLevel > s.progression.level;
-      const text = f.owned ? `F${f.num} · Ours` : cam.zoom >= 0.8 ? `F${f.num} · ${locked ? '🔒 Lv ' + f.unlockLevel : fmt(f.price)}` : `F${f.num}`;
-      pill(ctx, sx, sy, text, f.owned ? s.flag.colour : locked ? '#8A8076' : PAL.outline, fs);
-    }
-    if (cam.zoom < 1.4) {
-      ctx.font = `800 ${fs + 1}px -apple-system, "Segoe UI", Roboto, sans-serif`;
-      for (const p of POIS) {
-        const [sx, sy] = cam.toScreen(p.rect.x + p.rect.w / 2, p.rect.y + p.rect.h / 2, 16);
-        if (sx < -80 || sy < -30 || sx > cam.W + 80 || sy > cam.H + 30) continue;
-        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(62,47,34,0.85)'; ctx.strokeText(p.name, sx, sy);
-        ctx.fillStyle = '#FFF7E6'; ctx.fillText(p.name, sx, sy);
-      }
-    }
-  }
-
-  /** World point → field number under it (or null). */
   fieldAt(x: number, y: number): number | null {
     for (const f of this.state().fields) {
       const r = f.rect;
@@ -317,10 +179,153 @@ export class WorldRenderer {
     }
     return null;
   }
+
+  private adapt(frameMs: number) {
+    if (frameMs > 200) return; // tab switch etc.
+    this.ema = this.ema * 0.9 + frameMs * 0.1;
+    if (this.ema > 19.5) { this.slow += frameMs; this.fast = 0; } else if (this.ema < 15) { this.fast += frameMs; this.slow = 0; } else { this.slow = 0; this.fast = 0; }
+    const minPr = mobile ? 0.8 : 1;
+    if (this.slow > 1200 && this.pr > minPr) { this.pr = Math.max(minPr, this.pr * 0.85); this.slow = 0; this.resize(); }
+    else if (this.fast > 5000 && this.pr < this.maxPr) { this.pr = Math.min(this.maxPr, this.pr + 0.1); this.fast = 0; this.resize(); }
+  }
+
+  render() {
+    const now = performance.now();
+    const frameMs = now - this.lastFrame, dt = Math.min(0.1, frameMs / 1000);
+    this.lastFrame = now;
+    this.adapt(frameMs);
+    this.fpsN++;
+    if (now - this.fpsT > 1000) { this.fps = Math.round(this.fpsN * 1000 / (now - this.fpsT)); this.fpsN = 0; this.fpsT = now; }
+    this.dirty = false;
+    const t = (now - this.t0) / 1000;
+    const s = this.state();
+    const cam = this.cam;
+    cam.update(dt);
+    cam.sync();
+
+    // sky, light, fog
+    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, cam.dist * 0.9);
+    const day = this.sky.state;
+    this.renderer.toneMappingExposure = day.exposure;
+    (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
+    this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
+    this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700;
+    this.terrain.update(t, day);
+    this.props.update(t, dt, day.night, cam.dist, cam.x, cam.y);
+    this.fields.setTime(t, Math.min(420, cam.dist * 1.6 + 80));
+    for (const f of s.fields) this.fields.sync(fieldView(s, f));
+
+    // vehicles
+    const seen = new Set<number>();
+    const extra: ExtraPoint[] = [];
+    const tip = new Vector3();
+    for (const v of s.vehicles) {
+      seen.add(v.id);
+      let o = this.vobjs.get(v.id);
+      if (!o || o.model !== v.model) { if (o) this.scene.remove(o.root); o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root); }
+      const p = this.pose(v);
+      o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP);
+      // grain stream from the pipe into the silo (§23 Unload)
+      if (v.kind === 'harvester' && v.mode === 'unloading' && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
+        const col = new Color(GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
+        const ax = tip.x, ay = tip.z, az = tip.y, bx = SILO_TOP.x, by = SILO_TOP.y, bz = SILO_TOP.z;
+        const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = Math.max(az, bz) + 3;
+        for (let i = 0; i < 80; i++) {
+          const u = ((i / 80) + t * 1.3) % 1;
+          const x = (1 - u) ** 2 * ax + 2 * (1 - u) * u * cx + u * u * bx;
+          const y = (1 - u) ** 2 * ay + 2 * (1 - u) * u * cy + u * u * by;
+          const z = (1 - u) ** 2 * az + 2 * (1 - u) * u * cz + u * u * bz;
+          const j = Math.sin(i * 7.3) * 0.18;
+          extra.push({ x: x + j, y: y - j, z, size: 0.3 + (i % 3) * 0.07, color: i % 3 ? col : dark, alpha: 1 });
+        }
+      }
+    }
+    for (const [id, o] of this.vobjs) if (!seen.has(id)) { this.scene.remove(o.root); this.vobjs.delete(id); }
+
+    // selection
+    const sel = this.selectedVehicle != null ? s.vehicles.find(v => v.id === this.selectedVehicle) : null;
+    this.ring.visible = !!sel;
+    if (sel) { const p = this.pose(sel).pos; this.ring.position.set(p.x, 0.15, p.y); this.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.05); }
+    const sf = this.selectedField != null ? s.fields.find(f => f.num === this.selectedField) : null;
+    this.fieldFrame.visible = !!sf;
+    if (sf) {
+      const r = sf.rect, pad = 1.6, th = 0.5, hgt = 0.35 + Math.sin(t * 3) * 0.08;
+      const parts: [number, number, number, number][] = [
+        [r.x + r.w / 2, r.y - pad, r.w + pad * 2 + th, th], [r.x + r.w / 2, r.y + r.h + pad, r.w + pad * 2 + th, th],
+        [r.x - pad, r.y + r.h / 2, th, r.h + pad * 2], [r.x + r.w + pad, r.y + r.h / 2, th, r.h + pad * 2],
+      ];
+      this.fieldFrame.children.forEach((m, i) => { const [x, y, w, h] = parts[i]; m.position.set(x, hgt / 2, y); m.scale.set(w, hgt, h); });
+    }
+
+    // particles
+    const pxScale = this.renderer.domElement.height / (2 * Math.tan((cam.three.fov / 2) * Math.PI / 180));
+    this.particles.update(this.fx, extra, pxScale, 0.35 + 0.65 * (1 - day.night * 0.8), { color: this.sky.fog.color, near: this.sky.fog.near, far: this.sky.fog.far });
+
+    this.renderer.render(this.scene, cam.three);
+    this.drawOverlay(s);
+  }
+
+  private drawOverlay(s: GameState) {
+    const ctx = this.octx, cam = this.cam, dpr = this.dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cam.W, cam.H);
+    const fs = Math.round(Math.max(10, Math.min(15, 9 + cam.zoom * 2.5)));
+    ctx.font = `700 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // field labels
+    for (const f of s.fields) {
+      const cx = f.rect.x + f.rect.w / 2, cy = f.rect.y + f.rect.h / 2;
+      if (!cam.inFront(cx, cy, 1)) continue;
+      const d = Math.hypot(cx - cam.three.position.x, cy - cam.three.position.z);
+      if (d > cam.dist * 3.2) continue;
+      const [sx, sy] = cam.toScreen(cx, cy, 1);
+      if (sx < -60 || sy < -30 || sx > cam.W + 60 || sy > cam.H + 30) continue;
+      const locked = f.unlockLevel > s.progression.level;
+      const text = f.owned ? `F${f.num} · Ours` : cam.zoom >= 0.8 ? `F${f.num} · ${locked ? '🔒 Lv ' + f.unlockLevel : fmt(f.price)}` : `F${f.num}`;
+      pill(ctx, sx, sy, text, f.owned ? s.flag.colour : locked ? '#8A8076' : PAL.outline, fs);
+    }
+    if (cam.zoom < 1.6) {
+      ctx.font = `800 ${fs + 1}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+      for (const p of POIS) {
+        const cx = p.rect.x + p.rect.w / 2, cy = p.rect.y + p.rect.h / 2;
+        if (!cam.inFront(cx, cy, 18)) continue;
+        const [sx, sy] = cam.toScreen(cx, cy, 18);
+        if (sx < -80 || sy < -30 || sx > cam.W + 80 || sy > cam.H + 30) continue;
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(62,47,34,0.85)'; ctx.lineJoin = 'round'; ctx.strokeText(p.name, sx, sy);
+        ctx.fillStyle = '#FFF7E6'; ctx.fillText(p.name, sx, sy);
+      }
+    }
+    // name tags and tank gauges
+    ctx.font = `700 ${Math.round(Math.max(10, Math.min(13, 8 + cam.zoom * 2)))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    for (const v of s.vehicles) {
+      const { pos } = this.pose(v);
+      const def = MACHINES[v.model];
+      const top = v.kind === 'harvester' ? 5.6 : 4;
+      if (!cam.inFront(pos.x, pos.y, top)) continue;
+      const [x, y] = cam.toScreen(pos.x, pos.y, top);
+      if (x < -50 || y < -30 || x > cam.W + 50 || y > cam.H + 30) continue;
+      let yy = y - 10;
+      if (def.tank && def.tank < 1e8 && v.tank && v.tank.litres > 0) {
+        const w = 34, f = Math.min(1, v.tank.litres / def.tank);
+        ctx.fillStyle = '#FFF7E6'; ctx.strokeStyle = '#8A6A45'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 4, w, 8, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = f >= 1 ? '#F06B5A' : '#E8C35A';
+        ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, yy - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
+        yy -= 16;
+      }
+      if (v.user) {
+        const w = ctx.measureText(v.user).width + 12;
+        ctx.fillStyle = colourFor(v.user);
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(v.user, x, yy + 0.5);
+      }
+    }
+    this.fx.drawText(ctx, cam);
+  }
 }
 
 export function fmt(n: number): string {
-  return Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
+  return Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 }
 
 function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, edge: string, fs: number) {
@@ -329,23 +334,4 @@ function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string,
   ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
   ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = PAL.text; ctx.fillText(text, x, y + 0.5);
-}
-
-// time-of-day colour grade keys (§22.7): minute, colour, alpha (multiply)
-const DAY_KEYS: [number, [number, number, number], number][] = [
-  [0, [43, 58, 107], 0.62], [300, [43, 58, 107], 0.62], [360, [255, 215, 176], 0.25], [420, [255, 255, 255], 0],
-  [1110, [255, 255, 255], 0], [1170, [255, 158, 110], 0.3], [1230, [43, 58, 107], 0.62], [1440, [43, 58, 107], 0.62],
-];
-/** Colour grade for a minute of the day; `night` 0..1 for lights. */
-export function daylight(minute: number): { r: number; g: number; b: number; a: number; night: number } {
-  let i = 0;
-  while (i < DAY_KEYS.length - 2 && minute >= DAY_KEYS[i + 1][0]) i++;
-  const [m0, c0, a0] = DAY_KEYS[i], [m1, c1, a1] = DAY_KEYS[i + 1];
-  const t = Math.max(0, Math.min(1, (minute - m0) / (m1 - m0 || 1)));
-  const lerp = (a: number, b: number) => Math.round(a + (b - a) * t);
-  // multiply by white blended toward the key colour by its strength
-  const a = a0 + (a1 - a0) * t;
-  const mix = (c: number) => Math.round(255 - (255 - c) * a);
-  const night = minute < 330 ? 1 : minute < 420 ? (420 - minute) / 90 : minute > 1200 ? 1 : minute > 1140 ? (minute - 1140) / 60 : 0;
-  return { r: mix(lerp(c0[0], c1[0])), g: mix(lerp(c0[1], c1[1])), b: mix(lerp(c0[2], c1[2])), a, night };
 }

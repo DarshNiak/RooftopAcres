@@ -1,12 +1,10 @@
-// Procedural "box models" (§22.4): vehicles and implements as lists of boxes
-// and cylinders in a local frame (x forward, y left, z up, metres), projected
-// to iso every frame with face shading and soft outlines.
-import type { Camera } from './camera';
-import { shade } from './palette';
+// Procedural machine models (§22.4): vehicles and implements as lists of boxes and
+// cylinders in a local frame (x forward, y lateral, z up, metres); vehicles3d turns
+// them into rounded 3D meshes.
 
-type Box = { t: 'box'; x: number; y: number; z: number; l: number; w: number; h: number; c: string; tool?: boolean };
-type Cyl = { t: 'cyl'; x: number; y: number; z: number; r: number; w: number; c: string; tool?: boolean };
-type Prim = Box | Cyl;
+export type Box = { t: 'box'; x: number; y: number; z: number; l: number; w: number; h: number; c: string; tool?: boolean; pipe?: boolean };
+export type Cyl = { t: 'cyl'; x: number; y: number; z: number; r: number; w: number; c: string; tool?: boolean };
+export type Prim = Box | Cyl;
 
 const box = (x: number, y: number, z: number, l: number, w: number, h: number, c: string, tool = false): Box => ({ t: 'box', x, y, z, l, w, h, c, tool });
 const cyl = (x: number, y: number, z: number, r: number, w: number, c: string, tool = false): Cyl => ({ t: 'cyl', x, y, z, r, w, c, tool });
@@ -58,11 +56,11 @@ function harvester(body: string, trim: string, header: number, len: number): Pri
     box(L * 0.5 + 1.25, 0, 0.3, 0.2, hw, 0.18, STEEL, true),
     box(L * 0.5 + 0.55, 0, 0.95, 0.9, hw * 0.98, 0.12, body, true),
     // unloading pipe folded along the left side
-    box(-L * 0.05, 1.2, 3.1, L * 0.6, 0.28, 0.28, DARK),
+    { ...box(-L * 0.05, 1.2, 3.1, L * 0.6, 0.28, 0.28, DARK), pipe: true },
   ];
 }
 
-const MODELS: Record<string, Prim[]> = {
+export const MODELS: Record<string, Prim[]> = {
   h_small: harvester('#4F9A3C', '#F2D640', 4, 6.4),
   h_mid: harvester('#C8463A', '#E8E0D0', 7, 7.4),
   h_big: harvester('#3E7FB8', '#E8E0D0', 10, 8.4),
@@ -111,74 +109,3 @@ const MODELS: Record<string, Prim[]> = {
   ],
 };
 
-interface Face { pts: [number, number][]; depth: number; fill: string; stroke: string }
-
-/** Draw a model at world pos facing dir. `lowered` drops tool parts into the soil. */
-export function drawModel(ctx: CanvasRenderingContext2D, cam: Camera, model: string, pos: { x: number; y: number }, dir: { x: number; y: number }, opts: { lowered?: boolean; ghost?: boolean } = {}) {
-  const prims = MODELS[model] ?? MODELS.tr_small;
-  const fx = dir.x, fy = dir.y, lx = -dir.y, ly = dir.x; // forward and left (y-down world)
-  const W = (x: number, y: number) => ({ x: pos.x + fx * x + lx * y, y: pos.y + fy * x + ly * y });
-  // view vector in world space: the direction "toward the viewer" along the ground
-  const [o0x, o0y] = cam.rotPt(0, 0);
-  const vis = (nx: number, ny: number) => { const [rx, ry] = cam.rotPt(nx, ny); return (rx - o0x) + (ry - o0y); };
-  const depthOf = (wx: number, wy: number, z: number) => cam.depth(wx, wy) + z * 0.6;
-  const faces: Face[] = [];
-  const k = cam.k;
-
-  // blob shadow
-  const [sx, sy] = cam.toScreen(pos.x + 0.5, pos.y + 0.5);
-  ctx.fillStyle = 'rgba(30,40,20,0.22)';
-  ctx.beginPath(); ctx.ellipse(sx, sy, 2.6 * k, 1.3 * k, 0, 0, Math.PI * 2); ctx.fill();
-
-  for (const p of prims) {
-    const dz = opts.lowered && p.tool ? -0.3 : 0;
-    if (p.t === 'box') {
-      const hx = p.l / 2, hy = p.w / 2, z0 = p.z + dz, z1 = p.z + dz + p.h;
-      const c = [W(p.x - hx, p.y - hy), W(p.x + hx, p.y - hy), W(p.x + hx, p.y + hy), W(p.x - hx, p.y + hy)];
-      const S = (i: number, z: number) => cam.toScreen(c[i].x, c[i].y, z);
-      const cxw = W(p.x, p.y);
-      const sides: [number, number, number, number][] = [[1, 2, fx, fy], [3, 0, -fx, -fy], [2, 3, lx, ly], [0, 1, -lx, -ly]];
-      for (const [a, b, nx, ny] of sides) {
-        const v = vis(nx, ny);
-        if (v <= 0.001) continue;
-        const fill = v > 0.9 ? p.c : shade(p.c, -0.18);
-        const mx = (c[a].x + c[b].x) / 2, my = (c[a].y + c[b].y) / 2;
-        faces.push({ pts: [S(a, z0), S(b, z0), S(b, z1), S(a, z1)], depth: depthOf(mx, my, (z0 + z1) / 2), fill, stroke: shade(p.c, -0.4) });
-      }
-      faces.push({ pts: [S(0, z1), S(1, z1), S(2, z1), S(3, z1)], depth: depthOf(cxw.x, cxw.y, z1 + 0.01), fill: shade(p.c, 0.14), stroke: shade(p.c, -0.4) });
-    } else {
-      // cylinder with its axis along local y (wheels)
-      const N = 12, hy = p.w / 2, z = p.z + dz;
-      const ring = (side: number) => Array.from({ length: N }, (_, i) => {
-        const a = (i / N) * Math.PI * 2;
-        const q = W(p.x + Math.cos(a) * p.r, p.y + side * hy);
-        return { x: q.x, y: q.y, z: z + Math.sin(a) * p.r };
-      });
-      const r1 = ring(1), r0 = ring(-1);
-      for (let i = 0; i < N; i++) {
-        const j = (i + 1) % N, a = ((i + 0.5) / N) * Math.PI * 2;
-        const nx = fx * Math.cos(a), ny = fy * Math.cos(a);
-        if (vis(nx, ny) < -0.05 && Math.sin(a) < 0.3) continue;
-        const q = [r0[i], r0[j], r1[j], r1[i]];
-        const mx = (r0[i].x + r1[j].x) / 2, my = (r0[i].y + r1[j].y) / 2, mz = (r0[i].z + r1[j].z) / 2;
-        faces.push({ pts: q.map(v => cam.toScreen(v.x, v.y, v.z)), depth: depthOf(mx, my, mz) - 0.05, fill: shade(p.c, Math.sin(a) * 0.15), stroke: shade(p.c, -0.35) });
-      }
-      const capSide = vis(lx, ly) > 0 ? 1 : -1, cap = capSide > 0 ? r1 : r0;
-      const cc = W(p.x, p.y + capSide * hy);
-      faces.push({ pts: cap.map(v => cam.toScreen(v.x, v.y, v.z)), depth: depthOf(cc.x, cc.y, z) + 0.02, fill: shade(p.c, 0.06), stroke: shade(p.c, -0.4) });
-    }
-  }
-  faces.sort((a, b) => a.depth - b.depth);
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(0.8, k * 0.08);
-  if (opts.ghost) ctx.globalAlpha = 0.6;
-  for (const f of faces) {
-    ctx.beginPath();
-    ctx.moveTo(f.pts[0][0], f.pts[0][1]);
-    for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i][0], f.pts[i][1]);
-    ctx.closePath();
-    ctx.fillStyle = f.fill; ctx.fill();
-    ctx.strokeStyle = f.stroke; ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}

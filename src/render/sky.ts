@@ -1,0 +1,121 @@
+// Sky dome, sun / moon light, hemisphere fill and fog, all driven by the game clock (§22.7).
+import {
+  BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3, type Scene,
+} from 'three';
+
+interface Look { sun: string; sunI: number; sky: string; gnd: string; hemiI: number; top: string; hor: string; fog: string; exp: number }
+const DAY: Look = { sun: '#FFF3DE', sunI: 2.7, sky: '#D6ECFF', gnd: '#86A45C', hemiI: 1.25, top: '#4FA6EA', hor: '#D3ECFA', fog: '#CFE5F3', exp: 1.0 };
+const GOLD: Look = { sun: '#FFAE62', sunI: 2.1, sky: '#FFD7B0', gnd: '#8A8350', hemiI: 0.95, top: '#5D8FCF', hor: '#FFC48C', fog: '#F0C9A2', exp: 1.0 };
+const NIGHT: Look = { sun: '#A9BEFF', sunI: 0.85, sky: '#4A5E9C', gnd: '#26324A', hemiI: 0.8, top: '#08112A', hor: '#22355F', fog: '#1A2847', exp: 1.15 };
+
+const ca = new Color(), cb = new Color();
+function mixHex(a: string, b: string, t: number, out: Color) { return out.copy(ca.set(a)).lerp(cb.set(b), t); }
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export interface DayState {
+  sunDir: Vector3; sun: Color; sunI: number; sky: Color; gnd: Color; hemiI: number; top: Color; hor: Color; fog: Color;
+  /** 0 day … 1 full night (lamps, headlights, windows) */
+  night: number; exposure: number;
+  /** whole-frame multiply grade (white = none): warm at golden hour, blue at night */
+  grade: Color;
+}
+
+/** Light and colours for a minute of the day. */
+export function dayState(minute: number): DayState {
+  // sun up 05:30 → 20:00, highest at 12:45
+  const f = (minute - 330) / 870;
+  const elev = Math.sin(Math.PI * Math.min(1, Math.max(0, f))) * 58 - (f < 0 || f > 1 ? 10 : 0);
+  const e = f < 0 || f > 1 ? -12 : elev; // degrees
+  const az = (-105 + 210 * Math.min(1, Math.max(0, f))) * Math.PI / 180; // east → south → west
+  const dayT = smooth(6, 24, e), duskT = smooth(-7, 4, e);
+  const pick = (k: keyof Look, out: Color) => {
+    mixHex(NIGHT[k] as string, GOLD[k] as string, duskT, out);
+    return out.lerp(ca.set(DAY[k] as string), dayT);
+  };
+  const num = (k: 'sunI' | 'hemiI' | 'exp') => NIGHT[k] + (GOLD[k] - NIGHT[k]) * duskT + (DAY[k] - (NIGHT[k] + (GOLD[k] - NIGHT[k]) * duskT)) * dayT;
+  // light direction: the sun when up, otherwise a high moon from the south-west
+  const el = Math.max(e, 0) * Math.PI / 180;
+  const le = Math.max(el, 0.33);
+  const sunDir = duskT > 0.02
+    ? new Vector3(Math.sin(az) * Math.cos(le), Math.sin(le), Math.cos(az) * Math.cos(le))
+    : new Vector3(-0.35, 0.8, 0.45);
+  return {
+    sunDir: sunDir.normalize(), sun: pick('sun', new Color()), sunI: num('sunI'), sky: pick('sky', new Color()), gnd: pick('gnd', new Color()),
+    hemiI: num('hemiI'), top: pick('top', new Color()), hor: pick('hor', new Color()), fog: pick('fog', new Color()),
+    night: 1 - smooth(-5, 5, e), exposure: num('exp'),
+    grade: new Color('#FFFFFF').lerp(ca.set('#FFC796'), (1 - dayT) * duskT * 0.55).lerp(cb.set('#8394CC'), 1 - duskT),
+  };
+}
+
+const skyVert = /* glsl */`
+varying vec3 vDir;
+void main() {
+  vDir = normalize(position);
+  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = p.xyww;
+}`;
+const skyFrag = /* glsl */`
+uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform float uNight;
+varying vec3 vDir;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void main() {
+  vec3 d = normalize(vDir);
+  float h = max(d.y, 0.0);
+  vec3 col = mix(uHor, uTop, pow(h, 0.55));
+  float s = max(dot(d, uSunDir), 0.0);
+  col += uSunCol * (pow(s, 600.0) * 3.0 + pow(s, 18.0) * 0.35) * (1.0 - uNight * 0.85);
+  // stars at night
+  vec3 q = floor(d * 380.0);
+  float st = step(0.9965, hash(q)) * smoothstep(0.05, 0.4, h) * uNight;
+  col += vec3(st) * 0.9;
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export class Sky {
+  readonly sun = new DirectionalLight('#ffffff', 2.5);
+  readonly hemi = new HemisphereLight('#ffffff', '#88aa55', 1.2);
+  readonly fog = new Fog('#cfe5f3', 600, 2400);
+  private dome: Mesh<SphereGeometry, ShaderMaterial>;
+  state: DayState = dayState(720);
+
+  constructor(scene: Scene, mobile: boolean) {
+    const sz = mobile ? 2048 : 4096;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(sz, sz);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.radius = 3;
+    scene.add(this.sun, this.sun.target, this.hemi);
+    scene.fog = this.fog;
+    this.dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
+      vertexShader: skyVert, fragmentShader: skyFrag, side: BackSide, depthWrite: false, depthTest: false, fog: false,
+      uniforms: { uTop: { value: new Color() }, uHor: { value: new Color() }, uSunCol: { value: new Color() }, uSunDir: { value: new Vector3() }, uNight: { value: 0 } },
+    }));
+    this.dome.renderOrder = -10;
+    this.dome.frustumCulled = false;
+    scene.add(this.dome);
+  }
+
+  /** Update for the clock; place the shadow box around the view target. */
+  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number) {
+    const s = this.state = dayState(minute);
+    this.sun.color.copy(s.sun); this.sun.intensity = s.sunI;
+    this.hemi.color.copy(s.sky); this.hemi.groundColor.copy(s.gnd); this.hemi.intensity = s.hemiI;
+    this.fog.color.copy(s.hor).lerp(s.fog, 0.5);
+    // shadows cover the area around the target; snapped to texels so they do not shimmer while panning
+    const r = Math.min(320, Math.max(40, viewRadius));
+    const cam = this.sun.shadow.camera;
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 1; cam.far = 900;
+    cam.updateProjectionMatrix();
+    const texel = (2 * r) / this.sun.shadow.mapSize.x;
+    const sx = Math.round(tx / texel) * texel, sy = Math.round(ty / texel) * texel;
+    this.sun.target.position.set(sx, 0, sy);
+    this.sun.position.set(sx + s.sunDir.x * 400, s.sunDir.y * 400, sy + s.sunDir.z * 400);
+    this.sun.target.updateMatrixWorld();
+    const u = this.dome.material.uniforms;
+    u.uTop.value.copy(s.top); u.uHor.value.copy(s.hor); u.uSunCol.value.copy(s.sun); u.uSunDir.value.copy(s.sunDir); u.uNight.value = s.night;
+    this.dome.position.copy(camPos);
+    this.dome.scale.setScalar(3000);
+  }
+}

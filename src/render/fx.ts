@@ -1,26 +1,26 @@
-// "Juice" visuals (§22.8, §23): pooled world-space particles, floating numbers,
-// field glow pulses and wind waves over ripening grain. Render-only (Math.random is
+// "Juice" visuals (§22.8, §23): pooled world-space particles, floating numbers and
+// field glow pulses. particles3d draws the particles; floaters go on the 2D overlay. Render-only (Math.random is
 // fine here: nothing in this file touches the simulation).
 import type { Camera } from './camera';
 import type { Rect } from '../data/map';
 
 export type PKind = 'dust' | 'chaff' | 'seed' | 'smoke' | 'sparkle' | 'coin' | 'confetti' | 'gull' | 'puff';
 
-interface Particle {
+export interface Particle {
   k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number;
   life: number; max: number; size: number; c: string; g: number; drag: number; delay: number; rot: number; spin: number;
   /** gulls: where they glide toward */
   tx?: number; ty?: number;
 }
 interface Floater { x: number; y: number; z: number; text: string | ((t: number) => string); t: number; max: number; big: boolean; colour: string }
-interface Glow { r: Rect; t: number; max: number; c: string }
+export interface Glow { r: Rect; t: number; max: number; c: string }
 
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
 export class Fx {
-  private ps: Particle[] = [];
+  readonly ps: Particle[] = [];
   private floaters: Floater[] = [];
-  private glows: Glow[] = [];
+  glows: Glow[] = [];
   /** max live particles (§22.8: 1 500 phone, 4 000 PC); reduce motion quarters it */
   cap = touch ? 1500 : 4000;
   time = 0;
@@ -104,69 +104,6 @@ export class Fx {
     this.glows = this.glows.filter(g => g.t < g.max);
   }
 
-  /** World-space particles and glows (drawn after vehicles, before the daylight grade). */
-  draw(ctx: CanvasRenderingContext2D, cam: Camera) {
-    const k = cam.k;
-    for (const g of this.glows) {
-      const f = g.t / g.max, pad = 1 + f * 4;
-      const r = g.r;
-      const pts = [cam.toScreen(r.x - pad, r.y - pad), cam.toScreen(r.x + r.w + pad, r.y - pad), cam.toScreen(r.x + r.w + pad, r.y + r.h + pad), cam.toScreen(r.x - pad, r.y + r.h + pad)];
-      ctx.globalAlpha = (1 - f) * 0.9;
-      ctx.strokeStyle = g.c; ctx.lineWidth = 2 + (1 - f) * 5;
-      ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    for (const p of this.ps) {
-      if (p.delay > 0) continue;
-      const f = p.life / p.max;
-      const [x, y] = cam.toScreen(p.x, p.y, p.z);
-      const s = Math.max(1, p.size * k);
-      switch (p.k) {
-        case 'dust': case 'smoke': case 'puff':
-          ctx.globalAlpha = (1 - f) * (p.k === 'dust' ? 0.45 : 0.5);
-          ctx.fillStyle = p.c;
-          ctx.beginPath(); ctx.arc(x, y, s * (1 + f * 1.8), 0, 6.283); ctx.fill();
-          break;
-        case 'chaff': case 'seed':
-          ctx.globalAlpha = 1 - f * 0.6;
-          ctx.fillStyle = p.c; ctx.fillRect(x - s / 2, y - s / 2, s, s * 0.6);
-          break;
-        case 'sparkle': {
-          ctx.globalAlpha = Math.sin(f * 3.14159);
-          ctx.fillStyle = p.c;
-          const r = s * 1.4;
-          ctx.beginPath();
-          ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.25, y - r * 0.25); ctx.lineTo(x + r, y); ctx.lineTo(x + r * 0.25, y + r * 0.25);
-          ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.25, y + r * 0.25); ctx.lineTo(x - r, y); ctx.lineTo(x - r * 0.25, y - r * 0.25);
-          ctx.closePath(); ctx.fill();
-          break;
-        }
-        case 'coin':
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = p.c; ctx.strokeStyle = '#B07A10'; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.ellipse(x, y, s * Math.abs(Math.cos(p.rot)) + 0.5, s, 0, 0, 6.283); ctx.fill(); ctx.stroke();
-          break;
-        case 'confetti':
-          ctx.globalAlpha = 1 - Math.max(0, f - 0.7) / 0.3;
-          ctx.fillStyle = p.c;
-          ctx.save(); ctx.translate(x, y); ctx.rotate(p.rot); ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8); ctx.restore();
-          break;
-        case 'gull': {
-          ctx.globalAlpha = Math.min(1, (1 - f) * 4);
-          // shadow on the ground
-          const [gx, gy] = cam.toScreen(p.x, p.y, 0);
-          ctx.fillStyle = 'rgba(30,40,20,0.18)'; ctx.beginPath(); ctx.ellipse(gx, gy, s, s * 0.4, 0, 0, 6.283); ctx.fill();
-          const flap = p.z > 0.3 ? Math.sin(this.time * 14 + p.rot) * s * 0.7 : -s * 0.2;
-          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(1.5, s * 0.35); ctx.lineCap = 'round';
-          ctx.beginPath(); ctx.moveTo(x - s * 1.4, y - flap); ctx.quadraticCurveTo(x - s * 0.5, y - s * 0.6, x, y); ctx.quadraticCurveTo(x + s * 0.5, y - s * 0.6, x + s * 1.4, y - flap); ctx.stroke();
-          ctx.strokeStyle = '#6B6660'; ctx.lineWidth = 1; ctx.stroke();
-          break;
-        }
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
-
   /** Screen-space floating numbers (drawn on top of everything). */
   drawText(ctx: CanvasRenderingContext2D, cam: Camera) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -184,28 +121,5 @@ export class Fx {
       ctx.fillStyle = f.colour; ctx.fillText(text, x, y);
     }
     ctx.globalAlpha = 1;
-  }
-
-  /** Render-only wind waves: a soft light band rolling across ripening grain (§22.6 GROW3/READY). */
-  drawWaves(ctx: CanvasRenderingContext2D, cam: Camera, fields: { rect: Rect; state: string }[]) {
-    const view = cam.viewBounds(10);
-    ctx.fillStyle = 'rgba(255,250,215,0.16)';
-    for (const f of fields) {
-      if (f.state !== 'GROW3' && f.state !== 'READY') continue;
-      const r = f.rect;
-      if (r.x > view.x + view.w || r.x + r.w < view.x || r.y > view.y + view.h || r.y + r.h < view.y) continue;
-      const alongX = r.w >= r.h, long = alongX ? r.w : r.h;
-      for (const off of [0, 0.5]) {
-        const u = (((this.time * 7) / (long + 24) + off + (r.x * 0.013)) % 1) * (long + 24) - 12;
-        const a0 = Math.max(0, u), a1 = Math.min(long, u + 7);
-        if (a1 <= a0) continue;
-        const q = alongX
-          ? [[r.x + a0, r.y], [r.x + a1, r.y], [r.x + a1 - 3, r.y + r.h], [r.x + a0 - 3, r.y + r.h]]
-          : [[r.x, r.y + a0], [r.x, r.y + a1], [r.x + r.w, r.y + a1 - 3], [r.x + r.w, r.y + a0 - 3]];
-        ctx.beginPath();
-        q.forEach(([x, y], i) => { const [sx, sy] = cam.toScreen(Math.max(r.x, Math.min(r.x + r.w, x)), Math.max(r.y, Math.min(r.y + r.h, y)), 0.3); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
-        ctx.closePath(); ctx.fill();
-      }
-    }
   }
 }

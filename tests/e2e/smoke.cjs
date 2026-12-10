@@ -16,7 +16,7 @@ async function login(page, user, pin) {
 async function openMenu(page) { await page.click('.topbar .icon-btn'); await page.waitForSelector('.sheet'); }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const runs = [
     { name: 'phone-portrait', ctx: { ...devices['iPhone 13'] } },
     { name: 'phone-landscape', ctx: { ...devices['iPhone 13 landscape'] } },

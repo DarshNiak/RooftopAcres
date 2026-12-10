@@ -43,7 +43,13 @@ sound is synthesised in the browser: engine loops (Old Rusty coughs and backfire
 effects, wind/birds/crickets/owl ambience and a generative seasonal soundtrack plus a menu theme. Levels and
 "reduce motion" live in ☰ → ⚙️ Sound & settings.
 
-Next: M5 economy & progression.
+Milestone **M4.5 (3D)**: the whole valley is now drawn in real-time 3D with three.js — orbit camera, soft sun
+shadows, a sky that runs through golden hour to a starry night with lit windows and headlights, wheat that sways
+in the wind and is cut row by row under the harvester, rounded machines with spinning wheels and a swinging grain
+pipe, an animated river, meadow grass, flowers and trees. Resolution adapts to hold the frame rate; add `?fps` to
+the URL to see frame rate and draw calls. Game rules, HUD, sound and saves are unchanged.
+
+Next: M5 economy, progression and manual driving.
 
 ## Develop
 ```bash

@@ -9,6 +9,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #A9D98A; fon
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; overscroll-behavior: none; }
 #app, canvas.world { position: fixed; inset: 0; }
 canvas.world { display: block; cursor: grab; }
+canvas.world-overlay { position: fixed; inset: 0; pointer-events: none; }
 canvas.world:active { cursor: grabbing; }
 
 button { font: inherit; color: inherit; cursor: pointer; border: 2px solid var(--outline); background: var(--panel); border-radius: 14px;
@@ -225,3 +226,4 @@ body.shake #app { animation: shake 380ms; }
 .set-row.toggle { grid-template-columns: 1fr auto; }
 .set-row.toggle input { width: 22px; height: 22px; accent-color: var(--green); }
 body.reduce-motion *, body.reduce-motion *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+.fps-meter { position: fixed; left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80; background: rgba(0,0,0,.6); color: #fff; font: 600 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 8px; pointer-events: none; }
