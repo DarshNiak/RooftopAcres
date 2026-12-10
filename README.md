@@ -67,6 +67,9 @@ beacons, mirrors, a spinning header reel) with a proper model for every tool and
 camera (less grass and fewer crop layers drawn up close) for a steadier frame rate.
 M5 fix: every tractor (Old Rusty included) now has its full set of mudguards on both sides — the left-side
 guards were missing from the model; Rusty's age shows only in its rust patches.
+M5 fix: fields change in small 1 m patches with soft edges instead of 2 m blocks while you plough, sow or
+harvest, and a combine now clears the crop right at its header (before, the crop vanished only after the middle of
+the machine had passed over it). Saves move to format v6; jobs in progress keep their painted area.
 
 Milestone **M5.5 (real physics + fast tests)**:
 - **Real hand-driving physics**: machines have real mass, engine power and tyre grip. A full trailer is slow to get
@@ -78,7 +81,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Suspension** on every machine: the body rides the ground's bumps on springs (barely on the road, clearly on
   ploughed soil), nods when you brake, leans in turns and jolts on a crash.
 - **Cruise control fix**: it used to settle about 2 km/h below the set speed; now it holds it.
-- **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 93 now, in about 2 s) and the browser test is
+- **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
   drivers are unchanged.

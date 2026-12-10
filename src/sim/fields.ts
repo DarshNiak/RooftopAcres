@@ -1,7 +1,8 @@
 // Field coverage grid (§7.1) and field state transitions (§5.1).
 import { CELL } from '../data/map';
 import { CROPS, type CropId } from '../data/crops';
-import type { Field, FieldStateName, GameState, Job, Vec } from './state';
+import type { Field, FieldStateName, GameState, Job, Vec, Vehicle } from './state';
+import type { MachineDef } from '../data/machines';
 import { seasonOf } from './state';
 import { noteStat } from './milestones';
 
@@ -34,6 +35,21 @@ export function markRect(f: Field, job: Job, c: Vec, dir: Vec, width: number, de
     }
   }
   return out;
+}
+
+/**
+ * The strip a working tool covers this tick (§7.1), as a centre + depth along `v.dir`.
+ * Trailed / mounted tools work at their own position. A combine cuts at its header, which sits
+ * well ahead of its middle: the strip runs from the middle forward to the cutter bar, so the crop
+ * disappears as the header passes — not after the machine has driven over it.
+ */
+export function workStrip(v: Vehicle, def: MachineDef, speed: number, dt: number): { c: Vec; depth: number } {
+  const step = 1 + (speed < 0 ? -speed : speed) * dt;
+  if (def.kind !== 'harvester') return { c: v.pos, depth: 1 + step };
+  const reach = def.length * 0.5 + 1.3; // middle → cutter bar
+  const back = step; // a little behind the middle too, so nothing is missed between ticks
+  const mid = (reach - back) / 2;
+  return { c: { x: v.pos.x + v.dir.x * mid, y: v.pos.y + v.dir.y * mid }, depth: reach + back };
 }
 
 /** Which ops a field state allows. */

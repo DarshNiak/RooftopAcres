@@ -5,12 +5,12 @@
 // Deterministic: + - * / sqrt only (rotSmall for turning).
 import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind, type ToolType } from '../data/machines';
-import { inRect, onRoad } from '../data/map';
+import { CELL, inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
 import { emit } from './events';
 import { book } from './economy';
 import { dailyProgress } from './daily';
-import { completeOp, gridSize, markRect, opAllowed } from './fields';
+import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
@@ -312,10 +312,10 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
   }
   job.full = false;
   const width = def.width! * 1.1;
-  const depth = 2 + (v.speed < 0 ? -v.speed : v.speed) * dt;
-  const cells = markRect(f, job, t.pos, t.dir, width, depth);
+  const strip = workStrip(t, def, v.speed, dt);
+  const cells = markRect(f, job, strip.c, t.dir, width, strip.depth);
   // area driven with the tool down, in cells (overlaps count again): clean lines → Perfect
-  job.swept = (job.swept ?? 0) + (width / 1.1) * (v.speed < 0 ? -v.speed : v.speed) * dt / 4;
+  job.swept = (job.swept ?? 0) + (width / 1.1) * (v.speed < 0 ? -v.speed : v.speed) * dt / (CELL * CELL);
   if (cells.length) {
     emit({ k: 'cells', fieldId: f.id, cells });
     if (kind === 'harvest') credit(job, t, Math.floor((job.yieldL! * job.covered) / job.total) - job.got!);

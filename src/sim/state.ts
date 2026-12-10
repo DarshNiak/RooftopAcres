@@ -12,7 +12,7 @@ import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 
-export const FORMAT_VERSION = 5;
+export const FORMAT_VERSION = 6;
 
 export type Id = number;
 export type FarmerId = string;

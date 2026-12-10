@@ -8,7 +8,7 @@ import { store } from './market';
 import { addXp, fieldOpXp } from './progression';
 import { emit } from './events';
 import { book } from './economy';
-import { completeOp, gridSize, markRect, opAllowed } from './fields';
+import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { planLanes, TURN_RADIUS } from './lanes';
 import { fieldGate, pathLength, route } from './nav';
 import type { Field, FarmerId, GameState, Job, PathPt, Vec, Vehicle } from './state';
@@ -299,7 +299,8 @@ export function tickJobs(s: GameState, dt: number) {
         if (down !== i.lowered) { i.lowered = down; emit({ k: 'lower', vehicle: i.id, down }); }
         if (down) {
           // forgiving coverage: the strip counted is 10% wider than the tool (§7.1 "no gaps")
-          const cells = markRect(f, job, i.pos, i.dir, MACHINES[i.model].width! * 1.1, 2 + t.speed * dt);
+          const strip = workStrip(i, MACHINES[i.model], t.speed, dt);
+          const cells = markRect(f, job, strip.c, i.dir, MACHINES[i.model].width! * 1.1, strip.depth);
           if (cells.length) {
             emit({ k: 'cells', fieldId: f.id, cells });
             if (job.kind === 'harvest') credit(job, t, Math.floor((job.yieldL! * job.covered) / job.total) - job.got!);

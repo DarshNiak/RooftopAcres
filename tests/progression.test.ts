@@ -191,7 +191,6 @@ describe('save v4 → v5 (§19.5)', () => {
     field(s, 2).harvest = { crop: 'wheat', litres: 2000, by: ME, day: 1, perfect: false };
     const m = migrate(JSON.parse(JSON.stringify(s)));
     expect(m.formatVersion).toBe(FORMAT_VERSION);
-    expect(FORMAT_VERSION).toBe(5);
     expect(m.fields.every(f => !('unlockLevel' in f))).toBe(true);
     expect(m.goals).toEqual({});
     expect(m.stats.harvests).toBe(1);

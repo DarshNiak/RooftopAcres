@@ -2,7 +2,7 @@
 // stack of "shell" layers that grow real-looking crops, stubble or grass. A per-cell
 // mask texture blends the job's result in as machines work (§7.1 painting the field).
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, Group, Mesh, MeshLambertMaterial, NearestFilter,
+  BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, Group, LinearFilter, Mesh, MeshLambertMaterial,
   RedFormat, Sphere, SRGBColorSpace, Vector3, type Scene,
 } from 'three';
 import { CELL } from '../data/map';
@@ -93,7 +93,8 @@ export class Fields3D {
   private create(v: FieldView): FieldObj {
     const r = v.rect, cols = Math.round(r.w / CELL), rows = Math.round(r.h / CELL);
     const mask = new DataTexture(new Uint8Array(cols * rows), cols, rows, RedFormat);
-    mask.magFilter = NearestFilter; mask.minFilter = NearestFilter; mask.needsUpdate = true;
+    // linear filtering + the shaders' step(0.5) turn the 1 m cells into a soft, rounded edge instead of squares
+    mask.magFilter = LinearFilter; mask.minFilter = LinearFilter; mask.needsUpdate = true;
     const rect = { value: [r.x, r.y, r.w, r.h] };
     // ---- soil
     const gu = { baseMap: { value: null }, pendMap: { value: null }, maskMap: { value: mask }, uPend: { value: 0 }, uRect: rect, detailMap: { value: detailTexture() },
@@ -212,7 +213,7 @@ export class Fields3D {
       o.shell.visible = o.su.uMaxH.value > 0;
       if (!v.pending) { o.mask.image.data!.fill(0); o.mask.needsUpdate = true; }
     }
-    // mask from the job (full refresh is cheap: one byte per 2 × 2 m cell)
+    // mask from the job (full refresh is cheap: one byte per 1 × 1 m cell)
     if (v.mask) {
       const d = o.mask.image.data as Uint8Array;
       let changed = false;

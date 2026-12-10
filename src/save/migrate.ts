@@ -42,6 +42,22 @@ const STEPS: Record<number, (s: any) => void> = {
     s.stats = st;
     s.milestones = MILESTONES.filter(m => m.done(s as GameState, st)).map(m => ({ id: m.id, day: s.clock.day, by: s.owner }));
   },
+  // v5 → v6 (M5 fix): coverage cells 2 m → 1 m. Jobs in progress keep their painted area:
+  // every old cell becomes the 2 × 2 new cells it covered.
+  5: s => {
+    for (const j of s.jobs) {
+      const f = s.fields.find((f: any) => f.id === j.fieldId);
+      if (!f || !Array.isArray(j.mask)) continue;
+      const oc = Math.round(f.rect.w / 2), cols = Math.round(f.rect.w), rows = Math.round(f.rect.h);
+      const mask: number[] = new Array(cols * rows).fill(0);
+      let covered = 0;
+      for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+        if (j.mask[(r >> 1) * oc + (k >> 1)]) { mask[r * cols + k] = 1; covered++; }
+      }
+      j.mask = mask; j.covered = covered; j.total = cols * rows;
+      if (typeof j.swept === 'number') j.swept *= 4;
+    }
+  },
 };
 
 export function migrate(state: any): GameState {

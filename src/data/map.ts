@@ -3,7 +3,7 @@
 
 export const MAP_SIZE = 1024;
 export const TILE = 8; // decoration / terrain grid
-export const CELL = 2; // field coverage cell
+export const CELL = 1; // field coverage cell, metres (2 m until M5: too blocky)
 export const MAP_SEED = 20261210;
 
 export interface Rect { x: number; y: number; w: number; h: number }
