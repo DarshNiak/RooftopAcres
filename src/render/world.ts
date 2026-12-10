@@ -24,6 +24,7 @@ import { Props3D } from './props3d';
 import { Particles3D, type ExtraPoint } from './particles3d';
 import { VehicleObj, selectionRing } from './vehicles3d';
 import { setMaxAniso } from './textures';
+import { TEST_MODE } from '../config';
 
 export interface FieldView {
   num: number; rect: Rect; owned: boolean; state: Field['state'];
@@ -95,20 +96,23 @@ export class WorldRenderer {
   /** last frame's draw calls and triangles (debug) */
   get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles, pr: this.pr, fps: this.fps }; }
   private fpsN = 0; private fpsT = performance.now();
+  private testFrame = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, private state: () => GameState) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+    this.renderer = new WebGLRenderer({ canvas, antialias: !TEST_MODE, powerPreference: 'high-performance', stencil: false });
     const r = this.renderer;
     r.outputColorSpace = SRGBColorSpace;
     r.toneMapping = NeutralToneMapping;
-    r.shadowMap.enabled = true;
+    r.shadowMap.enabled = !TEST_MODE;
     r.shadowMap.type = PCFShadowMap;
     setMaxAniso(Math.min(8, r.capabilities.getMaxAnisotropy()));
-    this.maxPr = Math.min(window.devicePixelRatio || 1, 2);
+    this.maxPr = TEST_MODE ? 0.25 : Math.min(window.devicePixelRatio || 1, 2);
     this.pr = this.maxPr;
-    const pmrem = new PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    if (!TEST_MODE) {
+      const pmrem = new PMREMGenerator(r);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    }
     this.sky = new Sky(this.scene, mobile);
     this.terrain = new Terrain(this.scene);
     this.fields = new Fields3D(this.scene);
@@ -200,6 +204,7 @@ export class WorldRenderer {
   }
 
   private adapt(frameMs: number) {
+    if (TEST_MODE) return;
     if (frameMs > 200) return; // tab switch etc.
     this.ema = this.ema * 0.9 + frameMs * 0.1;
     if (this.ema > 19.5) { this.slow += frameMs; this.fast = 0; } else if (this.ema < 15) { this.fast += frameMs; this.slow = 0; } else { this.slow = 0; this.fast = 0; }
@@ -221,6 +226,11 @@ export class WorldRenderer {
     const cam = this.cam;
     cam.update(dt);
     cam.sync();
+    // test mode: the camera stays live (taps and screen positions work), the picture updates ≤ 2 × a second
+    if (TEST_MODE) {
+      if (now - this.testFrame < 500) { this.dirty = true; return; }
+      this.testFrame = now;
+    }
 
     // sky, light, fog
     this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9);
@@ -235,10 +245,10 @@ export class WorldRenderer {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner
       const p = cam.three.position, fx = cam.x - p.x, fy = cam.y - p.z, n = Math.hypot(fx, fy) || 1;
       this.props.update(t, dt, day.night, cam.dist, cam.x + fx / n * 34, cam.y + fy / n * 34, 0.72);
-    } else this.props.update(t, dt, day.night, cam.dist, cam.x, cam.y);
+    } else this.props.update(t, dt, day.night, TEST_MODE ? 9999 : cam.dist, cam.x, cam.y);
     this.fields.setTime(t, Math.min(420, cam.dist * 1.6 + 80));
     // low chase camera looks across the crop: fewer shell layers, far less overdraw
-    this.fields.setLayers(this.chase !== null ? 9 : 14);
+    this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
 
     // vehicles

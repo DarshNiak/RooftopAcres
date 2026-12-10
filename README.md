@@ -72,10 +72,22 @@ Next: M6 save system and offline catch-up (crops grow while you are away).
 ```bash
 npm install
 npm run dev        # local dev server
-npm test           # unit tests (Vitest)
+npm test           # unit tests (Vitest), a few seconds
 npm run build      # type-check + production build into dist/
-npm run e2e        # browser smoke test (needs `npx vite preview --port 4173` running)
+npm run e2e        # build + browser smoke test in ?test mode, 3 viewports in parallel (~30 s)
+npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ (before pushing to main)
 ```
+
+### Tests
+- **Game rules live in unit tests** (`tests/*.test.ts`): they drive the deterministic sim with `step()`, so
+  thousands of ticks run instantly. Covered: the full loop (plough → sow → grow → harvest → sell), hand
+  driving and cruise control (`src/ui/cruise.ts`, the same controller the drive UI uses), deliveries and
+  star score, daily tasks and chest, hired drivers from Level 1, buying fields and machines, loans.
+- **The browser smoke test** (`tests/e2e/smoke.cjs`) checks the UI only: login and careers, field card and
+  confirm sheet, every sheet, drive mode (wheel, pedals, cruise, hide, exit), reload restores the career,
+  no console errors. Game time is fast-forwarded with `window.ra.step(n)` instead of waited for.
+- **`?test` mode** (add `?test` to the URL): no shadows, grass carpet or crop shells, tiny resolution and at
+  most ~2 rendered frames a second; the sim, HUD and input run normally. `SHOTS=1` saves screenshots.
 
 ## Deploy
 `.github/workflows/deploy.yml` runs on every push to `main` (and the current development branch):

@@ -1,5 +1,5 @@
 import './style.css';
-import { GAME_NAME, TICK_MS } from './config';
+import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts } from './account/profiles';
 import { IndexedDbProvider, canAccess, makeBlob, type SaveProvider } from './save/store';
 import { createFarm, type GameState } from './sim/state';
@@ -40,7 +40,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 
 // ---- splash: only on the first visit of the day (§16.1)
 const today = new Date().toDateString();
-if (localStorage.getItem('ra.splashDay') !== today) {
+if (!TEST_MODE && localStorage.getItem('ra.splashDay') !== today) {
   localStorage.setItem('ra.splashDay', today);
   const sp = document.createElement('div');
   sp.className = 'splash';

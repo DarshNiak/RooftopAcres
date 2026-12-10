@@ -227,7 +227,7 @@ export class Fields3D {
   setTime(t: number, fadeDist: number) { time.value = t; fade.value = fadeDist; }
   /** How many crop layers to draw (fewer = less overdraw when the camera is low over a field). */
   setLayers(n: number) {
-    n = Math.max(4, Math.min(LAYERS, n));
+    n = Math.max(0, Math.min(LAYERS, n));
     if (n === this.layers) return;
     this.layers = n;
     for (const o of this.objs.values()) o.shell.geometry.setDrawRange(0, n * 6);

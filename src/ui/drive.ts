@@ -11,6 +11,7 @@ import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
 import { fmt } from '../render/world';
 import { DROP_NAME, dropAt, nearSilo, trailerOf } from '../sim/deliveries';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
+import { cruiseStep, newCruise, quantise, toggleCruise, type CruiseState } from './cruise';
 
 export interface DriveActions {
   command(c: Command): Promise<string | null>;
@@ -120,8 +121,8 @@ export class DriveUI {
   private keySteer = 0;
   private sent = { steer: 0, throttle: 0, at: 0 };
   /** cruise control: target speed (m/s) or null; while you hold the gas it lets you drive, then holds the new speed */
-  private cruise: number | null = null;
-  private cruiseOverride = false;
+  private cc: CruiseState = newCruise();
+  private get cruise() { return this.cc.target; }
   private hide: HideMode = 'none';
   // what the dash last showed (DOM writes only on change)
   private lastHtml = ''; private lastKmh = -1; private lastCruise = '';
@@ -204,7 +205,7 @@ export class DriveUI {
     this.id = id;
     this.wheelDeg = 0; this.keySteer = 0; this.gasOn = 0; this.brakeOn = 0; this.keys.clear();
     this.sent = { steer: 0, throttle: 0, at: 0 };
-    this.cruise = null; this.cruiseOverride = false;
+    this.cc = newCruise();
     this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
     this.root.classList.add('open');
     document.body.classList.add('driving');
@@ -232,12 +233,8 @@ export class DriveUI {
   }
   private toggleCruise() {
     const v = this.v(); if (!v) return;
-    if (this.cruise !== null) { this.cruise = null; this.act.toast('Cruise off'); return; }
-    const top = topSpeed(this.state(), v);
-    // hold the speed you're doing, or pick a relaxed one from a standstill
-    this.cruise = Math.min(top, v.speed > 0.8 ? v.speed : top * 0.6);
-    this.cruiseOverride = false;
-    this.act.toast(`Cruise on · ${Math.round(this.cruise * 3.6)} km/h — steer and enjoy 🌾`);
+    this.cc = toggleCruise(this.cc, v.speed, topSpeed(this.state(), v));
+    this.act.toast(this.cc.target === null ? 'Cruise off' : `Cruise on · ${Math.round(this.cc.target * 3.6)} km/h — steer and enjoy 🌾`);
   }
 
   private v(): Vehicle | undefined { return this.state().vehicles.find(v => v.id === this.id); }
@@ -313,19 +310,13 @@ export class DriveUI {
     const shownDeg = (steer * LOCK).toFixed(1);
     if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
     const gas = Math.max(this.gasOn, fwd ? 1 : 0), brk = Math.max(this.brakeOn, back ? 1 : 0);
-    let throttle = gas > 0 && brk === 0 ? gas : brk > 0 ? -brk : 0;
-    // cruise control: brake cancels; gas drives you faster and the new speed is held when you let go
-    if (this.cruise !== null) {
-      if (brk > 0) { this.cruise = null; this.act.toast('Cruise off'); }
-      else if (gas > 0) this.cruiseOverride = true;
-      else {
-        if (this.cruiseOverride) { this.cruise = Math.max(1, Math.min(topSpeed(s, v), v.speed)); this.cruiseOverride = false; }
-        const err = this.cruise - v.speed;
-        throttle = err < -0.8 ? -0.15 : Math.max(0, Math.min(1, 0.25 + err * 0.6));
-      }
-    }
+    const manual = gas > 0 && brk === 0 ? gas : brk > 0 ? -brk : 0;
+    // cruise control (cruise.ts): brake cancels; gas drives you faster and the new speed is held when you let go
+    const cr = cruiseStep(this.cc, v.speed, topSpeed(s, v), gas, brk, manual);
+    this.cc = cr.next;
+    if (cr.cancelled) this.act.toast('Cruise off');
     this.gas.classList.toggle('down', gas > 0); this.brake.classList.toggle('down', brk > 0);
-    const qs = Math.round(steer * 20) * 5, qt = Math.round(throttle * 20) * 5;
+    const qs = quantise(steer), qt = quantise(cr.throttle);
     const now = performance.now();
     if ((qs !== this.sent.steer || qt !== this.sent.throttle) && now - this.sent.at > 90) {
       this.sent = { steer: qs, throttle: qt, at: now };

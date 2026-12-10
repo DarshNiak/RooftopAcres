@@ -9,8 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:balance": "vitest run tests/balance.test.ts",
-    "e2e": "node tests/e2e/smoke.cjs"
+    "e2e": "node tests/e2e/run.cjs",
+    "e2e:full": "node tests/e2e/run.cjs --full"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
