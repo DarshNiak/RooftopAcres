@@ -6,7 +6,7 @@ export interface InputHooks {
   changed(): void;
   tap(sx: number, sy: number): void;
   escape(): void;
-  /** Called when the user moves the camera themselves (breaks follow later). */
+  /** Called when the user drags the camera somewhere else (stops following a vehicle). Zooming doesn't. */
   userMoved?(): void;
   /** While true the keyboard belongs to something else (hand driving). */
   keysBlocked?(): boolean;
@@ -53,10 +53,11 @@ export class PointerInput {
       this.hooks.changed();
     } else if (this.pts.size === 2 && this.pinch) {
       const now = this.pinchInfo();
-      this.cam.panScreen(now.mx - this.pinch.mx, now.my - this.pinch.my);
+      // following a vehicle: a pinch only zooms (the camera keeps following)
+      if (!this.cam.tracking) this.cam.panScreen(now.mx - this.pinch.mx, now.my - this.pinch.my);
       if (this.pinch.d > 0) this.cam.zoomAt(now.d / this.pinch.d, now.mx, now.my);
       this.pinch = now;
-      this.hooks.userMoved?.();
+      if (!this.cam.tracking) this.hooks.userMoved?.();
       this.hooks.changed();
     }
   };
@@ -85,7 +86,6 @@ export class PointerInput {
     e.preventDefault();
     const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
     this.cam.zoomAt(f, e.clientX, e.clientY);
-    this.hooks.userMoved?.();
     this.hooks.changed();
   };
   private keydown = (e: KeyboardEvent) => {

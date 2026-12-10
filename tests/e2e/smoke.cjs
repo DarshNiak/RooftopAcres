@@ -153,6 +153,21 @@ async function run(browser, r) {
     check((await rusty()).speed > 0.8, 'cruise keeps the tractor moving');
     await page.click('.pedals .cruise');
     check(await page.waitForSelector('.pedals .cruise:not(.on)', { timeout: 5000 }).then(() => true, () => false), 'cruise button off');
+    // camera: top-down view keeps following while you zoom, and each view keeps its zoom
+    await page.click('.dcam');
+    check(await page.evaluate(() => window.ra.world.chase === null && window.ra.world.follow !== null), 'camera button: top-down view');
+    const zoom0 = await page.evaluate(() => window.ra.world.cam.zoom);
+    const box = await (await page.$('canvas.world')).boundingBox();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.3); // zoom away from the centre
+    await page.mouse.wheel(0, -400);
+    const zoom1 = await page.evaluate(() => window.ra.world.cam.zoom);
+    check(zoom1 > zoom0, 'wheel zooms the top-down driving view');
+    await page.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); t.drive.throttle = 60; window.ra.step(30); t.drive.throttle = 0; });
+    check(await page.waitForFunction(() => { const w = window.ra.world, t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return w.follow !== null && Math.hypot(w.cam.x - t.pos.x, w.cam.y - t.pos.y) < 3; }, null, { timeout: 8000 }).then(() => true, () => false), 'top-down view still follows after zooming');
+    await page.click('.dcam'); await page.click('.dcam'); // chase and back
+    check(Math.abs(await page.evaluate(() => window.ra.world.cam.zoom) - zoom1) < 1e-6, 'top-down zoom kept across camera switches');
+    await page.click('.dcam');
+    check(await page.evaluate(() => window.ra.world.chase !== null), 'back to the chase view');
     // hide: on a phone it hides the farm HUD, on a laptop the on-screen controls
     const touchUI = await page.evaluate(() => document.body.classList.contains('touch'));
     await page.click('.dhide');

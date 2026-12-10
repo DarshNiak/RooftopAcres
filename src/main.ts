@@ -159,12 +159,15 @@ function startGame(initial: GameState, rev: number, me: string) {
   const command = (c: Command) => new Promise<string | null>(done => pending.push({ c, done }));
 
   // ---- hand driving (§1a.2): chase camera + wheel/pedals; exit drops back to the farm view
+  /** zoom of the top-down view while driving (kept between camera switches) */
+  let topZoom = 1.6;
   const drive = new DriveUI(getState, me, {
     command: c => command(c),
     exit: () => void exitDrive(),
     toggleCamera: () => {
-      if (world.chase !== null) { world.chase = null; world.cam.chaseAz = null; world.follow = drive.vehicleId; world.cam.zoom = 1.6; }
-      else { world.follow = null; world.chase = drive.vehicleId; }
+      // each view keeps the zoom you last chose for it (the chase view keeps its own distance)
+      if (world.chase !== null) { world.chase = null; world.cam.chaseAz = null; world.follow = drive.vehicleId; world.cam.zoom = topZoom; }
+      else { topZoom = world.cam.zoom; world.follow = null; world.chase = drive.vehicleId; }
       world.dirty = true;
     },
     toast: t => hud.toast(t),
@@ -218,7 +221,7 @@ function startGame(initial: GameState, rev: number, me: string) {
     },
     escape: () => { if (drive.active) void exitDrive(); else select(null); },
     keysBlocked: () => drive.active,
-    userMoved: () => { world.follow = null; },
+    userMoved: () => { if (!drive.active) world.follow = null; }, // while driving the camera always follows
   });
 
   // ---- sim events → paint, toasts (§21.6 juice)

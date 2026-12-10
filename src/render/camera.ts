@@ -30,6 +30,8 @@ export class Camera {
   chaseDist = 30;
   /** extra look-around angle from dragging in the chase view; springs back */
   chaseLook = 0;
+  /** following a vehicle (or driving): zoom keeps it centred instead of zooming toward the pointer */
+  tracking = false;
   private key = '';
   readonly three = new PerspectiveCamera(FOV, 1, 1, 4000);
 
@@ -117,8 +119,12 @@ export class Camera {
   }
   zoomAt(factor: number, sx: number, sy: number) {
     if (this.chaseAz !== null) { this.chaseDist = Math.min(70, Math.max(11, this.chaseDist / factor)); this.sync(); return; }
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * factor));
+    // following a machine: zoom in / out on it, it stays centred
+    if (this.tracking) { this.zoom = z; this.sync(); return; }
+    // otherwise the ground under the pointer stays under it
     const before = this.toWorld(sx, sy);
-    this.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * factor));
+    this.zoom = z;
     this.sync();
     const after = this.toWorld(sx, sy);
     this.x += before[0] - after[0]; this.y += before[1] - after[1];

@@ -25,7 +25,10 @@ import { Particles3D, type ExtraPoint } from './particles3d';
 import { ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
-import { TEST_MODE } from '../config';
+import { TEST_MODE, TICK_MS } from '../config';
+
+/** one sim tick in seconds */
+const TICK_S = TICK_MS / 1000;
 
 export interface FieldView {
   num: number; rect: Rect; owned: boolean; state: Field['state'];
@@ -68,7 +71,7 @@ export class WorldRenderer {
   follow: number | null = null;
   /** vehicle being hand-driven: chase camera behind it (§1a.2) */
   chase: number | null = null;
-  prevPose = new Map<number, { x: number; y: number; dx: number; dy: number }>();
+  prevPose = new Map<number, { x: number; y: number; dx: number; dy: number; sp: number }>();
   alpha = 1;
   private sky: Sky;
   private terrain: Terrain;
@@ -158,43 +161,64 @@ export class WorldRenderer {
   invalidateFields(_r?: Rect) { this.dirty = true; }
   paintCells(_fieldId: number, _cells: number[]) { this.dirty = true; }
   snapshot() {
-    for (const v of this.state().vehicles) this.prevPose.set(v.id, { x: v.pos.x, y: v.pos.y, dx: v.dir.x, dy: v.dir.y });
+    for (const v of this.state().vehicles) this.prevPose.set(v.id, { x: v.pos.x, y: v.pos.y, dx: v.dir.x, dy: v.dir.y, sp: v.speed });
   }
   pose(v: Vehicle): { pos: { x: number; y: number }; dir: { x: number; y: number } } {
     const p = this.prevPose.get(v.id), a = this.alpha;
     if (!p || v.mode === 'parked') return { pos: v.pos, dir: v.dir };
     const dx = p.dx + (v.dir.x - p.dx) * a, dy = p.dy + (v.dir.y - p.dy) * a, l = Math.hypot(dx, dy) || 1;
-    return { pos: { x: p.x + (v.pos.x - p.x) * a, y: p.y + (v.pos.y - p.y) * a }, dir: { x: dx / l, y: dy / l } };
+    const dir = { x: dx / l, y: dy / l };
+    const cx = v.pos.x - p.x, cy = v.pos.y - p.y;
+    // hand-driven rigs: a curve (Hermite) through the tick's start and end using their speeds, so speed
+    // changes smoothly between the sim's 10 Hz ticks instead of stepping — no lurch when pulling away or braking
+    const hand = !!v.drive || !!(v.attachedTo !== undefined && this.state().vehicles.find(t => t.id === v.attachedTo)?.drive);
+    if (hand && cx * cx + cy * cy < 25) {
+      const T = TICK_S, a2 = a * a, a3 = a2 * a;
+      const h10 = a3 - 2 * a2 + a, h01 = -2 * a3 + 3 * a2, h11 = a3 - a2;
+      const v0x = p.dx * p.sp * T, v0y = p.dy * p.sp * T, v1x = v.dir.x * v.speed * T, v1y = v.dir.y * v.speed * T;
+      return { pos: { x: p.x + h10 * v0x + h01 * cx + h11 * v1x, y: p.y + h10 * v0y + h01 * cy + h11 * v1y }, dir };
+    }
+    return { pos: { x: p.x + cx * a, y: p.y + cy * a }, dir };
   }
   /** The 3D world always has something moving (wind, water): render every frame. */
   get animating(): boolean { return true; }
   get ambientMotion(): boolean { return true; }
+  /** chase camera look-ahead (m), eased so starting and stopping don't jerk the view */
+  private ahead = -1;
   updateFollow(dt: number) {
+    const cam = this.cam;
+    cam.tracking = this.chase !== null || this.follow !== null;
+    // frame-rate independent easing: fraction of the gap closed this frame at `rate` per second
+    const ease = (rate: number) => 1 - Math.exp(-dt * rate);
     if (this.chase !== null) {
       const v = this.state().vehicles.find(v => v.id === this.chase);
-      if (!v) { this.chase = null; this.cam.chaseAz = null; return; }
+      if (!v) { this.chase = null; cam.chaseAz = null; return; }
       const { pos, dir } = this.pose(v);
       const want = Math.atan2(-dir.y, -dir.x);
-      const cam = this.cam;
-      if (cam.chaseAz === null) cam.chaseAz = want;
-      let d = want - cam.chaseAz;
+      const fresh = cam.chaseAz === null;
+      if (fresh) { cam.chaseAz = want; this.ahead = -1; }
+      let d = want - cam.chaseAz!;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
-      cam.chaseAz += d * Math.min(1, dt * 2.6);
+      cam.chaseAz! += d * ease(2.6);
       cam.chaseLook *= Math.max(0, 1 - dt * 0.8);
-      const ahead = -1 + Math.min(3, Math.abs(v.speed) * 0.3);
-      cam.x = pos.x + dir.x * ahead; cam.y = pos.y + dir.y * ahead;
+      // look a little ahead at speed; ease it over ~1 s so the view doesn't lurch when you pull away or brake
+      this.ahead += (-1 + Math.min(3, Math.abs(v.speed) * 0.3) - this.ahead) * ease(1.2);
+      const tx = pos.x + dir.x * this.ahead, ty = pos.y + dir.y * this.ahead;
+      // glide after the machine (a few cm of lag at speed) instead of being bolted to it
+      const k = fresh ? 1 : ease(14);
+      cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
       cam.sync();
       return;
     }
     if (this.follow === null) return;
     const v = this.state().vehicles.find(v => v.id === this.follow);
-    if (!v) { this.follow = null; return; }
+    if (!v) { this.follow = null; cam.tracking = false; return; }
     const p = this.pose(v).pos;
-    const far = Math.abs(p.x - this.cam.x) + Math.abs(p.y - this.cam.y) > 160;
-    const t = far ? 1 : Math.min(1, dt * 4);
-    this.cam.x += (p.x - this.cam.x) * t; this.cam.y += (p.y - this.cam.y) * t;
-    this.cam.sync();
+    const far = Math.abs(p.x - cam.x) + Math.abs(p.y - cam.y) > 160;
+    const t = far ? 1 : ease(5);
+    cam.x += (p.x - cam.x) * t; cam.y += (p.y - cam.y) * t;
+    cam.sync();
   }
   vehicleAt(sx: number, sy: number): number | null {
     let best: number | null = null, bd = Math.max(24, this.cam.k * 3.2);

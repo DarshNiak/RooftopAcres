@@ -81,6 +81,14 @@ Milestone **M5.5 (real physics + fast tests)**:
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
   drivers are unchanged.
 
+Fix **M5.7 (driving camera)**:
+- **Zoom keeps following**: zooming in or out while driving (mouse wheel, pinch, double tap) no longer leaves the
+  camera behind. The top-down view keeps following your machine and zooms around it. Each view remembers its own
+  zoom when you switch with the camera button.
+- **Smooth at low speed**: the chase camera's look-ahead eases in and out, and the camera glides after the machine,
+  so pulling away and braking no longer jerk the view. Driven machines also move along a smooth curve between the
+  game's 10 updates a second instead of in straight steps. The typical camera jolt is about 6× smaller.
+
 ## Develop
 ```bash
 npm install
