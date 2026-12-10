@@ -86,14 +86,14 @@ export class Juice {
         sfx('chime');
         if (e.hand) {
           // the reward for driving yourself (§1a.4)
-          this.fx.floatText(cx, cy, `+${e.xp ?? 0} XP`, { colour: '#3E7A2F', big: true });
+          this.fx.floatText(cx, cy, `+${e.xp ?? 0} ⭐`, { colour: '#3E7A2F', big: true });
           this.fx.floatText(cx, cy, e.perfect ? 'Hand-driven! ✨ Perfect' : 'Hand-driven! +25%', { z: 1, max: 2.6, colour: '#B07A10' });
-          if (e.by === this.me) { haptic(40); this.hud.toast(`🎮 Hand-driven! +${e.xp ?? 0} XP${e.perfect ? ' · ✨ Perfect' : ''}`); }
+          if (e.by === this.me) { haptic(40); this.hud.toast(`🎮 Hand-driven! +${e.xp ?? 0} ⭐${e.perfect ? ' · ✨ Perfect' : ''}`); }
           this.fx.sparkleRect(r, this.reduce() ? 8 : e.perfect ? 40 : 20, 1.2);
           if (e.perfect) setTimeout(() => sfx('sparkle'), 300);
         } else if (e.kind !== 'harvest') {
           const xp = fieldOpXp(r.w * r.h, e.perfect);
-          this.fx.floatText(cx, cy, `+${xp} XP`, { colour: '#3E7A2F' });
+          this.fx.floatText(cx, cy, `+${xp} ⭐`, { colour: '#3E7A2F' });
           // "fresh soil" sparkle sweep across the field
           this.fx.sparkleRect(r, this.reduce() ? 8 : e.perfect ? 40 : 20, 1.2);
           if (e.perfect) setTimeout(() => sfx('sparkle'), 300);
@@ -144,9 +144,12 @@ export class Juice {
         break;
       }
       case 'overflow': sfx('coin'); break;
-      case 'levelUp': {
+      case 'reputation': this.hud.reputation(e.level); break;
+      case 'goal': if (e.by === this.me && e.done) { sfx('chime'); this.hud.toast(`🎯 Goal reached: ${e.name}! Pick the next one whenever you like`); } break;
+      case 'milestone': {
         sfx('level_up');
-        this.hud.levelUp(e.level);
+        this.hud.milestone(e.id, e.coins, e.title);
+        if (e.coins) this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.45, Math.min(12, 3 + Math.floor(e.coins / 200)));
         const cam = this.world.cam;
         if (!this.reduce()) for (let i = 0; i < 90; i++) {
           this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 60 / cam.zoom, cam.y + (Math.random() - 0.5) * 60 / cam.zoom, 25 + Math.random() * 15,
@@ -158,7 +161,7 @@ export class Juice {
       case 'taskDone': {
         if (e.by !== this.me) break;
         sfx('stamp'); haptic(25);
-        this.hud.toast(`✅ Daily task done! +${fmt(e.coins)} 🪙 +${e.xp} XP`);
+        this.hud.toast(`✅ Daily task done! +${fmt(e.coins)} 🪙 +${e.xp} ⭐`);
         this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.4, 6);
         break;
       }
@@ -167,7 +170,7 @@ export class Juice {
         if (e.by !== this.me) break;
         sfx('fanfare'); haptic(50);
         this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.5, 14);
-        this.hud.toast(`🎁 +${fmt(e.coins)} 🪙 +${e.xp} XP${e.streak > 1 ? ` · 🔥 ${e.streak}-day streak bonus` : ''}`);
+        this.hud.toast(`🎁 +${fmt(e.coins)} 🪙 +${e.xp} ⭐${e.streak > 1 ? ` · 🔥 ${e.streak}-day streak bonus` : ''}`);
         const cam = this.world.cam;
         if (!this.reduce()) for (let i = 0; i < 60; i++) {
           this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 40 / cam.zoom, cam.y + (Math.random() - 0.5) * 40 / cam.zoom, 20 + Math.random() * 10,
@@ -190,7 +193,7 @@ export class Juice {
         sfx('kaching'); haptic(40);
         this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.45, 10);
         const stars = '⭐'.repeat(e.stars);
-        this.hud.toast(`🤝 ${e.order ? `${e.order} is happy!` : `Sold at ${e.drop}`} +${fmt(e.coins)} 🪙${e.tip ? ` (+${fmt(e.tip)} tip)` : ''} +${e.xp} XP · ${stars}`);
+        this.hud.toast(`🤝 ${e.order ? `${e.order} is happy!` : `Sold at ${e.drop}`} +${fmt(e.coins)} 🪙${e.tip ? ` (+${fmt(e.tip)} tip)` : ''} +${e.xp} ⭐ · ${stars}`);
         if (!this.reduce()) { const cam = this.world.cam; for (let i = 0; i < 40; i++) this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 30 / cam.zoom, cam.y + (Math.random() - 0.5) * 30 / cam.zoom, 15 + Math.random() * 8, { c: CONFETTI[i % CONFETTI.length], vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4, delay: Math.random() * 0.3 }); }
         break;
       }

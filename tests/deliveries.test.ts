@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createFarm } from '../src/sim/state';
+import { createFarm, type GameState } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { SILO_SPOT } from '../src/sim/jobs';
 import { trailOf } from '../src/sim/vehicles';
 import { POIS } from '../src/data/map';
 import { price } from '../src/sim/market';
+import { milestoneCoins } from '../src/sim/milestones';
+/** money without milestone rewards (checked on their own in progression.test) */
+const net = (s: GameState) => s.money - milestoneCoins(s);
 
 const ME = 'yumpri';
 
@@ -38,13 +41,13 @@ describe('delivery runs (§1a.5)', () => {
     const mill = POIS.find(p => p.id === 'mill')!.rect;
     t.pos = { x: mill.x + 60, y: mill.y + 80 }; step(s);
     drainEvents();
-    const m0 = s.money;
+    const m0 = net(s);
     expect(step(s, [{ type: 'deliver', by: ME, vehicle: t.id }])).toEqual([null]);
     const ev = drainEvents().find(e => e.k === 'delivered')!;
     expect(ev).toMatchObject({ k: 'delivered', stars: 3, order: o.who });
     const extra = Math.round(0.5 * price(s, o.good) * 1.05);
     const base = o.coins + extra;
-    expect(s.money - m0).toBe(base + Math.round(base * 0.15 / 10) * 10);
+    expect(net(s) - m0).toBe(base + Math.round(base * 0.15 / 10) * 10);
     expect(tr.tank!.litres).toBe(0);
     expect(s.orders.filter(x => x.drop === 'mill')).toHaveLength(1); // a new order took its place
     expect(s.orders.some(x => x.id === o.id)).toBe(false);

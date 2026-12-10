@@ -105,7 +105,7 @@ export class Menu {
     return `<div class="career">
       <div class="career-main">
         <h3>${esc(m.name)}</h3>
-        <p class="sub">Day ${m.day} · Lv ${m.level} · <i class="coin"></i>${fmt(m.money)} · ${owner ? '👑 Owner' : `Owner: ${esc(m.owner)}`}</p>
+        <p class="sub">Day ${m.day} · ⭐ ${m.level} · <i class="coin"></i>${fmt(m.money)} · ${owner ? '👑 Owner' : `Owner: ${esc(m.owner)}`}</p>
         <p class="sub">Played ${ago(m.savedAt)}${m.savedBy !== me.id ? ' by ' + esc(m.savedBy) : ''}</p>
         <div class="farmers">${farmers.map(f => `<b title="${esc(f)}" style="background:${colourFor(f)}">${esc(f[0].toUpperCase())}</b>`).join('')}</div>
       </div>

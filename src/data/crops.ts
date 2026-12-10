@@ -2,13 +2,14 @@
 export type CropId = 'wheat' | 'barley' | 'oats' | 'canola' | 'corn' | 'sunflower' | 'soybean' | 'potato' | 'sugarbeet' | 'grass' | 'strawberry';
 export type Season = 0 | 1 | 2 | 3; // spring, summer, autumn, winter
 
+/** `tier` orders lists only; every crop can be sown from day one (§1b). */
 export interface CropDef {
-  id: CropId; name: string; colour: string; green: string; unlock: number; growthDays: number;
+  id: CropId; name: string; colour: string; green: string; tier: number; growthDays: number;
   yield: number; price: number; bestSeason: Season | -1; seedCost: number; straw: boolean;
 }
-const C = (id: CropId, name: string, colour: string, green: string, unlock: number, growthDays: number, yieldLm2: number,
+const C = (id: CropId, name: string, colour: string, green: string, tier: number, growthDays: number, yieldLm2: number,
   price: number, bestSeason: Season | -1, seedCost: number, straw = false): CropDef =>
-  ({ id, name, colour, green, unlock, growthDays, yield: yieldLm2, price, bestSeason, seedCost, straw });
+  ({ id, name, colour, green, tier, growthDays, yield: yieldLm2, price, bestSeason, seedCost, straw });
 
 export const CROPS: Record<CropId, CropDef> = {
   wheat: C('wheat', 'Wheat', '#E8C35A', '#7DB84A', 1, 3, 1.0, 1400, 2, 0.08, true),
@@ -24,3 +25,7 @@ export const CROPS: Record<CropId, CropDef> = {
   strawberry: C('strawberry', 'Strawberries', '#E0464E', '#4E9440', 16, 3, 0.8, 3200, 1, 0.40),
 };
 export const CROP_LIST = Object.values(CROPS);
+
+/** Crops a seeder sows and a combine harvests (all open from the start, §1b). Root crops and
+ *  strawberries need their own machines, which come with a later branch you buy into. */
+export const SEEDER_CROPS: CropId[] = ['wheat', 'barley', 'oats', 'canola', 'corn', 'sunflower', 'soybean', 'grass'];

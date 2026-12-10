@@ -9,12 +9,14 @@ import { HAND_XP } from '../src/sim/manual';
 import { fieldOpXp } from '../src/sim/progression';
 import { MACHINES } from '../src/data/machines';
 import type { Command } from '../src/sim/commands';
+import { milestoneCoins } from '../src/sim/milestones';
+/** money without milestone rewards (checked on their own in progression.test) */
+const net = (s: GameState) => s.money - milestoneCoins(s);
 
 const ME = 'yumpri';
 const farm = () => {
   const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
   Object.assign(s.fields[1], { state: 'STUBBLE', crop: null, growth: 0 });
-  s.progression.level = 2; // hired drivers (§1a.3)
   return s;
 };
 const f1 = (s: GameState) => s.fields.find(f => f.num === 1)!;
@@ -129,7 +131,7 @@ describe('hand driving (§1a.2)', () => {
     const l = Math.hypot(t.dir.x, t.dir.y); t.dir = { x: t.dir.x / l, y: t.dir.y / l };
     step(s);
     drainEvents();
-    const money0 = s.money, xp0 = s.progression.xp + 0;
+    const money0 = net(s), xp0 = s.progression.xp + 0;
     const d = driver(s, t, plan.path);
     const events: SimEvent[] = [];
     let ticks = 0;
@@ -145,7 +147,7 @@ describe('hand driving (§1a.2)', () => {
     const area = f.rect.w * f.rect.h;
     expect(done.k === 'fieldDone' && done.xp).toBe(Math.floor(fieldOpXp(area, true) * HAND_XP));
     expect(s.progression.xp + 0).toBeGreaterThan(xp0);
-    expect(s.money).toBe(money0 - Math.round(area * 0.02));
+    expect(net(s)).toBe(money0 - Math.round(area * 0.02));
     expect(s.jobs).toHaveLength(0);
   }, 20000);
 

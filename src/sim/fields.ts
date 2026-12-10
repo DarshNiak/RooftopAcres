@@ -3,6 +3,7 @@ import { CELL } from '../data/map';
 import { CROPS, type CropId } from '../data/crops';
 import type { Field, FieldStateName, GameState, Job, Vec } from './state';
 import { seasonOf } from './state';
+import { noteStat } from './milestones';
 
 export function gridSize(f: Field): { cols: number; rows: number } {
   return { cols: Math.round(f.rect.w / CELL), rows: Math.round(f.rect.h / CELL) };
@@ -74,4 +75,7 @@ export function completeOp(s: GameState, f: Field, job: Job, perfect = job.cover
     f.inSeason = CROPS[f.crop].bestSeason === seasonOf(s.clock.day);
     f.perfect = f.perfect && perfect;
   }
+  // farm history (§1b): what got done, whoever drove
+  noteStat(s, job.startedBy, job.kind === 'harvest' ? 'harvests' : job.kind === 'sow' ? 'sown' : 'tilled');
+  noteStat(s, job.startedBy, 'workedM2', f.rect.w * f.rect.h);
 }

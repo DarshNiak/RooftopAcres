@@ -1,6 +1,5 @@
 // Market screen (§21.4, §8.3, §9.2): goods with stock, price, trend and sparkline;
 // a good's 24-day chart and a sell slider. Selling loads a Valley Freight truck.
-import { CROPS } from '../data/crops';
 import { GOODS, GOOD_IDS, QUICK_SELL, type GoodId } from '../data/goods';
 import { price, used } from '../sim/market';
 import type { GameState } from '../sim/state';
@@ -48,6 +47,11 @@ function chart(cv: HTMLCanvasElement, data: number[], w: number, h: number, big:
   }
 }
 
+/** Silo goods worth a price row: the common grains plus whatever our fields grow (§1b — no level filter). */
+function growing(s: GameState, g: GoodId): boolean {
+  return GOODS[g].store === 'silo' && (g === 'wheat' || g === 'barley' || g === 'oats' || g === 'canola' || s.fields.some(f => f.owned && f.crop === g));
+}
+
 export class MarketSheet {
   root = h('div', 'sheet-backdrop open market');
   private sheet = h('div', 'sheet');
@@ -79,7 +83,7 @@ export class MarketSheet {
   }
 
   private visibleGoods(s: GameState): GoodId[] {
-    return GOOD_IDS.filter(g => (s.storage[g] ?? 0) > 0 || (GOODS[g].store === 'silo' && CROPS[g].unlock <= s.progression.level + 3))
+    return GOOD_IDS.filter(g => (s.storage[g] ?? 0) > 0 || growing(s, g))
       .sort((a, b) => (s.storage[b] ?? 0) - (s.storage[a] ?? 0));
   }
 
@@ -100,10 +104,9 @@ export class MarketSheet {
         const p = price(s, g), y = hist[hist.length - 2] ?? p;
         const arrow = p > y ? '<span class="up">▲</span>' : p < y ? '<span class="down">▼</span>' : '<span>·</span>';
         const stock = s.storage[g] ?? 0;
-        const locked = CROPS[g].unlock > s.progression.level && !stock;
         return `<button class="good ${stock ? '' : 'empty'}" data-good="${g}">
           <span class="dot" style="background:${GOODS[g].colour}"></span>
-          <span class="name"><span>${GOODS[g].name}${locked ? ` <i class="lock">🔒${CROPS[g].unlock}</i>` : ''}</span><small>${stock ? fmt(stock) + ' L in the silo' : 'none stored'}</small></span>
+          <span class="name"><span>${GOODS[g].name}</span><small>${stock ? fmt(stock) + ' L in the silo' : 'none stored'}</small></span>
           <canvas data-spark="${g}"></canvas>
           <span class="price"><i class="coin"></i>${fmt(p)} ${arrow}</span>
         </button>`;

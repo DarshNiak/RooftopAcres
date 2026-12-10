@@ -1,10 +1,13 @@
 // M5 screens: Shop (machines), Land (fields), Finance (money, loan, upkeep) and
-// Progress (level, what the next levels unlock). They share the market sheet look.
+// Goals (pinned goal, suggestions, farm milestones — M5.9 §1b). They share the market sheet look.
+// Nothing here is locked by level: money is the only gate.
 import { MACHINES, type MachineDef } from '../data/machines';
 import { CROPS } from '../data/crops';
-import { nextUnlock, unlocksAt } from '../data/unlocks';
-import { CAT_NAME, LOAN_STEP, dailyUpkeep, maxLoan, seasonInterest, type Cat } from '../sim/economy';
-import { xpToNext } from '../sim/progression';
+import { MILESTONE, MILESTONES } from '../data/milestones';
+import { goalInfo, goalLeft, sameGoal, suggestGoals, type Goal } from '../sim/goals';
+import { stats } from '../sim/milestones';
+import { CAT_NAME, LOAN_STEP, dailyUpkeep, farmValue, maxLoan, recentIncome, seasonInterest, type Cat } from '../sim/economy';
+import { repMul, xpToNext } from '../sim/progression';
 import { SEASONS, seasonOf, type GameState } from '../sim/state';
 import type { Command } from '../sim/commands';
 import { fmt } from '../render/world';
@@ -51,6 +54,27 @@ export class Panel {
   close() { this.root.remove(); this.onClose(); }
 }
 
+/** "✓ can buy" / "🐷 18 400 to go" — the shop's affordable vs saving-for mark (§1b). */
+const afford = (s: GameState, price: number) => s.money >= price
+  ? '<b class="ok">✓ can buy now</b>' : `<span class="saving">🐷 ${fmt(price - Math.max(0, s.money))} to go</span>`;
+/** The pin button: make this the goal (or un-pin it). */
+const pinBtn = (s: GameState, me: string, g: Goal) => {
+  const on = sameGoal(s.goals?.[me], g);
+  return `<button class="pin ${on ? 'on' : ''}" data-pin='${JSON.stringify(g)}' aria-label="${on ? 'Un-pin goal' : 'Pin as goal'}">${on ? '📌' : '🎯'}</button>`;
+};
+/** Wire every pin button in a sheet. */
+function wirePins(el: HTMLElement, state: () => GameState, me: string, act: SheetActions, panel: () => Panel) {
+  el.querySelectorAll<HTMLElement>('[data-pin]').forEach(b => b.addEventListener('click', async e => {
+    e.stopPropagation();
+    const g = JSON.parse(b.dataset.pin!) as Goal;
+    const off = sameGoal(state().goals?.[me], g);
+    const r = await act.command({ type: 'setGoal', by: me, goal: off ? null : g });
+    if (r) { act.toast(r); return; }
+    act.toast(off ? 'Goal un-pinned — you’re free to do anything 🌿' : `🎯 New goal: ${goalInfo(state(), g)?.name ?? ''}`);
+    panel().refresh(true);
+  }));
+}
+
 const head = (title: string, sub: string) => `<div class="card-head"><div><h2>${title}</h2><p class="sub">${sub}</p></div><button class="icon-btn close" aria-label="Close">✕</button></div>`;
 
 // ------------------------------------------------------------------ shop
@@ -69,25 +93,25 @@ export function shopSheet(state: () => GameState, me: string, act: SheetActions,
   let confirm = '';
   const panel: Panel = new Panel(() => {
     const s = state();
-    const list = Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && m.kind === cur).sort((a, b) => a.unlock - b.unlock || a.price - b.price);
+    const list = Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && m.kind === cur).sort((a, b) => a.price - b.price);
     const owned = (id: string) => s.vehicles.filter(v => v.model === id).length;
-    return `${head('🛒 Shop', `${coin}${fmt(s.money)} · Farm Level ${s.progression.level}`)}
+    const g = s.goals?.[me], gi = g && goalInfo(s, g);
+    return `${head('🛒 Shop', `${coin}${fmt(s.money)}${gi ? ` · 🎯 ${gi.name}` : ''}`)}
       <div class="chips">${SHOP_TABS.map(([k, n]) => `<button class="chip ${k === cur ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>
       <div class="goods">${list.map(m => {
-        const lock = m.unlock > s.progression.level;
         const poor = s.money < m.price;
         const n = owned(m.id);
-        const btn = lock ? `<button disabled>🔒 Lv ${m.unlock}</button>` : confirm === m.id
+        const btn = confirm === m.id
           ? `<button class="primary" data-buy="${m.id}">Buy it!</button>`
           : `<button class="${poor ? 'muted' : 'primary'}" data-ask="${m.id}" ${poor ? 'data-poor="1"' : ''}>${coin}${fmt(m.price)}</button>`;
-        return `<div class="good shopitem ${lock ? 'empty' : ''}"><span class="mico">${m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' ? '🛻' : '🛠️'}</span>
-          <span class="name">${m.name}<small>${m.brand} · ${spec(m)}${n ? ` · <b>own ${n}</b>` : ''}</small></span><span class="price"><small>upkeep ${m.upkeep}/day</small></span>${btn}</div>`;
+        return `<div class="good shopitem ${poor ? 'saving' : ''}"><span class="mico">${m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' ? '🛻' : '🛠️'}</span>
+          <span class="name">${m.name}<small>${m.brand} · ${spec(m)}${n ? ` · <b>own ${n}</b>` : ''}</small><small>${afford(s, m.price)} · upkeep ${m.upkeep}/day</small></span>${pinBtn(s, me, { kind: 'machine', model: m.id })}${btn}</div>`;
       }).join('')}</div>
-      <p class="note">New machines park in the farmyard. Sell old ones from their card (half price back).</p>`;
+      <p class="note">Everything is for sale from day one — buy what suits the farm you want. 🎯 pins a goal to save for. New machines park in the farmyard; sell old ones from their card (half price back).</p>`;
   }, el => {
     el.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => b.addEventListener('click', () => { cur = b.dataset.tab as ShopTab; confirm = ''; panel.refresh(true); }));
     el.querySelectorAll<HTMLElement>('[data-ask]').forEach(b => b.addEventListener('click', () => {
-      if (b.dataset.poor) { act.toast('Not enough coins yet — sell some crops or take a loan 🏦'); act.sound('error'); return; }
+      if (b.dataset.poor) { act.toast('Not enough coins yet — 🎯 pin it as a goal, sell some crops or take a loan 🏦'); act.sound('error'); return; }
       confirm = b.dataset.ask!; panel.refresh(true);
     }));
     el.querySelectorAll<HTMLElement>('[data-buy]').forEach(b => b.addEventListener('click', async () => {
@@ -99,6 +123,7 @@ export function shopSheet(state: () => GameState, me: string, act: SheetActions,
       act.toast(`🎉 ${MACHINES[id].name} is ours! Parked in the farmyard 🅿️`);
       panel.refresh(true);
     }));
+    wirePins(el, state, me, act, () => panel);
   }, onClose);
   return panel;
 }
@@ -110,23 +135,22 @@ export function landSheet(state: () => GameState, me: string, act: SheetActions,
     const s = state();
     const mine = s.fields.filter(f => f.owned);
     const area = mine.reduce((a, f) => a + f.rect.w * f.rect.h, 0);
-    const others = s.fields.filter(f => !f.owned).sort((a, b) => a.unlockLevel - b.unlockLevel || a.price - b.price);
+    const others = s.fields.filter(f => !f.owned).sort((a, b) => a.price - b.price);
     return `${head('🗺️ Land', `We farm ${mine.length} field${mine.length === 1 ? '' : 's'} · ${(area / 10000).toFixed(2)} ha`)}
       <div class="goods">${others.map(f => {
-        const lock = f.unlockLevel > s.progression.level;
         const crop = f.crop && f.crop !== 'grass' && f.state.startsWith('GROW') ? ` · 🌾 ${CROPS[f.crop].name} growing` : f.state.startsWith('GRASS') ? ' · grass' : '';
-        const btn = lock ? `<button disabled>🔒 Lv ${f.unlockLevel}</button>` : confirm === f.id
+        const btn = confirm === f.id
           ? `<button class="primary" data-buyf="${f.id}">Buy it!</button>`
           : `<button class="${s.money < f.price ? 'muted' : 'primary'}" data-askf="${f.id}">${coin}${fmt(f.price)}</button>`;
-        return `<div class="good shopitem ${lock ? 'empty' : ''}"><button class="mico chipbtn" data-show="${f.num}" aria-label="Show">📍</button>
-          <span class="name">Field ${f.num}<small>${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha · ${f.soil === 0 ? 'average soil' : `soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`}${crop}</small></span><span></span>${btn}</div>`;
+        return `<div class="good shopitem ${s.money < f.price ? 'saving' : ''}"><button class="mico chipbtn" data-show="${f.num}" aria-label="Show">📍</button>
+          <span class="name">Field ${f.num}<small>${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha · ${f.soil === 0 ? 'average soil' : `soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`}${crop}</small><small>${afford(s, f.price)} · upkeep ${fmt(Math.round(f.rect.w * f.rect.h * 0.002))}/day</small></span>${pinBtn(s, me, { kind: 'field', fieldId: f.id })}${btn}</div>`;
       }).join('')}</div>
-      <p class="note">📍 shows a field on the map. Fields with a crop growing come with it!</p>`;
+      <p class="note">Any field is for sale, near or far. 📍 shows it on the map, 🎯 pins it as a goal. Fields with a crop growing come with it!</p>`;
   }, el => {
     el.querySelectorAll<HTMLElement>('[data-show]').forEach(b => b.addEventListener('click', () => { panel.close(); act.showField(Number(b.dataset.show)); }));
     el.querySelectorAll<HTMLElement>('[data-askf]').forEach(b => b.addEventListener('click', () => {
       const f = state().fields.find(f => f.id === Number(b.dataset.askf))!;
-      if (state().money < f.price) { act.toast('Not enough coins yet — a loan from the bank can help 🏦'); act.sound('error'); return; }
+      if (state().money < f.price) { act.toast('Not enough coins yet — 🎯 pin it as a goal, or a loan from the bank can help 🏦'); act.sound('error'); return; }
       confirm = f.id; panel.refresh(true);
     }));
     el.querySelectorAll<HTMLElement>('[data-buyf]').forEach(b => b.addEventListener('click', async () => {
@@ -140,6 +164,7 @@ export function landSheet(state: () => GameState, me: string, act: SheetActions,
       panel.close();
       act.showField(f.num);
     }));
+    wirePins(el, state, me, act, () => panel);
   }, onClose);
   return panel;
 }
@@ -167,11 +192,11 @@ export function financeSheet(state: () => GameState, me: string, act: SheetActio
       const out = Object.values(d.cats).reduce((a, v) => a + Math.max(0, -(v ?? 0)), 0);
       return `<span class="fbar"><i class="in" style="height:${Math.min(100, inn / max * 100)}%"></i><i class="out" style="height:${Math.min(100, out / max * 100)}%"></i><small>${d.day}</small></span>`;
     }).join('');
-    const ml = maxLoan(s);
+    const ml = maxLoan(s), fv = farmValue(s);
     return `${head('🏦 Finance', `${SEASONS[seasonOf(s.clock.day)]} · Day ${s.clock.day}`)}
       <div class="fin-top"><div><small>Money</small><b class="${s.money < 0 ? 'down' : ''}">${coin}${fmt(s.money)}</b></div><div><small>Loan</small><b>${fmt(s.loan)}</b></div></div>
       <div class="actions"><button data-loan="${LOAN_STEP}" ${s.loan + LOAN_STEP > ml ? 'disabled' : ''}>Borrow ${fmt(LOAN_STEP)}</button><button data-loan="-${LOAN_STEP}" ${s.loan < LOAN_STEP || s.money < LOAN_STEP ? 'disabled' : ''}>Repay ${fmt(LOAN_STEP)}</button></div>
-      <p class="note">The bank lends up to ${fmt(ml)} at your level · interest 1% each season (${fmt(seasonInterest(s))} next) · no rush to repay.</p>
+      <p class="note">The bank lends up to <b>${fmt(ml)}</b> against this farm (¾ of land ${fmt(fv.land)} + machines ${fmt(fv.machines)}, plus twice the last 6 days’ income ${fmt(recentIncome(s))}) · interest 2% each season (${fmt(seasonInterest(s))} next) · no rush to repay.</p>
       <p class="note">🧾 Upkeep every morning at 06:00: machines ${fmt(u.machines)} + fields ${fmt(u.fields)} = <b>${fmt(u.machines + u.fields)}</b></p>
       ${last.length ? `<div class="fbars">${bars}</div>` : ''}
       <h3>Today</h3>${rows(today)}
@@ -190,35 +215,48 @@ export function financeSheet(state: () => GameState, me: string, act: SheetActio
   return panel;
 }
 
-// ------------------------------------------------------------------ progress
-export function progressSheet(state: () => GameState, act: SheetActions, onClose = () => {}): Panel {
+// ------------------------------------------------------------------ goals & milestones (§1b)
+const SAVE_STEPS = [10000, 25000, 50000, 100000, 250000];
+
+export function progressSheet(state: () => GameState, me: string, act: SheetActions, onClose = () => {}): Panel {
   const panel: Panel = new Panel(() => {
     const s = state();
-    const p = s.progression, need = xpToNext(p.level);
-    const levels: string[] = [];
-    for (let l = p.level + 1, n = 0; l <= 50 && n < 4; l++) {
-      const u = unlocksAt(l);
-      if (!u.length) continue;
-      n++;
-      levels.push(`<div class="good shopitem"><span class="mico">⭐</span><span class="name">Level ${l}<small>${u.map(x => `${x.icon} ${x.name}`).join(' · ')}</small></span><span></span><span></span></div>`);
+    const g = s.goals?.[me], gi = g && goalInfo(s, g);
+    let cur = '<p class="note">No goal pinned — farm however you like. Pin one below, or 🎯 anything in the Shop or Land list.</p>';
+    if (g && gi) {
+      const left = goalLeft(s, g), pct = Math.min(100, (1 - left / gi.cost) * 100);
+      cur = `<div class="good shopitem goalnow"><span class="mico">${gi.icon}</span><span class="name">${gi.name}<small>${left > 0 ? `${coin}${fmt(left)} to go of ${fmt(gi.cost)}` : g.kind === 'save' ? 'Saved up! 🎉' : 'We can buy it now!'}</small>
+        <span class="bar"><span style="width:${pct.toFixed(0)}%"></span></span></span>${left <= 0 && g.kind !== 'save' ? `<button class="primary" data-go='${JSON.stringify(g)}'>Buy…</button>` : '<span></span>'}<button data-clear>✕</button></div>`;
     }
-    return `${head(`⭐ Farm Level ${p.level}`, `${fmt(p.xp)} / ${fmt(need)} XP to level ${p.level + 1}`)}
-      <div class="jobprog"><span class="bar"><span style="width:${Math.min(100, p.xp / need * 100)}%"></span></span></div>
-      <p class="note">🎮 Drive jobs yourself for +25% XP and a shot at ✨ Perfect. Selling crops gives 1 XP per 100 coins.</p>
-      <h3>Coming up</h3><div class="goods">${levels.join('')}</div>
-      <div class="actions"><button class="primary" data-shop>🛒 Open the shop</button></div>`;
+    const sug = suggestGoals(s, me).map(x => {
+      const i = goalInfo(s, x.goal)!;
+      return `<div class="good shopitem"><span class="mico">${i.icon}</span><span class="name">${i.name}<small>${x.why} · ${afford(s, i.cost)}</small></span><span class="price">${coin}${fmt(i.cost)}</span>${pinBtn(s, me, x.goal)}</div>`;
+    }).join('');
+    const saves = SAVE_STEPS.filter(n => n > Math.max(0, s.money)).slice(0, 3)
+      .map(n => `<button class="chip" data-pin='${JSON.stringify({ kind: 'save', amount: n })}'>🐷 ${fmt(n)}</button>`).join('');
+    const done = (s.milestones ?? []).slice().reverse();
+    const hist = done.map(r => { const m = MILESTONE[r.id]; return m ? `<li><b>${m.icon} ${m.name}</b> · ${m.text} <small>Day ${r.day}${r.by !== me ? ` · ${r.by}` : ''}${m.coins ? ` · +${fmt(m.coins)}` : ''}${m.title ? ` · 🏷️ “${m.title}”` : ''}</small></li>` : ''; }).join('');
+    const ahead = MILESTONES.filter(m => !done.some(r => r.id === m.id)).slice(0, 3)
+      .map(m => `<li class="ahead">${m.icon} ${m.name} <small>${m.text}</small></li>`).join('');
+    const p = s.progression, need = xpToNext(p.level), st = stats(s);
+    return `${head('🎯 Goals & milestones', `${s.title ? `🏷️ ${s.title} · ` : ''}${(st.workedM2 / 10000).toFixed(st.workedM2 < 100000 ? 2 : 0)} ha worked · ${fmt(st.soldL)} L sold`)}
+      <h3>Our goal</h3>${cur}
+      <h3>Ideas for this farm</h3><div class="goods">${sug}</div>
+      <div class="chips">${saves}</div>
+      <h3>Farm history</h3>${hist ? `<ul class="upcoming milestones">${hist}</ul>` : '<p class="note">Our story starts with the first harvest 🌾</p>'}
+      ${ahead ? `<ul class="upcoming milestones">${ahead}</ul>` : ''}
+      <p class="note">⭐ Reputation ${p.level} (${fmt(p.xp)} / ${fmt(need)}) — earned by farming, selling and daily tasks; it only sweetens daily rewards (+${Math.round((repMul(s) - 1) * 100)}%). Nothing in the valley is locked: money is the only gate.</p>`;
   }, el => {
-    el.querySelector('[data-shop]')?.addEventListener('click', () => { panel.close(); act.open('shop'); });
+    wirePins(el, state, me, act, () => panel);
+    el.querySelector('[data-clear]')?.addEventListener('click', async () => { await act.command({ type: 'setGoal', by: me, goal: null }); panel.refresh(true); });
+    el.querySelector<HTMLElement>('[data-go]')?.addEventListener('click', e => {
+      const g = JSON.parse((e.currentTarget as HTMLElement).dataset.go!) as Goal;
+      panel.close();
+      if (g.kind === 'machine') act.open('shop', MACHINES[g.model].kind);
+      else if (g.kind === 'field') act.showField(state().fields.find(f => f.id === g.fieldId)?.num ?? 1);
+    });
   }, onClose);
   return panel;
-}
-
-/** "Lv 2: Hired drivers +2" for the always-visible next-unlock pill (§1a.5). */
-export function nextUnlockText(level: number): string {
-  const n = nextUnlock(level);
-  if (!n) return '';
-  const first = n.items[0];
-  return `🔓 Lv ${n.level}: ${first.icon} ${first.name}${n.items.length > 1 ? ` +${n.items.length - 1}` : ''}`;
 }
 
 // ------------------------------------------------------------------ farm / today (§1a.5)
@@ -244,18 +282,24 @@ export function comingUp(s: GameState): string[] {
   return out.sort((a, b) => a.t - b.t).slice(0, 5).map(x => x.text);
 }
 
+/** The farm's latest milestone (or its title) for the Farm sheet footer. */
+function lastMilestone(s: GameState): string {
+  const r = s.milestones?.[s.milestones.length - 1], m = r && MILESTONE[r.id];
+  return m ? `${m.icon} Latest milestone: <b>${m.name}</b> (Day ${r.day})${s.title ? ` · 🏷️ ${s.title}` : ''}` : '🌾 Our first milestone is the first harvest';
+}
+
 export function farmSheet(state: () => GameState, me: string, act: SheetActions, onClose = () => {}): Panel {
   const panel: Panel = new Panel(() => {
     const s = state();
     const d = s.daily?.[me];
     const ev = s.event;
     const tasks = d ? d.tasks.map(t => `<div class="good shopitem task ${t.done ? 'done' : ''}"><span class="mico">${t.done ? '✅' : '◻️'}</span>
-        <span class="name">${TASK_TEXT[t.kind](t.need)}<small>${t.need > 1 ? `${fmt(Math.floor(t.have))} / ${fmt(t.need)} · ` : ''}reward ${coin}${fmt(t.coins)} + ${t.xp} XP</small>
+        <span class="name">${TASK_TEXT[t.kind](t.need)}<small>${t.need > 1 ? `${fmt(Math.floor(t.have))} / ${fmt(t.need)} · ` : ''}reward ${coin}${fmt(t.coins)} + ${t.xp} ⭐</small>
         ${t.need > 1 && !t.done ? `<span class="bar"><span style="width:${Math.min(100, t.have / t.need * 100)}%"></span></span>` : ''}</span><span></span><span></span></div>`).join('') : '<p class="note">Loading today’s tasks…</p>';
     const r = d ? chestReward(s, d.streak) : { coins: 0, xp: 0 };
     const chest = !d ? '' : d.chest === 'ready'
       ? `<button class="primary chestbtn" data-chest>🎁 Open today’s chest!</button>`
-      : `<div class="chest ${d.chest}"><span>${d.chest === 'claimed' ? '🎉' : '🎁'}</span><p>${d.chest === 'claimed' ? 'Chest opened — a new one tomorrow!' : `Do all 3 tasks to open today’s chest: ${coin}${fmt(r.coins)} + ${r.xp} XP`}</p></div>`;
+      : `<div class="chest ${d.chest}"><span>${d.chest === 'claimed' ? '🎉' : '🎁'}</span><p>${d.chest === 'claimed' ? 'Chest opened — a new one tomorrow!' : `Do all 3 tasks to open today’s chest: ${coin}${fmt(r.coins)} + ${r.xp} ⭐`}</p></div>`;
     const streak = d ? `<p class="streak">🔥 <b>${d.streak}-day streak</b>${d.streak > 1 ? ` · chest +${Math.min(7, d.streak) * 10}%` : ''}<small>${d.grace ? 'Grace day used — come back tomorrow to keep it' : 'Miss a day? One is forgiven 💛'}</small></p>` : '';
     const up = comingUp(s);
     return `${head('🏠 Today on the farm', `Day ${s.clock.day} · ${SEASONS[seasonOf(s.clock.day)]}`)}
@@ -264,7 +308,7 @@ export function farmSheet(state: () => GameState, me: string, act: SheetActions,
       <h3>Daily tasks</h3><div class="goods">${tasks}</div>
       ${chest}
       <h3>Coming up</h3>${up.length ? `<ul class="upcoming">${up.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="note">All quiet — a good time to buy a new field!</p>'}
-      <p class="note">⭐ ${nextUnlockText(s.progression.level) || 'Everything unlocked!'}</p>`;
+      <p class="note">${lastMilestone(s)}</p>`;
   }, el => {
     el.querySelector('[data-chest]')?.addEventListener('click', async () => {
       const r = await act.command({ type: 'claimChest', by: me });
@@ -285,7 +329,7 @@ export function ordersSheet(state: () => GameState, act: SheetActions, onClose =
         const have = s.storage[o.good] ?? 0;
         return `<div class="good shopitem"><button class="mico chipbtn" data-place="${o.drop}" aria-label="Show">📍</button>
           <span class="name">${o.who} · ${DROP_NAME[o.drop]}<small>${fmt(o.litres)} L ${GOODS[o.good].name.toLowerCase()} · we have ${fmt(have)} L${have >= o.litres ? ' ✅' : ''}</small></span>
-          <span></span><span class="price">${coin}${fmt(o.coins)}<small>+${o.xp} XP</small></span></div>`;
+          <span></span><span class="price">${coin}${fmt(o.coins)}<small>+${o.xp} ⭐</small></span></div>`;
       }).join('')}</div>
       <p class="note">${trailer
         ? '🛻 Hitch a trailer, stop at the silo and tap 📦 Load, then drive to the place and tap 🤝 Deliver. No bumps = ⭐⭐⭐ and a bigger tip!'

@@ -9,6 +9,7 @@ import type { GoodId } from '../data/goods';
 import { claimChest, newDay } from './daily';
 import { deliver, loadTrailer } from './deliveries';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
+import { setGoal, type Goal } from './goals';
 import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
@@ -32,6 +33,8 @@ export type Command =
   | { type: 'sellMachine'; by: FarmerId; vehicle: number }
   | { type: 'buyField'; by: FarmerId; fieldId: number }
   | { type: 'loan'; by: FarmerId; amount: number }
+  // goals (§1b): pin something to work toward, or clear it
+  | { type: 'setGoal'; by: FarmerId; goal: Goal | null }
   // daily hooks (§1a.5): date = local day number, week = local week number
   | { type: 'newDay'; by: FarmerId; date: number; week: number }
   | { type: 'claimChest'; by: FarmerId }
@@ -85,6 +88,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'sellMachine': return sellMachine(s, c.by, c.vehicle);
     case 'buyField': return buyField(s, c.by, c.fieldId);
     case 'loan': return loan(s, c.by, c.amount);
+    case 'setGoal': return setGoal(s, c.by, c.goal);
     case 'newDay': return newDay(s, c.by, c.date, c.week);
     case 'claimChest': return claimChest(s, c.by);
     case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);

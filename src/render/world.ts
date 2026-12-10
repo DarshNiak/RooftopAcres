@@ -352,9 +352,8 @@ export class WorldRenderer {
       if (d > cam.dist * 3.2) continue;
       const [sx, sy] = cam.toScreen(cx, cy, 1);
       if (sx < -60 || sy < -30 || sx > cam.W + 60 || sy > cam.H + 30) continue;
-      const locked = f.unlockLevel > s.progression.level;
-      const text = f.owned ? `F${f.num} · Ours` : cam.zoom >= 0.8 ? `F${f.num} · ${locked ? '🔒 Lv ' + f.unlockLevel : fmt(f.price)}` : `F${f.num}`;
-      pill(ctx, sx, sy, text, f.owned ? s.flag.colour : locked ? '#8A8076' : PAL.outline, fs);
+      const text = f.owned ? `F${f.num} · Ours` : cam.zoom >= 0.8 ? `F${f.num} · ${fmt(f.price)}` : `F${f.num}`;
+      pill(ctx, sx, sy, text, f.owned ? s.flag.colour : PAL.outline, fs);
     }
     if (cam.zoom < 1.6) {
       ctx.font = `800 ${fs + 1}px -apple-system, "Segoe UI", Roboto, sans-serif`;

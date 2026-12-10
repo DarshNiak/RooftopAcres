@@ -5,12 +5,14 @@ import { MACHINES } from '../data/machines';
 import { emit } from './events';
 import { byId, detach } from './vehicles';
 import { pausedManual } from './jobs';
+import { goalBought } from './goals';
+import { noteStat } from './milestones';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers';
+export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones';
 export const CAT_NAME: Record<Cat, string> = {
   sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
-  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers',
+  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
 export const BOOK_DAYS = 24;
@@ -41,19 +43,46 @@ function spend(s: GameState, cat: Cat, amount: number): string | null {
 
 // ------------------------------------------------------------------ loans (§9.4)
 export const LOAN_STEP = 5000;
-export function maxLoan(s: GameState): number { return 50000 + 25000 * s.progression.level; }
+/** The bank never lends less than this (a start-up line for a tiny farm). */
+export const LOAN_FLOOR = 30000;
+/** What the farm owns, at what the bank thinks it is worth: land at its price, machines at resale. */
+export function farmValue(s: GameState): { land: number; machines: number } {
+  let land = 0, machines = 0;
+  for (const f of s.fields) if (f.owned) land += f.price;
+  for (const v of s.vehicles) if (!MACHINES[v.model].npc) machines += resale(v.model);
+  return { land, machines };
+}
+/** Money earned (sales, deliveries, daily tasks, milestones) over the last `days` game days. */
+export function recentIncome(s: GameState, days = 6): number {
+  let n = 0;
+  for (const d of s.finance?.days ?? []) {
+    if (d.day <= s.clock.day - days) continue;
+    for (const c of ['sales', 'deliveries', 'daily', 'milestones'] as Cat[]) n += Math.max(0, d.cats[c] ?? 0);
+  }
+  return n;
+}
+/**
+ * Loan limit (§9.4, reworked in M5.9 §1b): ¾ of what the farm is worth plus twice the
+ * last six days' income, in steps of 5 000, never below LOAN_FLOOR. No level involved:
+ * a farm that owns more and earns more can borrow more.
+ */
+export function maxLoan(s: GameState): number {
+  const v = farmValue(s);
+  const raw = 0.75 * (v.land + v.machines) + 2 * recentIncome(s);
+  return Math.max(LOAN_FLOOR, Math.floor(raw / LOAN_STEP) * LOAN_STEP);
+}
 
 export function loan(s: GameState, by: FarmerId, amount: number): string | null {
-  void by;
   const a = Math.round(amount / LOAN_STEP) * LOAN_STEP;
   if (!a) return 'Borrow or repay in steps of 5 000';
   if (a > 0) {
-    if (s.loan + a > maxLoan(s)) return `The bank lends up to ${maxLoan(s)} at your level`;
+    if (s.loan + a > maxLoan(s)) return `The bank lends up to ${maxLoan(s).toLocaleString('en').replace(/,/g, ' ')} against this farm`;
     s.loan += a; s.money += a;
   } else {
     if (-a > s.loan) return 'That’s more than we owe';
     if (s.money < -a) return 'Not enough coins to repay that';
     s.loan += a; s.money += a;
+    noteStat(s, by, 'repaid', -a);
   }
   return null;
 }
@@ -66,8 +95,8 @@ export function dailyUpkeep(s: GameState): { machines: number; fields: number } 
   for (const f of s.fields) if (f.owned) fields += f.rect.w * f.rect.h * 0.002;
   return { machines: Math.round(machines), fields: Math.round(fields) };
 }
-/** Interest charged at each season start: 1% of the loan (§9.4). */
-export function seasonInterest(s: GameState): number { return Math.round(s.loan * 0.01); }
+/** Interest charged at each season start: 2% of the loan (§9.4; doubled in M5.9 so a bad buy on credit stings a little). */
+export function seasonInterest(s: GameState): number { return Math.round(s.loan * 0.02); }
 
 /** 06:00 every game day: upkeep; on the first day of a season also interest. */
 export function morningBills(s: GameState) {
@@ -89,12 +118,13 @@ export function buyField(s: GameState, by: FarmerId, fieldId: number): string | 
   const f = s.fields.find(f => f.id === fieldId);
   if (!f) return 'No such field';
   if (f.owned) return 'We already own it';
-  if (f.unlockLevel > s.progression.level) return `Unlocks at Farm Level ${f.unlockLevel}`;
   const err = spend(s, 'land', f.price);
   if (err) return err;
   f.owned = true;
   f.lastWorkedBy = by;
   emit({ k: 'bought', what: 'field', id: f.id, by });
+  goalBought(s, { kind: 'field', fieldId: f.id });
+  noteStat(s, by, 'fieldsBought');
   return null;
 }
 
@@ -117,7 +147,6 @@ function freeSpot(s: GameState, need: number): { x: number; y: number } {
 export function buyMachine(s: GameState, by: FarmerId, model: string): string | null {
   const d = MACHINES[model];
   if (!d || d.npc || d.price <= 0) return 'Not for sale';
-  if (d.unlock > s.progression.level) return `Unlocks at Farm Level ${d.unlock}`;
   const err = spend(s, 'machines', d.price);
   if (err) return err;
   const p = freeSpot(s, Math.max(5, d.length * 0.9 + 1.5));
@@ -129,6 +158,8 @@ export function buyMachine(s: GameState, by: FarmerId, model: string): string | 
   if (d.kind === 'harvester') v.tank = { litres: 0 };
   s.vehicles.push(v);
   emit({ k: 'bought', what: 'machine', id: v.id, by });
+  goalBought(s, { kind: 'machine', model });
+  noteStat(s, by, 'machinesBought');
   return null;
 }
 

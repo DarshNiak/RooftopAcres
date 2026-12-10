@@ -4,8 +4,8 @@ import { step } from '../src/sim/tick';
 import { dailyUpkeep, maxLoan, resale } from '../src/sim/economy';
 import { drainEvents } from '../src/sim/events';
 import { MACHINES } from '../src/data/machines';
-import { nextUnlock, unlocksAt } from '../src/data/unlocks';
 import { machineHit } from '../src/sim/collide';
+import { milestoneCoins } from '../src/sim/milestones';
 
 const ME = 'yumpri';
 const farm = (): GameState => createFarm({ farmId: 'f', name: 'T', owner: ME });
@@ -13,7 +13,6 @@ const farm = (): GameState => createFarm({ farmId: 'f', name: 'T', owner: ME });
 describe('economy (§9, M5)', () => {
   it('buys a machine into a free farmyard spot and sells it back for half', () => {
     const s = farm();
-    s.progression.level = 2;
     s.money = 30000;
     expect(step(s, [{ type: 'buyMachine', by: ME, model: 'c_small' }])).toEqual([null]);
     const c = s.vehicles.find(v => v.model === 'c_small')!;
@@ -26,10 +25,11 @@ describe('economy (§9, M5)', () => {
     expect(s.vehicles.some(v => v.model === 'c_small')).toBe(false);
   });
 
-  it('refuses locked or unaffordable machines', () => {
+  it('sells any machine from day one: money is the only gate (§1b)', () => {
     const s = farm();
-    expect(step(s, [{ type: 'buyMachine', by: ME, model: 't_mid' }])[0]).toMatch(/Level 5/);
-    s.progression.level = 5;
+    expect(s.progression.level).toBe(1);
+    s.money = 300000;
+    expect(step(s, [{ type: 'buyMachine', by: ME, model: 't_huge' }])).toEqual([null]);
     s.money = 100;
     expect(step(s, [{ type: 'buyMachine', by: ME, model: 't_mid' }])[0]).toMatch(/Needs/);
     expect(step(s, [{ type: 'buyMachine', by: ME, model: 'h_contract' }])[0]).toMatch(/Not for sale/);
@@ -37,24 +37,25 @@ describe('economy (§9, M5)', () => {
 
   it('several new machines never share a parking spot', () => {
     const s = farm();
-    s.progression.level = 20; s.money = 1e7;
+    s.money = 1e7;
     const models = ['t_small', 't_mid', 'c_small', 'c_mid', 'f_small', 's_mid', 'tr_mid', 'h_small'];
     for (const m of models) expect(step(s, [{ type: 'buyMachine', by: ME, model: m }])).toEqual([null]);
     for (const v of s.vehicles) expect(machineHit(s, v, v.pos, v.dir), v.model).toBe(false);
   });
 
-  it('buys land that is unlocked', () => {
+  it('buys any field, near or far, if we can pay', () => {
     const s = farm();
-    const f3 = s.fields.find(f => f.num === 3)!, f7 = s.fields.find(f => f.num === 7)!;
+    const f3 = s.fields.find(f => f.num === 3)!, f26 = s.fields.find(f => f.num === 26)!;
+    s.money = 100;
+    expect(step(s, [{ type: 'buyField', by: ME, fieldId: f26.id }])[0]).toMatch(/Needs/);
     s.money = 100000;
-    expect(step(s, [{ type: 'buyField', by: ME, fieldId: f7.id }])[0]).toMatch(/Level 3/);
     expect(step(s, [{ type: 'buyField', by: ME, fieldId: f3.id }])).toEqual([null]);
     expect(f3.owned).toBe(true);
-    expect(s.money).toBe(100000 - f3.price);
+    expect(s.money - milestoneCoins(s)).toBe(100000 - f3.price);
     expect(step(s, [{ type: 'buyField', by: ME, fieldId: f3.id }])[0]).toMatch(/already/);
   });
 
-  it('loans in steps of 5 000 up to the level limit', () => {
+  it('loans in steps of 5 000 up to the farm-value limit', () => {
     const s = farm();
     const m0 = s.money, l0 = s.loan;
     expect(step(s, [{ type: 'loan', by: ME, amount: 5000 }])).toEqual([null]);
@@ -75,19 +76,11 @@ describe('economy (§9, M5)', () => {
     while (!(s.clock.day === 2 && s.clock.minute >= 360) && ticks < 20000) { step(s); ticks++; }
     expect(s.money).toBe(m0 - u.machines - u.fields);
     expect(drainEvents().some(e => e.k === 'bills')).toBe(true);
-    // jump to the morning of day 7 (first day of summer): interest 1% of the loan
+    // jump to the morning of day 7 (first day of summer): interest 2% of the loan
     s.clock.day = 7; s.clock.minute = 359.8;
     const m1 = s.money;
     step(s);
-    expect(m1 - s.money).toBe(u.machines + u.fields + Math.round(s.loan * 0.01));
+    expect(m1 - s.money).toBe(u.machines + u.fields + Math.round(s.loan * 0.02));
     expect(s.finance.days.length).toBeGreaterThan(0);
   }, 20000);
-});
-
-describe('unlocks (§15.2)', () => {
-  it('every early level has something to look forward to', () => {
-    for (let l = 2; l <= 12; l++) expect(unlocksAt(l).length, `level ${l}`).toBeGreaterThan(0);
-    expect(nextUnlock(1)!.level).toBe(2);
-    expect(unlocksAt(2).some(u => u.id === 'drivers')).toBe(false); // hired drivers from the start (M5.1A)
-  });
 });

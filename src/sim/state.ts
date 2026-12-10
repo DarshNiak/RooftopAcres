@@ -8,8 +8,11 @@ import { rand } from './rng';
 import type { DayBook } from './economy';
 import type { Daily, MarketEvent } from './daily';
 import { refillOrders, type Order } from './deliveries';
+import { emptyStats, type FarmStats } from '../data/milestones';
+import type { MilestoneRec } from './milestones';
+import type { Goal } from './goals';
 
-export const FORMAT_VERSION = 4;
+export const FORMAT_VERSION = 5;
 
 export type Id = number;
 export type FarmerId = string;
@@ -17,7 +20,7 @@ export type FieldStateName = 'STUBBLE' | 'CULTIVATED' | 'PLOUGHED' | 'SOWN' | 'G
 
 export interface Field {
   id: Id; num: number; rect: Rect;
-  owned: boolean; price: number; soil: number; unlockLevel: number;
+  owned: boolean; price: number; soil: number;
   state: FieldStateName; crop: CropId | null; growth: number;
   fertilised: boolean; ploughed: boolean; perfect: boolean;
   sownBy?: FarmerId; sownDay?: number; lastWorkedBy?: FarmerId; inSeason: boolean;
@@ -96,7 +99,15 @@ export interface GameState {
   fields: Field[];
   vehicles: Vehicle[];
   jobs: Job[];
+  /** reputation (§1b): a light score that only scales daily rewards — it unlocks nothing */
   progression: { xp: number; level: number };
+  /** pinned goal per farmer (§1b) */
+  goals: Record<FarmerId, Goal>;
+  /** farm milestones reached, oldest first, and the running stats behind them (§1b) */
+  milestones: MilestoneRec[];
+  stats: FarmStats;
+  /** cosmetic farm title from the latest milestone that gives one */
+  title?: string;
   /** farmyard storage, litres per good (§8.1) */
   storage: Partial<Record<GoodId, number>>;
   capacity: { silo: number; root: number };
@@ -145,6 +156,9 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     vehicles: [],
     jobs: [],
     progression: { xp: 0, level: 1 },
+    goals: {},
+    milestones: [],
+    stats: emptyStats(),
     storage: {},
     capacity: { silo: 40000, root: 0 },
     market: { trend: {} as GameState['market']['trend'], history: {} as GameState['market']['history'] },
@@ -157,7 +171,7 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     const growing = d.startState.startsWith('GROW');
     s.fields.push({
       id: s.nextId++, num: d.num, rect: { ...d.rect },
-      owned: !!d.startOwned, price: fieldPrice(d), soil: d.soil, unlockLevel: d.unlockLevel,
+      owned: !!d.startOwned, price: fieldPrice(d), soil: d.soil,
       state: d.startState,
       crop: d.startOwned && growing ? 'wheat' : growing ? NPC_CROPS[Math.floor(rand(s) * NPC_CROPS.length)] : d.startState.startsWith('GRASS') ? 'grass' : null,
       // our starter wheat on F2 is nearly ripe: the first harvest comes within minutes (§9.7)

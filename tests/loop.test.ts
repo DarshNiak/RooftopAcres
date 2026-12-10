@@ -1,9 +1,9 @@
 // The whole farming loop in one go (fast, no browser): plough → sow → grow →
-// harvest → sell, with hired drivers from Level 1 (M5.1A) and Bill for the harvest.
+// harvest → sell, with hired drivers from the start (M5.1A; no level gates since M5.9) and Bill for the harvest.
 import { describe, expect, it } from 'vitest';
 import { createFarm, type GameState } from '../src/sim/state';
 import { step } from '../src/sim/tick';
-import { DRIVER_LEVEL, driverWage, planJob } from '../src/sim/jobs';
+import { driverWage, planJob } from '../src/sim/jobs';
 import { drainEvents } from '../src/sim/events';
 
 const ME = 'yumpri';
@@ -15,11 +15,10 @@ function run(s: GameState, until: () => boolean, max: number): number {
   return n;
 }
 
-describe('full loop on a new farm (Level 1)', () => {
-  it('hired drivers work from Level 1 and charge a wage', () => {
+describe('full loop on a brand-new farm', () => {
+  it('hired drivers work from the start and charge a wage', () => {
     const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
     expect(s.progression.level).toBe(1);
-    expect(DRIVER_LEVEL).toBe(1);
     const p = planJob(s, 'plough', field(s, 1).id);
     expect(p.ok).toBe(true);
     expect(p.wage).toBe(driverWage(p.eta));

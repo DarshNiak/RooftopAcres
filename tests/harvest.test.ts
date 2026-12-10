@@ -9,6 +9,9 @@ import { stageFor } from '../src/sim/growth';
 import { xpToNext } from '../src/sim/progression';
 import { migrate } from '../src/save/migrate';
 import { GOOD_IDS } from '../src/data/goods';
+import { milestoneCoins } from '../src/sim/milestones';
+/** money without milestone rewards (checked on their own in progression.test) */
+const net = (s: GameState) => s.money - milestoneCoins(s);
 
 const ME = 'yumpri';
 const farm = () => createFarm({ farmId: 'f', name: 'T', owner: ME });
@@ -72,7 +75,7 @@ describe('market (§9.2)', () => {
 describe('first harvest → coins (§9.7, M3 done-when)', () => {
   it('contractor harvests F2, grain lands in the silo, Valley Freight sells it, all in < 10 minutes', () => {
     const s = farm();
-    const money0 = s.money;
+    const money0 = net(s);
     const ev: SimEvent[] = [];
     let t = run(s, () => field(s, 2).state === 'READY', 5000, ev);
     const f2 = field(s, 2);
@@ -101,7 +104,7 @@ describe('first harvest → coins (§9.7, M3 done-when)', () => {
     t += 1 + truckTicks;
     expect(truckTicks / 10).toBeGreaterThan(15);
     expect(truckTicks / 10).toBeLessThan(45);
-    expect(s.money - money0).toBe(coins);
+    expect(net(s) - money0).toBe(coins);
     expect(coins).toBeGreaterThan(1500);
     console.log(`first harvest → coins: ${(t / 600).toFixed(1)} min, ${got} L, +${coins} coins`);
     expect(t / 10).toBeLessThan(600);
@@ -120,7 +123,6 @@ describe('own harvester (§7.5)', () => {
     const h: Vehicle = { id: s.nextId++, model: 'h_small', kind: 'harvester', pos: { x: 520, y: 660 }, dir: { x: -1, y: 0 }, speed: 0,
       mode: 'parked', path: [], pathIdx: 0, lowered: false, parkedTick: 0, dirt: 0 };
     s.vehicles.push(h);
-    s.progression.level = 2; // hired drivers
     // a big ripe barley field: more than one 4 000 L tank
     const f6 = field(s, 6);
     Object.assign(f6, { owned: true, state: 'READY', crop: 'barley', growth: 1, perfect: true, ploughed: true });

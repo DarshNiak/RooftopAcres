@@ -371,3 +371,19 @@ body.drive-noctl .dhint { bottom: calc(28px + var(--safe-b)); }
 .panel .chest span { font-size: 28px; } .panel .chest p { margin: 0; } .panel .chest.locked span { filter: grayscale(.6); }
 .panel .chestbtn { width: 100%; margin: 10px 0; font-size: 17px; min-height: 52px; animation: dpulse 1.2s ease-in-out infinite; }
 .panel .upcoming { margin: 4px 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+
+/* ---- M5.9 player-driven progression (§1b): goal pill, pins, affordable marks, milestones */
+.goalpill { display: inline-flex; align-items: center; gap: 6px; }
+.goalpill .bar { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: rgba(62,47,34,.15); overflow: hidden; flex: none; }
+.goalpill .bar span { display: block; height: 100%; background: #6FAE48; }
+.goalpill.ready { background: linear-gradient(#FFE08A, #F2B632); color: #5B3A0A; }
+.goalpill.starter { background: rgba(232,246,222,.95); }
+.goalpill.none { opacity: .85; }
+.panel .shopitem button.pin { min-height: 34px; padding: 0 8px; background: transparent; box-shadow: none; font-size: 18px; }
+.panel .shopitem button.pin.on { background: rgba(242,182,50,.25); }
+.panel .shopitem .ok { color: #3E7A2F; }
+.panel .shopitem .saving { color: #9A6B1F; font-weight: 700; }
+.panel .shopitem .name small + small { margin-top: 1px; }
+.panel .goalnow .bar { display: block; margin-top: 4px; }
+.panel .milestones li small { opacity: .7; }
+.panel .milestones li.ahead { opacity: .55; }

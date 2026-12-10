@@ -7,13 +7,15 @@ import { laneOffsets, planLanes } from '../src/sim/lanes';
 import { route } from '../src/sim/nav';
 import { drainEvents } from '../src/sim/events';
 import type { Command } from '../src/sim/commands';
+import { milestoneCoins } from '../src/sim/milestones';
+/** money without milestone rewards (checked on their own in progression.test) */
+const net = (s: GameState) => s.money - milestoneCoins(s);
 
 const ME = 'yumpri';
 // F2 starts with ripe-ish wheat (M3); these tests want both starter fields as stubble
 const farm = () => {
   const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
   Object.assign(s.fields[1], { state: 'STUBBLE', crop: null, growth: 0 });
-  s.progression.level = 2; // hired drivers (§1a.3)
   return s;
 };
 const f1 = (s: GameState) => s.fields.find(f => f.num === 1)!;
@@ -94,7 +96,7 @@ describe('field jobs', () => {
     expect(plough.attachedTo).toBeUndefined();
     expect(plough.pos).toEqual({ x: plough.home!.x, y: plough.home!.y });
     expect(s.vehicles.find(v => v.model === 's_small')!.attachedTo).toBe(rusty.id);
-    expect(money0 - s.money).toBeGreaterThan(31 + 23 + 123); // fuel + seed + two drivers' wages
+    expect(money0 - net(s)).toBeGreaterThan(31 + 23 + 123); // fuel + seed + two drivers' wages
   }, 20000);
 
   it('covers the field properly (hired work is never Perfect, §1a.4)', () => {

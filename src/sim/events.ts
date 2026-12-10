@@ -20,7 +20,9 @@ export type SimEvent =
   | { k: 'overflow'; good: GoodId; litres: number; coins: number; by: string }
   | { k: 'truck'; good: GoodId; litres: number; coins: number; by: string }
   | { k: 'sold'; good: GoodId; litres: number; coins: number; by: string }
-  | { k: 'levelUp'; level: number }
+  | { k: 'reputation'; level: number }
+  | { k: 'milestone'; id: string; by: string; coins: number; title?: string }
+  | { k: 'goal'; by: string; done: boolean; name: string }
   | { k: 'newDay'; day: number }
   | { k: 'bills'; upkeep: number; interest: number }
   | { k: 'bought'; what: 'field' | 'machine'; id: Id; by: string }

@@ -6,11 +6,12 @@ import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { POIS, inRect } from '../data/map';
 import { book } from './economy';
-import { dailyProgress } from './daily';
+import { dailyProgress, farmSize } from './daily';
 import { emit } from './events';
 import { SILO_SPOT } from './jobs';
 import { price } from './market';
 import { addXp } from './progression';
+import { noteStat } from './milestones';
 import { rand } from './rng';
 import { byId } from './vehicles';
 import type { FarmerId, GameState, Vehicle } from './state';
@@ -24,15 +25,16 @@ const CUSTOMERS: Record<DropId, string[]> = { mill: ['Tomasz', 'Mabel'], coop: [
 
 export interface Order { id: number; drop: DropId; who: string; good: GoodId; litres: number; coins: number; xp: number }
 
-/** Keep three orders on the board, one per place. */
+/** Keep three orders on the board, one per place, sized to the farm. */
 export function refillOrders(s: GameState) {
   if (!s.orders) s.orders = [];
   for (const drop of DROPS) {
     if (s.orders.some(o => o.drop === drop)) continue;
-    const L = s.progression.level;
-    const goods = GOOD_IDS.filter(g => GOODS[g].store === 'silo' && (g === 'wheat' || g === 'barley' || (g === 'oats' && L >= 2) || (g === 'canola' && L >= 4) || (g === 'corn' && L >= 6)));
+    // customers want what this farm grows or has in the silo (§1b), else the common grains
+    const ours = GOOD_IDS.filter(g => GOODS[g].store === 'silo' && ((s.storage[g] ?? 0) > 0 || s.fields.some(f => f.owned && f.crop === g)));
+    const goods: GoodId[] = ours.length ? ours : ['wheat', 'barley'];
     const good = goods[Math.floor(rand(s) * goods.length)];
-    const litres = (2 + Math.floor(rand(s) * 3)) * 1000 * (L >= 6 ? 2 : 1);
+    const litres = Math.round((2 + Math.floor(rand(s) * 3)) * 1000 * farmSize(s) / 500) * 500;
     const bonus = 1.25 + Math.floor(rand(s) * 4) * 0.05;
     const list = CUSTOMERS[drop];
     s.orders.push({
@@ -111,6 +113,9 @@ export function deliver(s: GameState, by: FarmerId, id: number): string | null {
   book(s, 'deliveries', coins);
   addXp(s, xp);
   emit({ k: 'delivered', by, drop, good, litres, coins, tip, stars, order: order ? order.who : undefined, xp });
+  noteStat(s, by, 'soldL', litres);
+  noteStat(s, by, 'deliveries');
+  if (order) noteStat(s, by, 'orders');
   dailyProgress(s, by, 'deliver');
   dailyProgress(s, by, 'sellL', litres);
   dailyProgress(s, by, 'earn', coins);

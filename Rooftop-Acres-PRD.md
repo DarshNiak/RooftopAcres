@@ -12,6 +12,7 @@
 0. How to use this document
 1. Vision & design pillars
 1a. Design direction — driving-first co-op farm (amendment v0.6)
+1b. Player-driven progression — no level locks (amendment v0.7)
 2. Platforms, performance budgets, constraints
 3. Technical architecture
 4. World, map & time
@@ -132,6 +133,38 @@ Friends mostly play **apart** and meet live about once a week, so each player mu
 - **Prep counts:** prep work done earlier by friends who can't make it (ploughing the giant field, filling the seed store) counts toward their share.
 - **"Plan a farm night":** a simple time vote and a reminder on the notice board (and as an optional notification).
 - **Nothing normal is locked behind playing live:** levels, fields, ordinary machines and daily content are all reachable solo.
+
+---
+
+## 1b. Player-driven progression — no level locks (amendment v0.7, built in M5.9)
+
+> **This amendment overrides every rule elsewhere in this document that gates content by Farm Level** (§15.1–15.2 level unlocks, §32 A "Level unlock table", level wording in §31, and any "unlocks at level N" text, e.g. hired drivers in §14). Where they disagree, §1b wins.
+
+### 1b.1 The rule
+- **No hard level locks anywhere.** Every machine, every crop the farm's machines can handle, every field and every service (hired drivers, Bill, Valley Freight, orders, deliveries) is open from day one.
+- **Money — and loans — is the only gate.** If you can pay for it, you can have it.
+- **No predefined career path.** The player chooses what kind of farm to build (a few fields worked by hand, a wide fleet with hired drivers, a delivery business, later animals or production); the game *reacts* to those choices instead of walking everyone through the same stages.
+- **Content opens by owning things, not by level.** Buy a harvester → harvest tasks appear; buy a trailer → delivery tasks; build a barn → animals (M9); build a mill → production (M10); hire a worker → routines (M11). Crops that need a special machine (potatoes, beets, strawberries) come with that machine.
+
+### 1b.2 Loans
+- Loan limit = **¾ × farm value** (owned land at its price + machines at resale value) **+ 2 × the last 6 game days' income** (sales, deliveries, daily rewards, milestones), in steps of 5 000, never below **30 000**.
+- Interest is **2% of the loan each 6-day season** (was 1%) on top of the daily machine/field upkeep, so a bad buy on credit hurts gently — never a game over (P6: money can go negative, which only blocks spending).
+
+### 1b.3 Goals instead of "next unlock"
+- The always-visible pill shows **the next goal**. The player may **pin** one goal — a machine, a field or a savings target — from the Shop, the Land list or the Goals sheet, and sees "🎯 Bramble Reaper 5 · 18 400 to go" with a progress bar, then "ready to buy!" (tap → shop / field card).
+- The game **suggests** up to three sensible next goals from what the farm owns and how big it is (no harvester → a harvester; little land → a field; plenty of land → wider tools or a stronger tractor; no spreader → fertiliser; a savings target). Suggestions only — never forced, and playing with no goal pinned is fine.
+- Shop and Land mark every item **"✓ can buy now"** or **"🐷 N to go"**, with a 🎯 pin button.
+
+### 1b.4 Daily tasks and orders follow the farm
+- Daily tasks come only from what the farm can do: hand-harvest needs an owned harvester, deliveries a trailer, till/sow the matching tools, selling something to sell. Sell/earn targets and coin rewards scale with **farm size** (1 + owned ha / 2, at most ×4), never with level.
+- Orders ask for goods the farm grows or stores (fallback wheat/barley), sized to the farm.
+
+### 1b.5 Milestones are history; XP becomes Reputation
+- Level-ups are replaced by **farm milestones**: first harvest, first sale, first furrow, seeds in, first hand-driven field, first Perfect, first own-drive delivery, first order, first machine / field, debt-free, 10 / 50 / 250 ha worked, 10 000 / 100 000 / 1 000 000 L sold, 10 deliveries, 5 / 10 fields, 8 machines. Each is recorded once (day + farmer) as the farm's history, with a **small coin reward and/or a cosmetic farm title** ("Debt-free farm", "Grain merchants"…). **Milestones unlock nothing.**
+- **XP/level stays only as a light Reputation score (⭐).** Earned as before (field work, selling, orders, daily tasks), shown in the top bar, gating nothing; it only scales daily-task and chest coins by +3% per level, capped at +30%. A reputation-up is a small toast, not a fanfare. *Why keep it rather than delete it:* every reward path already feeds it and saves already store it, and a slowly growing "how much we've done" number is pleasant — it lets loyal farms earn a little more each day without ever blocking a new one.
+
+### 1b.6 Tutorial only at the start
+- For the first ~10 minutes of a career (6 000 sim ticks) the pill is a **starter guide** — harvest the ripe wheat on F2 → sell some grain → plough F1 → sow a field — each step ticked off by doing it, in any order. After that (or once all four are done) the player is free; nothing else is scripted.
 
 ---
 
@@ -622,7 +655,7 @@ Silo +5/10k L capacity; barn 10; coop 10; pasture 15; cow barn 40; sty 30; mill 
 ## 14. Hired workers & automation
 
 Workers remove tedium as the farm grows (P3).
-- **Amendment v0.6 (§1a.3):** hired drivers are the paid form of auto-drive, unlocked around level 2–3; Bill stays as early paid harvest help. Hired jobs are slower than driving yourself and never earn hand-driven or Perfect bonuses.
+- **Amendment v0.6 (§1a.3):** hired drivers are the paid form of auto-drive (v0.7 §1b: available from day one — money is the only gate); Bill stays as early paid harvest help. Hired jobs are slower than driving yourself and never earn hand-driven or Perfect bonuses.
 - Hire from the **Workers** tab: names generated from a list of friendly fictional names; each has a portrait.
 - **Cost:** 30 coins per game hour while working (only while working).
 - **Max workers:** 1 at lvl 2, 2 at lvl 5, 4 at lvl 9, 6 at lvl 14.
@@ -633,6 +666,8 @@ Workers remove tedium as the farm grows (P3).
 ---
 
 ## 15. Progression
+
+> **Amendment v0.7 (§1b, M5.9):** levels no longer unlock anything. Farm XP/Level survives only as **Reputation** (a light score that scales daily rewards, at most +30%); the stage table in 15.2 describes *typical* farms, not gates — every machine, field and crop is open from day one and money is the only gate. Level-ups are replaced by **farm milestones** (§1b.5), kept as history.
 
 ### 15.1 Farm XP & Farm Level (shared by the farm)
 XP sources (all small, frequent):
@@ -1336,13 +1371,14 @@ Each milestone: code + tests + Playwright check + commit.
 | M4 | Juice & audio pass 1 | Particles, floating numbers, counters, button springs, engine synth, sfx list, ambience, menu theme | every M1–M3 action has §23 feedback |
 | M4.5 | 3D renderer (amendment, v0.5) | Whole world drawn in real-time 3D (three.js / WebGL) instead of 2D iso: orbit camera (pan / pinch / 90° turns), sun shadows, sky and day/night lighting, 3D crops that sway and get cut, rounded machines with spinning wheels, animated river, grass, trees; adaptive resolution; sim, HUD, audio and saves unchanged | same game as M4, in 3D; 60 fps target on phones; bundle < 400 KB gz |
 | M5 | Drive it yourself + economy (amended v0.6, §1a) | **Manual driving as the main way to play (§1a.2, §7.4a):** in the cab from minute one; phone rotating wheel + pedals + attach/detach/raise/equipment buttons, PC WASD + keys; light physics (momentum, car-like steering, swinging implements, soft collisions, body rock); chase camera; **faster early jobs (2–3 min per starter field)**; hand-driven XP bonus, easier Perfect, driving score on deliveries; hired drivers (auto-drive) from L2–3, Bill as early help; shop, fields buying, loans, upkeep, finance, XP/levels with next-unlock bar, order board, delivery runs/contracts to Mill/Co-op/town; **daily hooks:** 3 daily driving tasks + chest, gentle streak with 1 grace day, reward every 1–2 min, "Coming up" panel, weekly market events | new player drives their first plough, sow and harvest by hand within 10 min, each starter job 2–3 min, on phone and PC; L1→L5 coherent; a 10–15 min daily visit always has something ready and 3 tasks to do |
+| M5.9 | Player-driven progression (amendment v0.7, §1b) | Remove every level lock (machines, crops, fields, hired drivers); loan limit from farm value + recent income, 2% seasonal interest; "next goal" pill with pinned goals (machine / field / savings) and "N to go" progress, suggestions from what the farm owns, affordable vs saving-for marks in Shop/Land; daily tasks and orders follow owned machines, crops and farm size; farm milestones as history (small coin / title rewards, no unlocks); XP/level kept as Reputation (scales daily rewards only); starter guide for the first ~10 min; save format v5 + migration | a brand-new farm can buy anything it can pay for; nothing says "Level N"; two farms that buy different things get different tasks, orders and suggestions |
 | M6 | Save system | IndexedDB provider, autosave, backups, catch-up, export/import, My Farms screen, migrations scaffold | close/reopen anytime; offline growth works |
 | M7 | Together while apart (amended v0.6, §1a.6) | Profiles, farmers list, "While you were away" summary including friends' actions, friend journal with **hand-offs** (plough → sow → harvest by different friends), **notes on fields**, **shared weekly farm goal** with per-friend contributions, traces tint, nameplates, keepsakes, notice board, gifts, thanks, **optional notifications**, replay player (simulated second farmer via import) | two browsers swapping saves see each other's work, hand-offs and goal contributions |
 | M8 | Multiplayer + weekly team jobs (amended v0.6, §1a.7) | Trystero lobby/code, lockstep, state transfer, hashes/resync, mirrors, reconcile prompts, emotes, online presence (lights, avatars); **team jobs** (giant field, big contract, seasonal event) playable only with ≥ 50% of members online (min 2), roles (combine, grain trailer, plough, truck), +10% reward per extra friend, exclusive rewards (rare machines, paint, trophies, big payouts), open for several days, prep by absent friends counts, "plan a farm night" vote + reminder | two to four phones finish a team job together; absent friend's prep is credited; all normal progress still reachable solo |
-| M9 | Livestock | Pens, animals models/animation, feeding/collecting/petting/naming, grass mowing/baling/silage, telehandler, bales | L6–L10 content |
-| M10 | Production | Mill, bakery, dairy, oil, sugar, spinnery, jam; pallets; auto-sell | L9–L16 content |
-| M11 | Workers & routines | Hiring, tasks, routines, catch-up integration | farm can be largely automated |
-| M12 | Stage 4–5 content | Big machines, potatoes, beets, strawberries, farm shop, house tiers, decorations, Farm Book, Valley Legend | full career defined |
+| M9 | Livestock — optional branch you buy into | Buying a barn/pen opens animals: pens, animal models/animation, feeding/collecting/petting/naming, grass mowing/baling/silage, telehandler, bales | owning a barn opens animal tasks, orders and milestones; a farm that never buys one misses nothing else |
+| M10 | Production — optional branches you buy into | Each building is a purchase that opens its chain: mill, bakery, dairy, oil, sugar, spinnery, jam; pallets; auto-sell | any building can be bought first; each adds its own goods, orders and milestones |
+| M11 | Workers & routines — optional branch you buy into | Hiring a worker opens routines: hiring, tasks, routines, catch-up integration | a farm that hires can be largely automated; one that doesn't still plays fully by hand and with hired drivers |
+| M12 | Big-farm content — optional branches | Big machines, potato / beet / strawberry machines (each opens its crop), farm shop, house tiers, decorations, Farm Book, Valley Legend | every piece is something you buy into, not a stage you reach |
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 
@@ -1351,6 +1387,9 @@ Each milestone: code + tests + Playwright check + commit.
 ## 32. Appendices
 
 ### A. Level unlock table (summary)
+
+> **Superseded by §1b (v0.7):** nothing unlocks by level any more. The table is kept only as a rough guide to what a farm of that size *typically* buys next.
+
 | Lvl | Unlocks |
 |---|---|
 | 1 | Wheat, barley, grass, mower, Old Rusty, plough/seeder/trailer, contractor harvest, order board |

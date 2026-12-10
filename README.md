@@ -76,7 +76,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Suspension** on every machine: the body rides the ground's bumps on springs (barely on the road, clearly on
   ploughed soil), nods when you brake, leans in turns and jolts on a crash.
 - **Cruise control fix**: it used to settle about 2 km/h below the set speed; now it holds it.
-- **Fast tests**: game rules are unit-tested through `step()` (77 tests in about 1.3 s) and the browser test is
+- **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 93 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
   drivers are unchanged.
@@ -93,12 +93,29 @@ Fix **M5.8 (natural ride)**: machines no longer rock in a steady rhythm on field
 is now irregular, random-looking relief (the same at the same spot) instead of repeating waves. About a third of a
 field is nearly smooth and some patches are bumpier, and the movement is about half as strong overall. Across
 ploughed soil the body now rolls at most about ±1° instead of ±3°.
-
-Fix **M5.9 (no suspension, air in the tyres)**: farm machines don't have car suspension, so the body no longer
+Part of the same fix — **no suspension, air in the tyres**: farm machines don't have car suspension, so the body no longer
 sways on its own over still wheels. The whole machine (body, wheels and tool) tilts and bobs together as one rigid
 unit, sprung only by its big air-filled tyres. That gives a quicker, softer, slightly springy bounce (about 2 Hz) that
 dies out in under a second, and the tyres visibly squash where the weight leans onto them: the front tyres when
 braking, the rears when pulling away, the outside tyres in a turn.
+
+Milestone **M5.9 (player-driven progression)** — you choose what kind of farm to build; money is the only gate:
+- **No level locks anywhere.** Every machine in the 🛒 Shop, every field in 🗺️ Land, every seeder crop (corn,
+  sunflower, soybean… from day one) and hired drivers are open from the start. No more 🔒 "Lv N" buttons.
+- **Loans follow the farm**: the bank lends ¾ of what your land and machines are worth plus twice the last 6 days'
+  income (never less than 30 000). Interest is now 2% a season, so a bad buy on credit stings a little.
+- **Goals instead of "next unlock"**: pin a machine, a field or a savings target (🎯 in the Shop, Land or Goals
+  sheet) and the pill shows "🎯 Bramble Reaper 5 · 18 400 to go", then "ready to buy!". The Goals sheet suggests
+  a few sensible next goals from what your farm owns (no harvester → a harvester, lots of land → wider tools…),
+  never forces one. Shop and Land mark each item "✓ can buy now" or "🐷 N to go".
+- **Daily tasks and orders follow your farm**: harvest tasks only once you own a harvester, delivery tasks with a
+  trailer; targets, rewards and order sizes grow with your land; customers order what you grow or store.
+- **Farm milestones replace level-ups**: first harvest, first own-drive delivery, 10 ha worked, 100 000 L sold,
+  debt-free… each recorded with its day as your farm's history, with a few coins or a farm title. They unlock nothing.
+- **XP/level became ⭐ Reputation**: a light score in the top bar that only adds up to +30% to daily-task and
+  chest coins (+3% per level). Kept because everything already feeds it and it's a nice "how much we've done" number.
+- **Starter guide only for the first ~10 minutes** (harvest F2 → sell → plough → sow), then you're free.
+- Saves move to format v5 (old careers migrate automatically, past "firsts" are recorded quietly).
 
 ## Develop
 ```bash
@@ -114,9 +131,11 @@ npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ 
 - **Game rules live in unit tests** (`tests/*.test.ts`): they drive the deterministic sim with `step()`, so
   thousands of ticks run instantly. Covered: the full loop (plough → sow → grow → harvest → sell), hand
   driving and cruise control (`src/ui/cruise.ts`, the same controller the drive UI uses), deliveries and
-  star score, daily tasks and chest, hired drivers from Level 1, buying fields and machines, loans.
+  star score, daily tasks and chest, hired drivers from the start, buying fields and machines, loans,
+  and M5.9 progression (`tests/progression.test.ts`: no level locks, farm-value loans, goals and suggestions,
+  farm-shaped tasks and orders, milestones, the v4 → v5 save migration).
 - **The browser smoke test** (`tests/e2e/smoke.cjs`) checks the UI only: login and careers, field card and
-  confirm sheet, every sheet, drive mode (wheel, pedals, cruise, hide, exit), reload restores the career,
+  confirm sheet, every sheet (and no 🔒 level buttons in Shop/Land), pinning a goal and the goal pill, drive mode (wheel, pedals, cruise, hide, exit), reload restores the career,
   no console errors. Game time is fast-forwarded with `window.ra.step(n)` instead of waited for.
 - **`?test` mode** (add `?test` to the URL): no shadows, grass carpet or crop shells, tiny resolution and at
   most ~2 rendered frames a second; the sim, HUD and input run normally. `SHOTS=1` saves screenshots.

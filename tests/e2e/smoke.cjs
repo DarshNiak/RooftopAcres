@@ -84,7 +84,7 @@ async function run(browser, r) {
     await page.waitForSelector('.card [data-go]');
     check((await page.textContent('.card .plan')).includes('Old Rusty'), 'confirm sheet lists the machines');
     check(await page.$('.card [data-selfdrive]') !== null && await page.$('.card [data-back]') !== null, 'confirm sheet: Drive it + Back');
-    check(await page.$eval('.card [data-go]', b => !b.disabled), 'Auto enabled at Level 1');
+    check(await page.$eval('.card [data-go]', b => !b.disabled), 'hired driver available on a new farm');
     await shot('confirm');
     await page.$eval('.card [data-go]', b => b.click()); // the card re-renders as the ETA ticks
     await page.waitForFunction(() => window.ra.state.jobs.length === 1);
@@ -107,6 +107,10 @@ async function run(browser, r) {
       check(await page.waitForSelector(inside, { timeout: 5000 }).then(() => true, () => false), `${name} sheet opens`);
       await shot(name);
       if (name === 'orders') check((await page.$$('.panel .shopitem')).length === 3, 'three orders');
+      if (name === 'shop' || name === 'land') {
+        check(await page.$$eval('.panel button', bs => !bs.some(b => /🔒|Lv \d/.test(b.textContent))), `${name}: no level locks`);
+        check(await page.$('.panel .ok, .panel .saving') !== null, `${name}: affordable / saving-for marks`);
+      }
       await page.click(name === 'market' ? '.market .close' : '.panel .close');
     }
     // buy a field from the Land sheet
@@ -117,6 +121,21 @@ async function run(browser, r) {
     await page.waitForFunction(() => window.ra.state.fields.filter(f => f.owned).length === 3);
     if (await page.$('.panel')) await page.click('.panel .close');
     await page.click('.card.open .close', { timeout: 2000 }).catch(() => {});
+    // ---- goals (§1b): pin a machine from the shop, the pill counts down, tap it for the goals sheet
+    check(await page.$eval('.goalpill', e => e.textContent.trim().length > 0), 'goal pill shown');
+    await page.evaluate(() => { window.ra.state.money = 1000; });
+    await page.click('.tabbar [data-tab=shop]');
+    await page.click('.panel [data-tab=harvester]');
+    await page.click('.panel [data-pin]');
+    check(await page.waitForFunction(() => window.ra.state.goals?.[window.ra.me]?.kind === 'machine', null, { timeout: 5000 }).then(() => true, () => false), 'goal pinned from the shop');
+    await page.click('.panel .close');
+    await page.evaluate(() => { window.ra.state.tick = Math.max(window.ra.state.tick, 6000); window.ra.hud.update(); }); // past the starter guide
+    check(await page.waitForFunction(() => /to go/.test(document.querySelector('.goalpill').textContent), null, { timeout: 5000 }).then(() => true, () => false), 'goal pill: “… to go”');
+    await page.click('.goalpill');
+    check(await page.waitForSelector('.panel .goalnow', { timeout: 5000 }).then(() => true, () => false), 'goals sheet shows the pinned goal');
+    check((await page.$$('.panel [data-pin]')).length >= 3, 'goals sheet suggests next goals');
+    await shot('goals');
+    await page.click('.panel .close');
 
     // ---- drive mode: vehicle card → Drive → wheel, pedals, cruise, hide, exit
     const p0 = await rusty();
@@ -180,7 +199,7 @@ async function run(browser, r) {
     await page.waitForFunction(() => !document.body.classList.contains('driving'));
     check(await page.waitForFunction(() => !window.ra.state.vehicles.find(v => v.model === 't_rusty').drive, null, { timeout: 5000 }).then(() => true, () => false), 'exit drive mode');
 
-    // ---- settings sheet + level-up banner
+    // ---- settings sheet + milestone banner
     await openMenu();
     await page.click('[data-k=settings]');
     await page.waitForSelector('.settings input[type=range]');
@@ -189,8 +208,8 @@ async function run(browser, r) {
     await page.click('[data-tog=reduceMotion]');
     await page.click('[data-k2=back]');
     await page.click('[data-k=close]');
-    await page.evaluate(() => window.ra.hud.levelUp(3));
-    check(await page.$('.levelup') !== null, 'level-up banner');
+    await page.evaluate(() => window.ra.hud.milestone('first_harvest', 300));
+    check(await page.$('.levelup') !== null, 'milestone banner');
 
     // ---- members, careers list, reload restores the career
     await openMenu();

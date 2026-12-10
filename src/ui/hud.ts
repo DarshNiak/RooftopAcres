@@ -1,7 +1,7 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
 import { GAME_NAME, STUDIO, VERSION } from '../config';
-import { CROPS } from '../data/crops';
+import { CROPS, SEEDER_CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { fmt } from '../render/world';
 import { avatar, membersHtml } from './menu';
@@ -11,8 +11,9 @@ import { expectedYield, planJob } from '../sim/jobs';
 import { daysToReady } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
-import { Panel, farmSheet, financeSheet, landSheet, nextUnlockText, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
-import { unlocksAt } from '../data/unlocks';
+import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
+import { MILESTONE } from '../data/milestones';
+import { goalPill, type PillAct } from './goals';
 import { resale } from '../sim/economy';
 import { applySettings, settings } from '../audio/core';
 import { sfx } from '../audio/sfx';
@@ -48,7 +49,7 @@ export function eta(secs: number): string {
 }
 
 const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱', harvest: '🌾' };
-const SOW_CROPS: CropId[] = ['wheat', 'barley', 'oats', 'grass', 'canola'];
+const SOW_CROPS: CropId[] = SEEDER_CROPS;
 
 /** Short status line of a job (§7.6). */
 export function jobStatus(s: GameState, j: Job): string {
@@ -99,7 +100,9 @@ export class Hud {
   private strip = h('div', 'presence');
   private market: MarketSheet | null = null;
   private panel: Panel | null = null;
-  private unlockPill = h('button', 'unlockpill');
+  /** the "next goal" pill (§1b): starter steps, then the pinned goal or "pick a goal" */
+  private goalPill = h('button', 'unlockpill goalpill');
+  private pillAct: PillAct = { k: 'goals' };
   private chips = h('div', 'jobchips');
   /** what the card shows: a field (in which mode) or a vehicle */
   private subject: { k: 'field'; id: number; mode: 'info' | 'confirm' } | { k: 'vehicle'; id: number } | null = null;
@@ -142,8 +145,8 @@ export class Hud {
     this.money.addEventListener('click', () => this.openPanel('finance'));
     this.level.addEventListener('click', () => this.openPanel('progress'));
     this.money.setAttribute('role', 'button'); this.level.setAttribute('role', 'button');
-    this.unlockPill.addEventListener('click', () => this.openPanel('progress'));
-    strip.insertBefore(this.unlockPill, tools);
+    this.goalPill.addEventListener('click', e => { e.stopPropagation(); this.pillTap(); });
+    strip.insertBefore(this.goalPill, tools);
 
     this.card.addEventListener('pointerdown', e => e.stopPropagation());
     this.chips.addEventListener('pointerdown', e => e.stopPropagation());
@@ -173,14 +176,15 @@ export class Hud {
     const s = this.state();
     this.rollMoney(s.money);
     const need = xpToNext(s.progression.level);
-    this.level.title = `${s.progression.xp} / ${need} XP`;
-    this.level.innerHTML = `⭐ Lv ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
+    this.level.title = `Reputation ${s.progression.level} · ${s.progression.xp} / ${need}`;
+    this.level.innerHTML = `⭐ ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
     const hh = Math.floor(s.clock.minute / 60), mm = Math.floor(s.clock.minute % 60);
     const season = SEASONS[seasonOf(s.clock.day)];
     this.clock.textContent = `☀ D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    const nu = nextUnlockText(s.progression.level);
-    if (this.unlockPill.textContent !== nu) this.unlockPill.textContent = nu;
-    this.unlockPill.style.display = nu ? '' : 'none';
+    const gp = goalPill(s, this.me);
+    if (this.goalPill.innerHTML !== gp.html) this.goalPill.innerHTML = gp.html;
+    this.goalPill.className = `unlockpill goalpill ${gp.cls}`;
+    this.pillAct = gp.act;
     this.money.classList.toggle('neg', s.money < 0);
     // the Farm tab wears a dot while today's tasks or chest are waiting
     const d = s.daily?.[this.me];
@@ -200,7 +204,7 @@ export class Hud {
       sound: n => sfx(n),
     };
   }
-  /** Shop, Land, Finance or Progress sheet (one at a time). */
+  /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
   openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders', arg?: string) {
     this.act.closeCard();
     this.panel?.close();
@@ -210,7 +214,7 @@ export class Hud {
       : which === 'finance' ? financeSheet(this.state, this.me, a, done)
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
-      : progressSheet(this.state, a, done);
+      : progressSheet(this.state, this.me, a, done);
     this.root.append(this.panel.root);
     sfx('open_card');
   }
@@ -228,7 +232,6 @@ export class Hud {
     this.subject = { k: 'field', id: f.id, mode: 'info' };
     const s = this.state();
     const ha = (f.rect.w * f.rect.h) / 10000;
-    const locked = f.unlockLevel > s.progression.level;
     const crop = f.crop && f.crop !== 'grass' ? CROPS[f.crop].name : null;
     const soil = f.soil === 0 ? 'Average soil' : `Soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`;
     const job = s.jobs.find(j => j.fieldId === f.id);
@@ -264,8 +267,6 @@ export class Hud {
         extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
       }
       if (!actions) actions = `<button disabled>Nothing to do here yet</button>`;
-    } else if (locked) {
-      actions = `<button disabled>🔒 Unlocks at Farm Level ${f.unlockLevel}</button>`;
     } else {
       actions = `<button class="primary" data-buyfield="${f.id}">Buy for <i class="coin"></i>${fmt(f.price)}</button>`;
     }
@@ -307,8 +308,8 @@ export class Hud {
     let crops = '';
     if (kind === 'sow') {
       crops = `<div class="chips">${SOW_CROPS.map(c => {
-        const d = CROPS[c], lock = d.unlock > s.progression.level;
-        return `<button class="chip ${c === crop ? 'on' : ''}" data-crop="${c}" ${lock ? 'disabled' : ''}><span class="dot" style="background:${d.colour}"></span>${d.name}${lock ? ` 🔒${d.unlock}` : ''}</button>`;
+        const d = CROPS[c];
+        return `<button class="chip ${c === crop ? 'on' : ''}" data-crop="${c}"><span class="dot" style="background:${d.colour}"></span>${d.name}</button>`;
       }).join('')}</div>`;
     }
     this.card.innerHTML = `
@@ -326,7 +327,7 @@ export class Hud {
           : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `seed ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>
       ${p.ok ? '' : `<p class="err">${p.error}</p>`}
-      ${!contractor && p.tractor ? `<p class="note">🎮 Drive it yourself: <b>+25% XP</b> and a shot at ✨ Perfect.</p>` : ''}
+      ${!contractor && p.tractor ? `<p class="note">🎮 Drive it yourself: <b>+25% ⭐ reputation</b> and a shot at ✨ Perfect.</p>` : ''}
       <div class="actions"><button data-back>Back</button>${!contractor && p.tractor ? `<button class="primary" data-selfdrive>🎮 Drive it</button><button data-go ${p.ok ? '' : 'disabled'}>🧑‍🌾 Auto</button>` : `<button class="primary" data-go ${p.ok ? '' : 'disabled'}>Go! 🚜</button>`}</div>`;
     this.wireCard();
     this.card.querySelectorAll<HTMLButtonElement>('[data-crop]').forEach(b => b.addEventListener('click', () => this.confirmJob(f, kind, b.dataset.crop as CropId)));
@@ -471,18 +472,30 @@ export class Hud {
     }
   }
 
-  /** Level-up: golden ring burst + banner (§23 Level up). */
-  levelUp(level: number) {
-    const u = unlocksAt(level);
-    const o = h('div', 'levelup', `<div class="ring"></div><div class="banner">⭐ Farm Level ${level}!${u.length ? `<small>New: ${u.map(x => `${x.icon} ${x.name}`).join(' · ')}</small>` : ''}</div>`);
+  /** The goal pill was tapped: go where it points. */
+  private pillTap() {
+    const a = this.pillAct;
+    if (a.k === 'field') this.act.showField(a.num);
+    else if (a.k === 'market') this.openMarket();
+    else if (a.k === 'shop') this.openPanel('shop', a.tab);
+    else if (a.k === 'land') this.openPanel('land');
+    else this.openPanel('progress');
+  }
+
+  /** Farm milestone (§1b): golden ring burst + banner — history, it unlocks nothing (§23). */
+  milestone(id: string, coins: number, title?: string) {
+    const m = MILESTONE[id];
+    if (!m) return;
+    const extra = [coins ? `+${fmt(coins)} 🪙` : '', title ? `🏷️ “${title}”` : ''].filter(Boolean).join(' · ');
+    const o = h('div', 'levelup', `<div class="ring"></div><div class="banner">${m.icon} ${m.name}!<small>${m.text}${extra ? ` · ${extra}` : ''}</small></div>`);
     this.root.append(o);
-    if (u.some(x => x.kind === 'machine')) {
-      const shop = h('button', 'primary showme', '🛒 Show me');
-      shop.addEventListener('click', () => { o.remove(); this.openPanel('shop', MACHINES[u.find(x => x.kind === 'machine')!.id].kind); });
-      o.querySelector('.banner')!.append(shop);
-    }
     if (!settings.reduceMotion) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 400); }
-    setTimeout(() => o.remove(), u.length ? 5200 : 2600);
+    setTimeout(() => o.remove(), 3200);
+  }
+
+  /** Reputation went up: a small note, no fanfare (it only sweetens daily rewards). */
+  reputation(level: number) {
+    this.toast(`⭐ Reputation ${level} — daily rewards +${Math.min(30, 3 * (level - 1))}%`);
     this.level.classList.remove('bump'); void this.level.offsetWidth; this.level.classList.add('bump');
   }
 

@@ -3,7 +3,7 @@
 // tool draft, grip-limited turning, collisions that bounce and slide, trailed implements
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
-import { CROPS, type CropId } from '../data/crops';
+import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind, type ToolType } from '../data/machines';
 import { inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
@@ -17,11 +17,12 @@ import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, SILO_SPOT } from './jobs';
 import { store } from './market';
 import { addXp, fieldOpXp } from './progression';
+import { noteStat } from './milestones';
 import { rand } from './rng';
 import { attach, byId, detach, pullImplement } from './vehicles';
 import type { Field, FarmerId, GameState, Job, Vehicle } from './state';
 
-/** Bonus XP for hand-driven work (§1a.4). */
+/** Bonus reputation for hand-driven work (§1a.4). */
 export const HAND_XP = 1.25;
 /** A hand job finishes (with a sweep-fill of the last bits) at this coverage. */
 export const HAND_DONE = 0.97;
@@ -196,7 +197,7 @@ export function pickSeed(s: GameState, by: FarmerId, id: number, crop: CropId): 
   const t = v.kind === 'implement' ? v : toolOf(s, v);
   if (!t || MACHINES[t.model].tool !== 'seeder') return 'Hitch a seeder first';
   if (!CROPS[crop]) return 'Unknown crop';
-  if (CROPS[crop].unlock > s.progression.level) return `${CROPS[crop].name} unlocks at level ${CROPS[crop].unlock}`;
+  if (!SEEDER_CROPS.includes(crop)) return `${CROPS[crop].name} needs its own planting machine`;
   t.seed = crop;
   return null;
 }
@@ -326,7 +327,6 @@ function startHandJob(s: GameState, v: Vehicle, t: Vehicle, f: Field, kind: OpKi
   if (!f.owned) return 'We don’t own this field yet';
   if (!opAllowed(f, kind)) return `Can’t ${kind} a field that is ${f.state.toLowerCase().replace('_', ' ')}`;
   const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? 'wheat') : undefined;
-  if (crop && CROPS[crop].unlock > s.progression.level) return `${CROPS[crop].name} unlocks at level ${CROPS[crop].unlock}`;
   const area = f.rect.w * f.rect.h;
   const cost = Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
   if (s.money < cost) return `Needs ${cost} coins`;
@@ -369,6 +369,8 @@ function finishHand(s: GameState, job: Job, v: Vehicle, t: Vehicle, f: Field) {
   t.lowered = false;
   emit({ k: 'fieldDone', fieldId: f.id, kind: job.kind, perfect, by: job.startedBy, hand: true, xp });
   const who = v.drive?.by ?? job.by;
+  noteStat(s, who, 'handJobs');
+  if (perfect) noteStat(s, who, 'perfects');
   dailyProgress(s, who, job.kind === 'sow' ? 'handSow' : job.kind === 'harvest' ? 'handHarvest' : 'handTill');
   if (perfect) dailyProgress(s, who, 'perfect');
   void v;

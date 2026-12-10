@@ -257,7 +257,8 @@ function startGame(initial: GameState, rev: number, me: string) {
       else if (e.k === 'overflow') hud.toast(`Silo full — sold ${fmt(e.litres)} L extra for ${fmt(e.coins)} coins`);
       else if (e.k === 'sold') { hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
       else if (e.k === 'truck') hud.update();
-      else if (e.k === 'levelUp') hud.update();
+      else if (e.k === 'reputation' || e.k === 'goal') hud.update();
+      else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
       else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active) hud.openPanel('farm'); }, 900); }
       else if ((e.k === 'taskDone' || e.k === 'chestReady' || e.k === 'chest' || e.k === 'bills' || e.k === 'bought' || e.k === 'soldMachine')) { hud.update(); hud.refresh(true); if (e.k !== 'bills') void save(); }

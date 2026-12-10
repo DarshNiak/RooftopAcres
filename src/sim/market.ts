@@ -7,6 +7,7 @@ import { dailyProgress, eventMul } from './daily';
 import { route } from './nav';
 import { gaussish } from './rng';
 import { addXp } from './progression';
+import { noteStat } from './milestones';
 import type { FarmerId, GameState, Vec } from './state';
 import { byId, drive } from './vehicles';
 
@@ -72,6 +73,7 @@ export function store(s: GameState, g: GoodId, litres: number, by: FarmerId): nu
     book(s, 'sales', coins);
     addXp(s, Math.floor(coins / 100));
     emit({ k: 'overflow', good: g, litres: extra, coins, by });
+    noteStat(s, by, 'soldL', extra);
   }
   return put;
 }
@@ -111,6 +113,7 @@ export function tickTrucks(s: GameState, dt: number) {
       s.trucks.splice(s.trucks.indexOf(t), 1);
       if (v) s.vehicles.splice(s.vehicles.indexOf(v), 1);
       emit({ k: 'sold', good: t.good, litres: t.litres, coins: t.coins, by: t.by });
+      noteStat(s, t.by, 'soldL', t.litres);
       dailyProgress(s, t.by, 'sellL', t.litres);
       dailyProgress(s, t.by, 'earn', t.coins);
     }

@@ -1,6 +1,6 @@
 // Jobs (§7.3/§7.6): pick machines, plan the drive (drop old tool → hitch →
 // road to field → lanes → park at the gate), run it tick by tick.
-import { CROPS, type CropId } from '../data/crops';
+import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
 import { rand } from './rng';
@@ -14,8 +14,7 @@ import { fieldGate, pathLength, route } from './nav';
 import type { Field, FarmerId, GameState, Job, PathPt, Vec, Vehicle } from './state';
 import { attach, byId, detach, drive, hitchPoint, pullImplement, trailOf } from './vehicles';
 
-/** Hired drivers (§1a.3): available from the start (M5.1A), paid per 30 s of work. */
-export const DRIVER_LEVEL = 1;
+/** Hired drivers (§1a.3): always available — money is the only gate (§1b) — paid per 30 s of work. */
 export const DRIVER_WAGE = 15;
 /** Wage for a job of `eta` real seconds at 1× (1 game hour = 30 real seconds). */
 export function driverWage(eta: number): number { return Math.max(1, Math.ceil(eta / 30)) * DRIVER_WAGE; }
@@ -71,7 +70,7 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   if (!opAllowed(f, kind)) return fail(`Can’t ${kind} a field that is ${f.state.toLowerCase()}`);
   if (kind === 'sow') {
     if (!crop || !CROPS[crop]) return fail('Pick a crop');
-    if (CROPS[crop].unlock > s.progression.level) return fail(`${CROPS[crop].name} unlocks at level ${CROPS[crop].unlock}`);
+    if (!SEEDER_CROPS.includes(crop)) return fail(`${CROPS[crop].name} needs its own planting machine`);
   }
   if (kind === 'harvest') return planHarvest(s, f, contractor, prefer?.tractor);
   const tool = OP_TOOL[kind];
@@ -100,7 +99,6 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   const eta = estimate(s, best.t, best.i, f);
   const wage = driverWage(eta);
   const cost = runCost + seedCost + wage;
-  if (s.progression.level < DRIVER_LEVEL) return { ok: false, error: `Hired drivers come at Farm Level ${DRIVER_LEVEL} — drive it yourself 🎮`, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
   if (s.money < 0) return { ok: false, error: 'We’re in the red — sell something first', tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
   if (s.money < cost) return { ok: false, error: `Needs ${cost} coins`, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
   return { ok: true, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
@@ -122,7 +120,6 @@ function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: numbe
   const runCost = Math.round(area * OP_RUN_COST.harvest);
   const eta = estimate(s, h, h, f), wage = driverWage(eta);
   const plan: JobPlan = { ok: true, tractor: h, implement: h, cost: runCost + wage, seedCost: 0, runCost, eta, area, litres: gross, fee: 0, wage };
-  if (s.progression.level < DRIVER_LEVEL) return { ...plan, ok: false, error: `Hired drivers come at Farm Level ${DRIVER_LEVEL} — drive it yourself 🎮` };
   if (s.money < plan.cost) return { ...plan, ok: false, error: `Needs ${plan.cost} coins` };
   return plan;
 }

@@ -10,18 +10,20 @@ export interface MachineDef {
   tool?: ToolType; width?: number; hpNeeded?: number; workSpeed?: number; capacity?: number;
   /** harvesters: grain tank (L) and unload rate (L/s); npc: not owned, not for sale */
   tank?: number; unloadRate?: number; npc?: boolean;
-  price: number; sellFloor?: number; upkeep: number; unlock: number;
+  price: number; sellFloor?: number; upkeep: number;
+  /** size class 1..20: orders the shop and guides goal suggestions — it gates nothing (§1b) */
+  tier: number;
   /** body length in metres (for hitching / drawing) */
   length: number;
 }
 
-const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number, price: number, upkeep: number, unlock: number, length = 4.2): MachineDef =>
-  ({ id, name, kind: 'tractor', brand, hp, roadSpeed, price, upkeep, unlock, length });
-const I = (id: string, name: string, tool: ToolType, width: number, hpNeeded: number, workSpeed: number, price: number, unlock: number, brand: Brand = 'Bramble', length = 2.6): MachineDef =>
-  ({ id, name, kind: 'implement', brand, tool, width, hpNeeded, workSpeed, price, upkeep: Math.round(price / 1500), unlock, length });
+const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number, price: number, upkeep: number, tier: number, length = 4.2): MachineDef =>
+  ({ id, name, kind: 'tractor', brand, hp, roadSpeed, price, upkeep, tier, length });
+const I = (id: string, name: string, tool: ToolType, width: number, hpNeeded: number, workSpeed: number, price: number, tier: number, brand: Brand = 'Bramble', length = 2.6): MachineDef =>
+  ({ id, name, kind: 'implement', brand, tool, width, hpNeeded, workSpeed, price, upkeep: Math.round(price / 1500), tier, length });
 
-const H = (id: string, name: string, brand: Brand, hp: number, tank: number, unloadRate: number, width: number, workSpeed: number, price: number, upkeep: number, unlock: number, length: number): MachineDef =>
-  ({ id, name, kind: 'harvester', brand, hp, roadSpeed: 7, tool: 'harvester' as ToolType, width, workSpeed, tank, unloadRate, price, upkeep, unlock, length });
+const H = (id: string, name: string, brand: Brand, hp: number, tank: number, unloadRate: number, width: number, workSpeed: number, price: number, upkeep: number, tier: number, length: number): MachineDef =>
+  ({ id, name, kind: 'harvester', brand, hp, roadSpeed: 7, tool: 'harvester' as ToolType, width, workSpeed, tank, unloadRate, price, upkeep, tier, length });
 
 export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...T('t_rusty', 'Old Rusty', 'Ironoak', 70, 8.0, 0, 10, 1, 3.8), sellFloor: 1500 },
@@ -34,7 +36,7 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
   // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
   { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
-  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, unlock: 1, length: 7.5, npc: true },
+  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, tier: 1, length: 7.5, npc: true },
   { ...I('p_small', 'Plough 4 m', 'plough', 4, 60, 5.0, 0, 1, 'Ironoak', 2.8), sellFloor: 800 },
   I('p_mid', 'Plough 5 m', 'plough', 5, 120, 4.0, 18000, 6, 'Ironoak', 3.4),
   I('p_big', 'Plough 8 m', 'plough', 8, 200, 4.2, 42000, 11, 'Ironoak', 4.0),

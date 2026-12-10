@@ -6,7 +6,7 @@ import { GOODS, type GoodId } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { book } from './economy';
 import { emit } from './events';
-import { addXp } from './progression';
+import { addXp, repMul } from './progression';
 import { rand } from './rng';
 import type { FarmerId, GameState } from './state';
 
@@ -44,21 +44,33 @@ function strHash(str: string): number {
   return h >>> 0;
 }
 
+/** How big the farm is, as a reward/amount scale: 1 + owned ha / 2, at most 4 (§1b — size, not level). */
+export function farmSize(s: GameState): number {
+  const m2 = s.fields.reduce((n, f) => n + (f.owned ? f.rect.w * f.rect.h : 0), 0);
+  return Math.min(4, 1 + m2 / 20000);
+}
+
+/** Today's tasks follow what the farm owns and grows (§1b): no tool, no task for it. */
 function makeTasks(s: GameState, by: FarmerId, date: number): DailyTask[] {
   const r = { rng: (strHash(by) ^ Math.imul(date, 2654435761)) >>> 0 };
-  const L = s.progression.level;
-  const harvester = s.vehicles.some(v => v.kind === 'harvester' && !MACHINES[v.model].npc);
-  const drive: TaskKind[] = ['handTill', 'handSow', 'driveM', 'perfect'];
-  if (harvester) drive.push('handHarvest');
-  if (s.vehicles.some(v => v.kind === 'trailer')) drive.push('deliver');
-  const other: TaskKind[] = ['sellL', 'earn'];
+  const size = farmSize(s), mul = repMul(s);
+  const tools = new Set(s.vehicles.filter(v => !MACHINES[v.model].npc).map(v => MACHINES[v.model].tool ?? v.kind));
+  const drive: TaskKind[] = ['driveM', 'perfect'];
+  if (tools.has('plough') || tools.has('cultivator')) drive.push('handTill');
+  if (tools.has('seeder')) drive.push('handSow');
+  if (tools.has('harvester')) drive.push('handHarvest');
+  if (tools.has('trailer')) drive.push('deliver');
+  const crops = s.fields.some(f => f.owned && f.crop && f.crop !== 'grass') || Object.values(s.storage).some(n => (n ?? 0) > 0);
+  const other: TaskKind[] = crops ? ['sellL', 'earn'] : ['earn'];
   const pick = (list: TaskKind[]) => list.splice(Math.floor(rand(r) * list.length), 1)[0];
-  const kinds = [pick(drive), pick(drive), rand(r) < 0.5 ? pick(drive) : pick(other)];
+  const kinds = [pick(drive), drive.length ? pick(drive) : pick(other), rand(r) < 0.5 && drive.length ? pick(drive) : pick(other)];
+  const round = (n: number, step: number) => Math.max(step, Math.round(n / step) * step);
   return kinds.map(kind => {
     const need = kind === 'driveM' ? 1500 + Math.floor(rand(r) * 4) * 500
-      : kind === 'sellL' ? (3 + Math.floor(rand(r) * 3)) * 1000 * (L >= 5 ? 2 : 1)
-      : kind === 'earn' ? (2 + Math.floor(rand(r) * 3)) * 1000 * (L >= 5 ? 2 : 1) : 1;
-    return { kind, need, have: 0, coins: 150 + 50 * L + Math.floor(rand(r) * 4) * 25, xp: 15 + 5 * L, done: false };
+      : kind === 'sellL' ? round((3 + Math.floor(rand(r) * 3)) * 1000 * size, 500)
+      : kind === 'earn' ? round((2 + Math.floor(rand(r) * 3)) * 1000 * size, 500) : 1;
+    const coins = Math.round((150 + 100 * size + Math.floor(rand(r) * 4) * 25) * mul / 5) * 5;
+    return { kind, need, have: 0, coins, xp: Math.round(15 + 10 * size), done: false };
   });
 }
 
@@ -103,11 +115,11 @@ export function dailyProgress(s: GameState, by: FarmerId | undefined, kind: Task
   }
 }
 
-/** Daily chest: coins + XP, a little more for every streak day (up to a week). */
+/** Daily chest: coins + reputation, scaled by farm size and reputation, a little more for every streak day (up to a week). */
 export function chestReward(s: GameState, streak: number): { coins: number; xp: number } {
-  const L = s.progression.level;
+  const size = farmSize(s);
   const mul = 1 + Math.min(7, streak) * 0.1;
-  return { coins: Math.round((400 + 120 * L) * mul / 10) * 10, xp: Math.round((40 + 10 * L) * mul) };
+  return { coins: Math.round((400 + 250 * size) * mul * repMul(s) / 10) * 10, xp: Math.round((40 + 20 * size) * mul) };
 }
 
 export function claimChest(s: GameState, by: FarmerId): string | null {

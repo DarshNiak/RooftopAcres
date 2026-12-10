@@ -13,7 +13,6 @@ export interface FieldDef {
   num: number; // F1..F26
   rect: Rect;
   soil: number; // soil bonus -0.05 .. +0.10
-  unlockLevel: number;
   startOwned?: boolean;
   /** NPC fields begin as a crop field (visual only until bought). */
   startState: 'STUBBLE' | 'CULTIVATED' | 'GRASS_MID' | 'GROW2' | 'GROW3';
@@ -25,42 +24,42 @@ export function fieldPrice(f: { rect: Rect; soil: number }): number {
   return Math.round(raw / 100) * 100;
 }
 
-const F = (num: number, x: number, y: number, w: number, h: number, soil: number, unlockLevel: number,
+const F = (num: number, x: number, y: number, w: number, h: number, soil: number,
   startState: FieldDef['startState'] = 'STUBBLE', startOwned = false): FieldDef =>
-  ({ num, rect: { x, y, w, h }, soil, unlockLevel, startState, startOwned });
+  ({ num, rect: { x, y, w, h }, soil, startState, startOwned });
 
 export const FIELDS: FieldDef[] = [
   // south row, next to the farmyard
-  F(1, 380, 760, 48, 32, 0.00, 1, 'STUBBLE', true),
-  F(2, 300, 760, 64, 32, 0.02, 1, 'GROW3', true),
-  F(3, 620, 740, 96, 64, 0.03, 1, 'GROW2'),
-  F(4, 740, 740, 96, 64, 0.00, 2, 'STUBBLE'),
+  F(1, 380, 760, 48, 32, 0.00, 'STUBBLE', true),
+  F(2, 300, 760, 64, 32, 0.02, 'GROW3', true),
+  F(3, 620, 740, 96, 64, 0.03, 'GROW2'),
+  F(4, 740, 740, 96, 64, 0.00, 'STUBBLE'),
   // farmyard row
-  F(5, 170, 640, 112, 96, -0.02, 2, 'GRASS_MID'),
-  F(6, 300, 652, 80, 80, 0.05, 1, 'CULTIVATED'),
-  F(7, 620, 620, 96, 96, 0.04, 3, 'GROW3'),
-  F(8, 740, 620, 112, 96, 0.02, 3, 'STUBBLE'),
+  F(5, 170, 640, 112, 96, -0.02, 'GRASS_MID'),
+  F(6, 300, 652, 80, 80, 0.05, 'CULTIVATED'),
+  F(7, 620, 620, 96, 96, 0.04, 'GROW3'),
+  F(8, 740, 620, 112, 96, 0.02, 'STUBBLE'),
   // between the river and the farm
-  F(9, 50, 450, 128, 96, 0.06, 5, 'GROW2'),
-  F(10, 196, 450, 112, 96, 0.00, 4, 'CULTIVATED'),
-  F(11, 326, 450, 112, 96, 0.03, 4, 'GROW3'),
-  F(12, 488, 450, 128, 112, 0.08, 6, 'STUBBLE'),
-  F(13, 636, 450, 144, 112, -0.03, 6, 'GRASS_MID'),
-  F(14, 800, 450, 176, 112, 0.05, 7, 'GROW2'),
+  F(9, 50, 450, 128, 96, 0.06, 'GROW2'),
+  F(10, 196, 450, 112, 96, 0.00, 'CULTIVATED'),
+  F(11, 326, 450, 112, 96, 0.03, 'GROW3'),
+  F(12, 488, 450, 128, 112, 0.08, 'STUBBLE'),
+  F(13, 636, 450, 144, 112, -0.03, 'GRASS_MID'),
+  F(14, 800, 450, 176, 112, 0.05, 'GROW2'),
   // north of the river
-  F(15, 40, 236, 128, 112, 0.02, 8, 'GROW3'),
-  F(16, 184, 236, 128, 112, 0.10, 9, 'STUBBLE'),
-  F(17, 328, 236, 112, 112, -0.05, 8, 'CULTIVATED'),
-  F(18, 600, 236, 144, 112, 0.06, 10, 'GROW2'),
-  F(19, 760, 236, 112, 112, 0.00, 11, 'GRASS_MID'),
-  F(20, 888, 236, 112, 112, 0.04, 12, 'STUBBLE'),
+  F(15, 40, 236, 128, 112, 0.02, 'GROW3'),
+  F(16, 184, 236, 128, 112, 0.10, 'STUBBLE'),
+  F(17, 328, 236, 112, 112, -0.05, 'CULTIVATED'),
+  F(18, 600, 236, 144, 112, 0.06, 'GROW2'),
+  F(19, 760, 236, 112, 112, 0.00, 'GRASS_MID'),
+  F(20, 888, 236, 112, 112, 0.04, 'STUBBLE'),
   // far north, by the forest and hills
-  F(21, 20, 40, 192, 128, 0.07, 14, 'GROW3'),
-  F(22, 228, 40, 160, 128, 0.03, 13, 'STUBBLE'),
-  F(23, 404, 40, 160, 128, -0.02, 15, 'GROW2'),
-  F(24, 580, 48, 128, 120, 0.09, 16, 'CULTIVATED'),
-  F(25, 724, 40, 144, 128, 0.05, 18, 'GRASS_MID'),
-  F(26, 880, 40, 128, 128, 0.10, 20, 'GROW3'),
+  F(21, 20, 40, 192, 128, 0.07, 'GROW3'),
+  F(22, 228, 40, 160, 128, 0.03, 'STUBBLE'),
+  F(23, 404, 40, 160, 128, -0.02, 'GROW2'),
+  F(24, 580, 48, 128, 120, 0.09, 'CULTIVATED'),
+  F(25, 724, 40, 144, 128, 0.05, 'GRASS_MID'),
+  F(26, 880, 40, 128, 128, 0.10, 'GROW3'),
 ];
 
 export const ROAD_WIDTH = 8;
