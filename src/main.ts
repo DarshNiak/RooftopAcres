@@ -12,6 +12,8 @@ import { Menu } from './ui/menu';
 import { migrate } from './save/migrate';
 import { drainEvents } from './sim/events';
 import { MACHINES } from './data/machines';
+import { GOODS } from './data/goods';
+import { fmt } from './render/world';
 
 // ---- device detection (§3.2): body.touch / body.portrait drive the layout
 const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
@@ -153,14 +155,30 @@ function startGame(initial: GameState, rev: number, me: string) {
         if (!f) continue;
         world.invalidateFields(f.rect);
         const who = e.by === me ? '' : ` by ${e.by}`;
-        hud.toast(`Field ${f.num} ${e.kind === 'plough' ? 'ploughed' : e.kind === 'cultivate' ? 'cultivated' : 'sown'}${who} ${e.perfect ? '✨ Perfect!' : '✅'}`);
+        if (e.kind !== 'harvest') hud.toast(`Field ${f.num} ${e.kind === 'plough' ? 'ploughed' : e.kind === 'cultivate' ? 'cultivated' : 'sown'}${who} ${e.perfect ? '✨ Perfect!' : '✅'}`);
         hud.refresh(true);
       } else if (e.k === 'jobDone') {
         const t = state.vehicles.find(v => v.id === e.tractor);
-        if (t) hud.toast(`${MACHINES[t.model].name} parked at the field gate 🅿️`);
+        if (t && !MACHINES[t.model].npc) hud.toast(`${MACHINES[t.model].name} ${t.kind === 'harvester' ? 'is done' : 'parked at the field gate'} 🅿️`);
+        hud.update();
         hud.refresh(true);
         void save();
       } else if (e.k === 'error' && e.by === me) hud.toast(e.text);
+      else if (e.k === 'stage') {
+        const f = state.fields.find(f => f.id === e.fieldId);
+        if (f) world.invalidateFields(f.rect);
+        if (f && e.state === 'READY') hud.toast(`Field ${f.num} is ready to harvest ✨`);
+        hud.refresh(true);
+      } else if (e.k === 'harvested') {
+        const f = state.fields.find(f => f.id === e.fieldId);
+        hud.toast(`🌾 ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()} from Field ${f?.num ?? ''}${e.perfect ? ' · Perfect Yield ✨' : ''}`);
+        if (e.fee) hud.toast(`Bill kept ${fmt(e.fee)} L as his fee 🤝`);
+      } else if (e.k === 'full') hud.toast('Tank full! Off to the silo 🏚️');
+      else if (e.k === 'overflow') hud.toast(`Silo full — sold ${fmt(e.litres)} L extra for ${fmt(e.coins)} coins`);
+      else if (e.k === 'sold') { hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
+      else if (e.k === 'truck') hud.update();
+      else if (e.k === 'levelUp') { hud.toast(`⭐ Farm Level ${e.level}!`); hud.update(); }
+      else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
     }
   };
 
@@ -187,7 +205,7 @@ function startGame(initial: GameState, rev: number, me: string) {
       world.updateFollow(dt);
       if (now - lastRefresh > 250) { lastRefresh = now; hud.refresh(); }
       const minute = Math.floor(state.clock.minute);
-      if (minute !== lastMinute) { lastMinute = minute; hud.update(); }
+      if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
       if (world.dirty) world.render();
     }

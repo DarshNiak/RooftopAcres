@@ -41,6 +41,7 @@ export function opAllowed(f: Field, kind: Job['kind']): boolean {
     case 'plough': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED' || f.state.startsWith('GRASS');
     case 'cultivate': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
     case 'sow': return f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
+    case 'harvest': return f.state === 'READY' && !!f.crop && f.crop !== 'grass';
   }
 }
 
@@ -48,6 +49,7 @@ export function opAllowed(f: Field, kind: Job['kind']): boolean {
 export function resultState(kind: Job['kind'], crop?: CropId): FieldStateName {
   if (kind === 'plough') return 'PLOUGHED';
   if (kind === 'cultivate') return 'CULTIVATED';
+  if (kind === 'harvest') return 'STUBBLE';
   return crop === 'grass' ? 'GRASS_SHORT' : 'SOWN';
 }
 
@@ -57,7 +59,10 @@ export function completeOp(s: GameState, f: Field, job: Job) {
   const prev = f.state;
   f.state = resultState(job.kind, job.crop);
   f.lastWorkedBy = job.startedBy;
-  if (job.kind === 'plough' || job.kind === 'cultivate') {
+  if (job.kind === 'harvest') {
+    f.crop = null; f.growth = 0; f.fertilised = false; f.ploughed = false; f.perfect = false; f.inSeason = false;
+    f.sownBy = undefined; f.sownDay = undefined;
+  } else if (job.kind === 'plough' || job.kind === 'cultivate') {
     f.crop = null; f.growth = 0; f.fertilised = false;
     f.ploughed = job.kind === 'plough';
     f.perfect = perfect;

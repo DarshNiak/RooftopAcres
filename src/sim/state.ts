@@ -1,10 +1,12 @@
 // GameState (§27). M0 holds the parts the map needs; later milestones extend it
 // (each data-shape change bumps FORMAT_VERSION and adds a migration, §19.5).
+import { initMarket } from './market';
+import type { GoodId } from '../data/goods';
 import { FIELDS, MAP_SEED, fieldPrice, type Rect } from '../data/map';
 import type { CropId } from '../data/crops';
 import { rand } from './rng';
 
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 export type Id = number;
 export type FarmerId = string;
@@ -16,6 +18,8 @@ export interface Field {
   state: FieldStateName; crop: CropId | null; growth: number;
   fertilised: boolean; ploughed: boolean; perfect: boolean;
   sownBy?: FarmerId; sownDay?: number; lastWorkedBy?: FarmerId; inSeason: boolean;
+  /** last harvest, for the field card */
+  harvest?: { crop: CropId; litres: number; by: FarmerId; day: number; perfect: boolean };
 }
 
 /** A path point. s: speed class (0 road, 1 off-road, 2 work, 3 turn). low: implement lowered from here on. */
@@ -25,7 +29,7 @@ export interface Vec { x: number; y: number }
 export interface Vehicle {
   id: Id; model: string; kind: 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
   pos: Vec; dir: Vec; speed: number;
-  mode: 'parked' | 'driving' | 'working';
+  mode: 'parked' | 'driving' | 'working' | 'unloading';
   path: PathPt[]; pathIdx: number;
   /** tractor → its attached implement; implement → the tractor pulling it */
   implement?: Id; attachedTo?: Id;
@@ -34,12 +38,21 @@ export interface Vehicle {
   home?: { x: number; y: number; dx: number; dy: number };
   user?: FarmerId; lastDriver?: FarmerId; parkedTick: number;
   dirt: number; boughtBy?: FarmerId; boughtDay?: number;
+  /** harvesters: grain on board */
+  tank?: { good?: GoodId; litres: number };
 }
 
 export interface Job {
-  id: Id; kind: 'plough' | 'cultivate' | 'sow'; fieldId: Id; crop?: CropId;
+  id: Id; kind: 'plough' | 'cultivate' | 'sow' | 'harvest'; fieldId: Id; crop?: CropId;
+  /** for harvest jobs tractor = implement = the harvester */
   tractor: Id; implement: Id; by: FarmerId; startedBy: FarmerId;
-  phase: 'drop' | 'hitch' | 'route' | 'work' | 'exit' | 'done';
+  phase: 'drop' | 'hitch' | 'route' | 'work' | 'toSilo' | 'unload' | 'return' | 'exit' | 'leave' | 'done';
+  /** harvest: Bill's Harvest Co. instead of our own machine */
+  contractor?: boolean;
+  /** harvest: litres the whole field yields (after the contractor's share), litres credited so far */
+  yieldL?: number; got?: number;
+  /** harvest: work path index to resume at after unloading; whole field done */
+  resume?: number; finished?: boolean;
   mask: number[]; covered: number; total: number; cost: number; startedTick: number;
   /** planned working path (lanes + headland turns) */
   work: PathPt[];
@@ -67,7 +80,16 @@ export interface GameState {
   vehicles: Vehicle[];
   jobs: Job[];
   progression: { xp: number; level: number };
+  /** farmyard storage, litres per good (§8.1) */
+  storage: Partial<Record<GoodId, number>>;
+  capacity: { silo: number; root: number };
+  /** prices: trend per good (random walk) and the last 24 daily prices (§9.2) */
+  market: { trend: Record<GoodId, number>; history: Record<GoodId, number[]> };
+  /** Valley Freight deliveries on their way to town (§8.3) */
+  trucks: Truck[];
 }
+
+export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }
 
 const START: Record<Difficulty, { money: number; loan: number }> = {
   relaxed: { money: 20000, loan: 0 },
@@ -98,6 +120,10 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     vehicles: [],
     jobs: [],
     progression: { xp: 0, level: 1 },
+    storage: {},
+    capacity: { silo: 40000, root: 0 },
+    market: { trend: {} as GameState['market']['trend'], history: {} as GameState['market']['history'] },
+    trucks: [],
   };
   for (const d of FIELDS) {
     const growing = d.startState.startsWith('GROW');
@@ -105,12 +131,14 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
       id: s.nextId++, num: d.num, rect: { ...d.rect },
       owned: !!d.startOwned, price: fieldPrice(d), soil: d.soil, unlockLevel: d.unlockLevel,
       state: d.startState,
-      crop: growing ? NPC_CROPS[Math.floor(rand(s) * NPC_CROPS.length)] : d.startState.startsWith('GRASS') ? 'grass' : null,
-      growth: d.startState === 'GROW2' ? 0.4 : d.startState === 'GROW3' ? 0.75 : 0,
+      crop: d.startOwned && growing ? 'wheat' : growing ? NPC_CROPS[Math.floor(rand(s) * NPC_CROPS.length)] : d.startState.startsWith('GRASS') ? 'grass' : null,
+      // our starter wheat on F2 is nearly ripe: the first harvest comes within minutes (§9.7)
+      growth: d.startOwned && growing ? 0.95 : d.startState === 'GROW2' ? 0.4 : d.startState === 'GROW3' ? 0.75 : 0,
       fertilised: false, ploughed: false, perfect: false, inSeason: false,
     });
   }
   addStartingMachines(s);
+  initMarket(s);
   return s;
 }
 

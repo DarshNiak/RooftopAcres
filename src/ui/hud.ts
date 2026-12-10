@@ -7,7 +7,10 @@ import { fmt } from '../render/world';
 import { avatar, membersHtml } from './menu';
 import type { Command } from '../sim/commands';
 import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
-import { planJob } from '../sim/jobs';
+import { expectedYield, planJob } from '../sim/jobs';
+import { daysToReady } from '../sim/growth';
+import { xpToNext } from '../sim/progression';
+import { MarketSheet } from './market';
 import { opAllowed, resultState } from '../sim/fields';
 import type { Job, Vehicle } from '../sim/state';
 import type { CropId } from '../data/crops';
@@ -32,7 +35,7 @@ export function eta(secs: number): string {
   return t < 60 ? `~${t}s` : `~${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s`;
 }
 
-const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱' };
+const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱', harvest: '🌾' };
 const SOW_CROPS: CropId[] = ['wheat', 'barley', 'oats', 'grass', 'canola'];
 
 /** Short status line of a job (§7.6). */
@@ -44,13 +47,17 @@ export function jobStatus(s: GameState, j: Job): string {
   switch (j.phase) {
     case 'drop': return 'Dropping the old tool in the yard';
     case 'hitch': return `${t ? MACHINES[t.model].name : 'Tractor'} is hitching the ${tool}`;
-    case 'route': return `Driving to Field ${f?.num ?? '?'}`;
-    case 'work': return `${OP_VERB[j.kind][0].toUpperCase() + OP_VERB[j.kind].slice(1)} · ${jobPct(j)}%`;
+    case 'route': return j.contractor ? `Bill’s Harvest Co. is on the way to Field ${f?.num ?? '?'}` : `Driving to Field ${f?.num ?? '?'}`;
+    case 'toSilo': return j.finished ? 'Taking the grain to the silo' : 'Tank full! Driving to the silo';
+    case 'unload': return `Unloading into the silo · ${fmt(t?.tank?.litres ?? 0)} L left`;
+    case 'return': return `Back to Field ${f?.num ?? '?'}`;
+    case 'leave': return 'Bill heads home 👋';
+    case 'work': return `${OP_VERB[j.kind][0].toUpperCase() + OP_VERB[j.kind].slice(1)} · ${jobPct(j)}%${j.kind === 'harvest' && t?.tank ? ` · tank ${fmt(t.tank.litres)} L` : ''}`;
     default: return 'Parking at the field gate';
   }
 }
 export function jobPct(j: Job): number {
-  if (j.phase === 'exit' || j.phase === 'done') return 100;
+  if (j.finished || j.phase === 'exit' || j.phase === 'done' || j.phase === 'leave') return 100;
   return j.total ? Math.min(100, Math.floor((j.covered / j.total) * 100)) : 0;
 }
 
@@ -77,6 +84,7 @@ export class Hud {
   private menu = h('div', 'sheet-backdrop');
 
   private strip = h('div', 'presence');
+  private market: MarketSheet | null = null;
   private chips = h('div', 'jobchips');
   /** what the card shows: a field (in which mode) or a vehicle */
   private subject: { k: 'field'; id: number; mode: 'info' | 'confirm' } | { k: 'vehicle'; id: number } | null = null;
@@ -107,7 +115,7 @@ export class Hud {
     const tabs = h('nav', 'tabbar');
     const soon: Record<string, string> = { Farm: 'M5', Market: 'M3', Build: 'M9', Orders: 'M5', Land: 'M5' };
     for (const [ico, name] of [['🏠', 'Farm'], ['🛒', 'Market'], ['🔨', 'Build'], ['📋', 'Orders'], ['🗺️', 'Land']]) {
-      const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', () => this.toast(`${name} screen is coming in ${soon[name]}`));
+      const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', () => name === 'Market' ? this.openMarket() : this.toast(`${name} screen is coming in ${soon[name]}`));
       tabs.append(b);
     }
 
@@ -138,7 +146,8 @@ export class Hud {
   update() {
     const s = this.state();
     this.money.innerHTML = `<i class="coin"></i>${fmt(s.money)}`;
-    const need = 120;
+    const need = xpToNext(s.progression.level);
+    this.level.title = `${s.progression.xp} / ${need} XP`;
     this.level.innerHTML = `⭐ Lv ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
     const hh = Math.floor(s.clock.minute / 60), mm = Math.floor(s.clock.minute % 60);
     const season = SEASONS[seasonOf(s.clock.day)];
@@ -162,15 +171,28 @@ export class Hud {
       actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
     } else if (f.owned) {
       let primaryDone = false;
-      const ops: OpKind[] = (['plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
+      const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
+      if (ops[0] === 'harvest') {
+        // contractor first while we have no harvester (§7.5)
+        actions += `<button class="primary" data-hire>🤝 Hire Bill</button>`;
+        primaryDone = true;
+      }
       for (const k of ops) {
         const p = planJob(s, k, f.id, k === 'sow' ? 'wheat' : undefined);
         // no machine for it: explain on tap; money problems show in the confirm sheet
         const why = !p.ok && !p.tractor ? p.error ?? '' : '';
         actions += `<button class="${!why && !primaryDone ? (primaryDone = true, 'primary') : why ? 'muted' : ''}" data-op="${k}" ${why ? `data-why="${why}"` : ''}>${OP_ICON[k]} ${OP_NAME[k]}${why ? ' <small>🔒</small>' : ''}</button>`;
       }
-      if (f.state === 'SOWN' && f.sownBy) {
-        extra = `<p class="note">🌱 Sown with ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} by ${f.sownBy === this.me ? 'you' : f.sownBy}, Day ${f.sownDay}${f.perfect ? ' · ✨ Perfect' : ''}. Crops grow from M3.</p>`;
+      if (f.crop && f.state !== 'READY' && !f.state.startsWith('GRASS_READY') && (f.state === 'SOWN' || f.state.startsWith('GROW') || f.state.startsWith('GRASS'))) {
+        const d = daysToReady(s, f), mins = Math.ceil(d * 12 / s.settings.timeSpeed);
+        const who = f.sownBy ? ` · sown by ${f.sownBy === this.me ? 'you' : f.sownBy}, Day ${f.sownDay}` : '';
+        extra = `<div class="jobprog grow"><p>🌱 ${Math.floor(f.growth * 100)}% grown · ready in ~${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'}${who}${f.perfect ? ' · ✨' : ''}</p><span class="bar"><span style="width:${Math.floor(f.growth * 100)}%"></span></span></div>`;
+      } else if (f.state === 'READY') {
+        const y = Math.round(expectedYield(f));
+        extra = `<p class="note">✨ Ripe! About ${fmt(y)} L of ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()}${f.perfect ? ' · Perfect Yield +10%' : ''}.</p>`;
+      } else if (f.state === 'STUBBLE' && f.harvest) {
+        const hv = f.harvest;
+        extra = `<p class="note">🌾 Last harvest: ${fmt(hv.litres)} L ${CROPS[hv.crop].name.toLowerCase()} on Day ${hv.day}${hv.perfect ? ' · ✨ Perfect' : ''}</p>`;
       } else if (f.lastWorkedBy && (f.state === 'PLOUGHED' || f.state === 'CULTIVATED')) {
         extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
       }
@@ -194,17 +216,18 @@ export class Hud {
       if (b.dataset.why) { this.toast(b.dataset.why); return; }
       this.confirmJob(f, b.dataset.op as OpKind);
     }));
+    this.card.querySelector('[data-hire]')?.addEventListener('click', () => this.confirmJob(f, 'harvest', 'wheat', true));
     this.card.classList.add('open');
   }
 
   /** Job confirm sheet (§7.3): machines, ETA, cost, result, Go. */
-  private confirmJob(f: Field, kind: OpKind, crop: CropId = 'wheat') {
+  private confirmJob(f: Field, kind: OpKind, crop: CropId = 'wheat', contractor = false) {
     this.subject = { k: 'field', id: f.id, mode: 'confirm' };
     const s = this.state();
-    const p = planJob(s, kind, f.id, kind === 'sow' ? crop : undefined);
-    const tName = p.tractor ? MACHINES[p.tractor.model].name : '—';
-    const iName = p.implement ? MACHINES[p.implement.model].name : '—';
-    const res = STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
+    const p = planJob(s, kind, f.id, kind === 'sow' ? crop : undefined, undefined, contractor);
+    const tName = contractor ? 'Bill’s Harvest Co.' : p.tractor ? MACHINES[p.tractor.model].name : '—';
+    const iName = p.implement && p.implement !== p.tractor ? MACHINES[p.implement.model].name : '';
+    const res = kind === 'harvest' ? `≈ ${fmt(p.litres ?? 0)} L ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} into the silo` : STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
     let crops = '';
     if (kind === 'sow') {
       crops = `<div class="chips">${SOW_CROPS.map(c => {
@@ -220,9 +243,11 @@ export class Hud {
       </div>
       ${crops}
       <dl class="plan">
-        <dt>🚜 Machines</dt><dd>${tName} + ${iName}</dd>
+        <dt>🚜 Machines</dt><dd>${tName}${iName ? ' + ' + iName : ''}</dd>
         <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
-        <dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost ? ` <small>(seed ${fmt(p.seedCost)} + fuel ${fmt(p.runCost)})</small>` : ' <small>fuel & wear</small>'}</dd>
+        ${contractor
+          ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(25% of the crop, no coins)</small></dd>`
+          : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost ? ` <small>(seed ${fmt(p.seedCost)} + fuel ${fmt(p.runCost)})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>
       ${p.ok ? '' : `<p class="err">${p.error}</p>`}
       <div class="actions"><button data-back>Back</button><button class="primary" data-go ${p.ok ? '' : 'disabled'}>Go! 🚜</button></div>`;
@@ -230,11 +255,13 @@ export class Hud {
     this.card.querySelectorAll<HTMLButtonElement>('[data-crop]').forEach(b => b.addEventListener('click', () => this.confirmJob(f, kind, b.dataset.crop as CropId)));
     this.card.querySelector('[data-back]')!.addEventListener('click', () => this.showField(f));
     this.card.querySelector('[data-go]')!.addEventListener('click', async () => {
-      const r = await this.act.command({ type: 'startJob', by: this.me, kind, fieldId: f.id, crop: kind === 'sow' ? crop : undefined });
+      const r = await this.act.command(contractor
+        ? { type: 'hireContractor', by: this.me, fieldId: f.id }
+        : { type: 'startJob', by: this.me, kind, fieldId: f.id, crop: kind === 'sow' ? crop : undefined });
       if (r) { this.toast(r); return; }
       const st = this.state();
       const job = st.jobs.find(j => j.fieldId === f.id);
-      this.toast(`${tName} is on it — ${OP_VERB[kind]} Field ${f.num} 🚜`);
+      this.toast(contractor ? `Bill’s Harvest Co. is on the way 🌾` : `${tName} is on it — ${OP_VERB[kind]} Field ${f.num} 🚜`);
       this.act.closeCard();
       if (job) this.act.follow(job.tractor);
       this.refresh();
@@ -255,8 +282,10 @@ export class Hud {
     const m = MACHINES[v.model];
     const job = s.jobs.find(j => j.tractor === v.id || j.implement === v.id);
     const other = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
-    const spec = m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
-    const status = job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : 'Parked';
+    const tank = v.tank && (m.tank ?? 0) < 1e8 ? ` · tank ${fmt(v.tank.litres)} / ${fmt(m.tank!)} L` : '';
+    const spec = m.npc ? (m.kind === 'harvester' ? 'Contractor · keeps 25% of the crop' : 'Delivery to town') : m.kind === 'harvester' ? `${m.hp} hp · ${m.width} m header${tank}` : m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
+    const truck = s.trucks.find(t => t.vehicle === v.id);
+    const status = truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : 'Parked';
     const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
     this.card.innerHTML = `
       <div class="grip"></div>
@@ -267,6 +296,7 @@ export class Hud {
       <p class="state">${job ? '🚜' : '🅿️'} ${status}${last}</p>
       ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
       ${job ? this.jobHtml(job) : ''}
+      ${v.tank && v.kind === 'harvester' && (m.tank ?? 0) < 1e8 ? `<div class="jobprog"><p>Grain tank</p><span class="bar"><span style="width:${Math.min(100, (v.tank.litres / m.tank!) * 100)}%"></span></span></div>` : ''}
       <div class="actions"><button class="primary" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job ? `<button data-cancel="${job.id}">✋ Stop job</button>` : ''}</div>`;
     this.wireCard();
     this.card.classList.add('open');
@@ -288,6 +318,7 @@ export class Hud {
   /** Called a few times a second: job chips + live parts of the card. */
   refresh(force = false) {
     const s = this.state();
+    this.market?.refresh();
     const key = s.jobs.map(j => `${j.id}:${j.phase}:${jobPct(j)}`).join('|');
     if (key !== this.chipsKey || force) {
       this.chipsKey = key;
@@ -313,6 +344,13 @@ export class Hud {
     while (this.toasts.children.length > 3) this.toasts.firstElementChild!.remove();
     setTimeout(() => t.classList.add('out'), 2300);
     setTimeout(() => t.remove(), 2700);
+  }
+
+  openMarket(good?: string) {
+    this.act.closeCard();
+    this.market = new MarketSheet(this.state, this.me, this.act, (t: string) => this.toast(t), () => { this.market = null; });
+    this.root.append(this.market.root);
+    this.market.show(good);
   }
 
   private openMenu() {
@@ -341,7 +379,7 @@ export class Hud {
       if (k === 'logout') this.act.logout();
       if (k === 'members') { this.openMembers(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M2: Old Rusty can plough, cultivate and sow your fields by tap. Crops growing and harvests arrive in M3.</p>${back}`;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M3: plough, sow, watch it grow, harvest with Bill’s Harvest Co. (or your own harvester), fill the silo and sell through Valley Freight on the Market tab.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');

@@ -25,7 +25,7 @@ function targetSpeed(s: GameState, v: Vehicle): number {
   switch (wp.s) {
     case 0: return road;
     case 1: return road * OFFROAD_FACTOR;
-    case 2: return impl ? (MACHINES[impl.model].workSpeed || road * OFFROAD_FACTOR) : road * OFFROAD_FACTOR;
+    case 2: return impl ? (MACHINES[impl.model].workSpeed || road * OFFROAD_FACTOR) : def.workSpeed || road * OFFROAD_FACTOR;
     default: return TURN_SPEED;
   }
 }

@@ -9,7 +9,12 @@ import { drainEvents } from '../src/sim/events';
 import type { Command } from '../src/sim/commands';
 
 const ME = 'yumpri';
-const farm = () => createFarm({ farmId: 'f', name: 'T', owner: ME });
+// F2 starts with ripe-ish wheat (M3); these tests want both starter fields as stubble
+const farm = () => {
+  const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
+  Object.assign(s.fields[1], { state: 'STUBBLE', crop: null, growth: 0 });
+  return s;
+};
 const f1 = (s: GameState) => s.fields.find(f => f.num === 1)!;
 
 function runUntilIdle(s: GameState, maxTicks: number): number {

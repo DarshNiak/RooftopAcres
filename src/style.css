@@ -163,3 +163,35 @@ button.small { min-height: 34px; padding: 0 10px; font-size: 13px; }
 .members .tag { font-size: 13px; font-weight: 700; }
 .sheet { max-height: 90vh; overflow-y: auto; }
 body:not(.portrait) .toasts { top: calc(70px + var(--safe-t)); }
+
+/* Market (§21.4) */
+.market .sheet { width: min(460px, 94vw); text-align: left; padding: 14px 16px 16px; }
+.market .silo { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin: 12px 0 8px; font-size: 14px; font-weight: 600; }
+.market .silo .bar, .market .jobprog .bar { height: 10px; border-radius: 5px; background: #E6D6B8; overflow: hidden; display: block; }
+.market .silo .bar span { display: block; height: 100%; background: linear-gradient(90deg, #E8C35A, #D9A93A); border-radius: 5px; }
+.market .note { font-size: 13px; margin: 4px 0 8px; }
+.market .goods { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.market .good { display: grid; grid-template-columns: 16px 1fr 64px auto; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 14px; min-height: 52px; }
+.market .good.empty { opacity: 0.72; }
+.market .good .name { display: flex; flex-direction: column; font-weight: 700; font-size: 15px; }
+.market .good .name small { font-weight: 500; font-size: 12px; opacity: 0.7; }
+.market .good .price { font-weight: 700; white-space: nowrap; font-size: 14px; }
+.market .up { color: #3E8A2F; } .market .down { color: #C0392B; }
+.market .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.25); display: inline-block; }
+.market .dot.big { width: 18px; height: 18px; margin-right: 8px; vertical-align: -2px; }
+.market .bigchart { display: block; margin: 12px auto 0; }
+.market .axis { display: flex; justify-content: space-between; font-size: 11px; margin: 0 6px 10px; }
+.market .badge { color: #3E8A2F; }
+.market .slider { display: flex; flex-direction: column; gap: 8px; font-size: 14px; margin: 6px 0; }
+.market .slider input { width: 100%; height: 34px; accent-color: var(--green); }
+.market .chips { display: flex; gap: 6px; margin: 4px 0 12px; }
+.market .chip { min-height: 34px; padding: 4px 16px; border-radius: 17px; font-size: 13px; border: 2px solid var(--outline); background: #FFFDF6; }
+.market [data-sell] { white-space: nowrap; }
+.market .actions { display: flex; gap: 8px; } .market .actions button { flex: 1; }
+.market .close { border: none; background: transparent; }
+body.portrait .market { place-items: end center; }
+body.portrait .market .sheet { width: 100%; border-radius: 20px 20px 0 0; padding-bottom: calc(16px + var(--safe-b)); max-height: 82vh; }
+.card .jobprog.grow .bar span { background: linear-gradient(90deg, #7DB84A, #E8C35A); }
+
+.market .good .lock { font-style: normal; font-weight: 500; font-size: 12px; opacity: 0.7; }
+body:not(.portrait) .toasts { left: calc(50% - 150px); }

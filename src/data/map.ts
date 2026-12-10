@@ -32,7 +32,7 @@ const F = (num: number, x: number, y: number, w: number, h: number, soil: number
 export const FIELDS: FieldDef[] = [
   // south row, next to the farmyard
   F(1, 380, 760, 48, 32, 0.00, 1, 'STUBBLE', true),
-  F(2, 300, 760, 64, 32, 0.02, 1, 'STUBBLE', true),
+  F(2, 300, 760, 64, 32, 0.02, 1, 'GROW3', true),
   F(3, 620, 740, 96, 64, 0.03, 1, 'GROW2'),
   F(4, 740, 740, 96, 64, 0.00, 2, 'STUBBLE'),
   // farmyard row

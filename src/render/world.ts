@@ -4,6 +4,9 @@ import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
 import { drawModel } from './models';
+import { MACHINES } from '../data/machines';
+import { GOODS, type GoodId } from '../data/goods';
+import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
 import { resultState } from '../sim/fields';
 import { Camera } from './camera';
@@ -31,8 +34,9 @@ export function fieldViews(s: GameState): FieldView[] {
 }
 export function fieldView(s: GameState, f: Field): FieldView {
   const v = view(f, s, f.state, f.crop);
-  const job = s.jobs.find(j => j.fieldId === f.id && (j.phase === 'work' || j.phase === 'route'));
-  if (job && job.phase === 'work') {
+  // covered cells show the result while the job is on the field (incl. a harvester's silo trips)
+  const job = s.jobs.find(j => j.fieldId === f.id && !j.finished && (j.phase === 'work' || (j.covered > 0 && (j.phase === 'toSilo' || j.phase === 'unload' || j.phase === 'return'))));
+  if (job) {
     v.pending = view(f, s, resultState(job.kind, job.crop), job.kind === 'sow' ? job.crop ?? null : null);
     v.mask = job.mask;
   }
@@ -98,7 +102,10 @@ export class WorldRenderer {
     if (this.follow === null) return;
     const v = this.state().vehicles.find(v => v.id === this.follow);
     if (!v) { this.follow = null; return; }
-    const p = this.pose(v).pos, t = Math.min(1, dt * 4);
+    const p = this.pose(v).pos;
+    // far away (e.g. Bill arriving from town): jump there, then glide
+    const far = Math.abs(p.x - this.cam.x) + Math.abs(p.y - this.cam.y) > 160;
+    const t = far ? 1 : Math.min(1, dt * 4);
     this.cam.x += (p.x - this.cam.x) * t; this.cam.y += (p.y - this.cam.y) * t;
     this.dirty = true;
   }
@@ -195,8 +202,75 @@ export class WorldRenderer {
       ctx.fillStyle = '#fff'; ctx.fillText(o.v.user, x, y + 0.5);
     }
 
-    // 4. world-space UI: field labels and place names
+    this.drawGrain(vehicles);
+    // 4. time of day (§22.7): colour grade + headlights at night
+    this.drawDaylight(vehicles);
+    // 5. world-space UI: field labels and place names
     this.drawLabels();
+  }
+
+  /** Grain streams from unloading harvesters into the silo, and tank gauges (§23 Unload). */
+  private drawGrain(vehicles: { v: Vehicle; pos: { x: number; y: number }; dir: { x: number; y: number } }[]) {
+    const { ctx, cam } = this;
+    const now = performance.now() / 1000;
+    for (const o of vehicles) {
+      const v = o.v, def = MACHINES[v.model];
+      if (v.kind !== 'harvester' || !v.tank) continue;
+      if (v.mode === 'unloading' && v.tank.litres > 0) {
+        // pipe swings out on the side facing the silo
+        const lx = -o.dir.y, ly = o.dir.x;
+        const side = (SILO_TOP.x - o.pos.x) * lx + (SILO_TOP.y - o.pos.y) * ly >= 0 ? 1 : -1;
+        const tip = { x: o.pos.x + lx * side * 3.6, y: o.pos.y + ly * side * 3.6 };
+        const [ax, ay] = cam.toScreen(tip.x, tip.y, 3.3);
+        const [bx, by] = cam.toScreen(SILO_TOP.x, SILO_TOP.y, SILO_TOP.z);
+        const [px, py] = cam.toScreen(o.pos.x, o.pos.y, 3.2);
+        ctx.strokeStyle = '#4A4540'; ctx.lineWidth = Math.max(2, cam.k * 0.3); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ax, ay); ctx.stroke();
+        const cx = (ax + bx) / 2, cy = Math.min(ay, by) - 4 * cam.k;
+        const col = GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A';
+        for (let i = 0; i < 26; i++) {
+          const t = ((i / 26) + now * 1.6) % 1;
+          const x = (1 - t) * (1 - t) * ax + 2 * (1 - t) * t * cx + t * t * bx;
+          const y = (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * cy + t * t * by;
+          ctx.fillStyle = i % 3 ? col : shade(col, -0.2);
+          ctx.beginPath(); ctx.arc(x + Math.sin(i * 7.3) * 1.2, y, Math.max(1.2, cam.k * (0.22 - t * 0.08)), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // tank gauge above our harvesters
+      if (def.tank && def.tank < 1e8 && v.tank.litres > 0) {
+        const [x, y] = cam.toScreen(o.pos.x, o.pos.y, 6.2);
+        const w = 34, f = Math.min(1, v.tank.litres / def.tank);
+        ctx.fillStyle = '#FFF7E6'; ctx.strokeStyle = '#8A6A45'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(x - w / 2, y - 4, w, 8, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = f >= 1 ? '#F06B5A' : '#E8C35A';
+        ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, y - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
+      }
+    }
+  }
+
+  private drawDaylight(vehicles: { v: Vehicle; pos: { x: number; y: number }; dir: { x: number; y: number } }[]) {
+    const { ctx, cam } = this;
+    const g = daylight(this.state().clock.minute);
+    if (g.a <= 0.001) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${g.r},${g.g},${g.b})`;
+    ctx.fillRect(0, 0, cam.W, cam.H);
+    // headlights once it's dark-ish (§22.7)
+    if (g.night > 0.3) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const o of vehicles) {
+        if (o.v.mode === 'parked' || o.v.kind === 'implement' || o.v.kind === 'trailer') continue;
+        const fx = o.pos.x + o.dir.x * 7, fy = o.pos.y + o.dir.y * 7;
+        const [x, y] = cam.toScreen(fx, fy);
+        const r = 7 * cam.k;
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, `rgba(255,236,170,${0.45 * g.night})`); grad.addColorStop(1, 'rgba(255,236,170,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   private drawLabels() {
@@ -243,4 +317,23 @@ function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string,
   ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
   ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = PAL.text; ctx.fillText(text, x, y + 0.5);
+}
+
+// time-of-day colour grade keys (§22.7): minute, colour, alpha (multiply)
+const DAY_KEYS: [number, [number, number, number], number][] = [
+  [0, [43, 58, 107], 0.62], [300, [43, 58, 107], 0.62], [360, [255, 215, 176], 0.25], [420, [255, 255, 255], 0],
+  [1110, [255, 255, 255], 0], [1170, [255, 158, 110], 0.3], [1230, [43, 58, 107], 0.62], [1440, [43, 58, 107], 0.62],
+];
+/** Colour grade for a minute of the day; `night` 0..1 for lights. */
+export function daylight(minute: number): { r: number; g: number; b: number; a: number; night: number } {
+  let i = 0;
+  while (i < DAY_KEYS.length - 2 && minute >= DAY_KEYS[i + 1][0]) i++;
+  const [m0, c0, a0] = DAY_KEYS[i], [m1, c1, a1] = DAY_KEYS[i + 1];
+  const t = Math.max(0, Math.min(1, (minute - m0) / (m1 - m0 || 1)));
+  const lerp = (a: number, b: number) => Math.round(a + (b - a) * t);
+  // multiply by white blended toward the key colour by its strength
+  const a = a0 + (a1 - a0) * t;
+  const mix = (c: number) => Math.round(255 - (255 - c) * a);
+  const night = minute < 330 ? 1 : minute < 420 ? (420 - minute) / 90 : minute > 1200 ? 1 : minute > 1140 ? (minute - 1140) / 60 : 0;
+  return { r: mix(lerp(c0[0], c1[0])), g: mix(lerp(c0[1], c1[1])), b: mix(lerp(c0[2], c1[2])), a, night };
 }

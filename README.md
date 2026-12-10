@@ -29,7 +29,14 @@ sheet shows the machines, time and cost → **Go!** Old Rusty hitches the right 
 field gate. Job chips (top-left) show progress — tap to follow, ✕ to stop. Tap a tractor to see it. ✨ Perfect
 coverage is tracked per field.
 
-Next: M3 growth, harvest and selling.
+Milestone **M3 (growth, harvest, storage, selling)**: sown crops grow through sprouts → leafy → ripe (wheat takes
+3 game days ≈ 36 real minutes; your starter wheat on Field 2 is almost ripe). Tap a ripe field → **Hire Bill**
+(Bill's Harvest Co. keeps 25% of the crop) or use your own harvester: the combine cuts the field, drives to the
+farmyard silo when its tank is full and pours the grain in. The **Market** tab shows stock, today's price, trend and a
+24-day chart; **Sell** loads a Valley Freight truck that drives to town and pays 95% on arrival. Day/night lighting,
+headlights, farm XP and levels. First harvest → coins takes about 7½ minutes.
+
+Next: M4 juice & audio.
 
 ## Develop
 ```bash

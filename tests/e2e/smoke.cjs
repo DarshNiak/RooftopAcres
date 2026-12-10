@@ -78,6 +78,7 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.click('.card [data-go]');
     await page.waitForTimeout(300);
     await page.evaluate(() => { for (let i = 0; i < 8000 && window.ra.state.jobs.length; i++) window.ra.step(); });
+    await page.waitForTimeout(200);
     const f1 = await page.evaluate(() => window.ra.state.fields.find(f => f.num === 1));
     check(f1.state === 'SOWN' && f1.crop === 'barley' && f1.sownBy === 'yumpri', 'F1 sown with barley');
     await page.evaluate(() => { const w = window.ra.world; w.cam.x = 404; w.cam.y = 776; w.dirty = true; });
@@ -86,6 +87,47 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${r.name}-sown.png`) });
     await page.click('.card .close');
+
+    // M3: F2's starter wheat ripens → hire Bill → grain into the silo → sell on the Market tab
+    await page.evaluate(() => { for (let i = 0; i < 5000 && window.ra.state.fields[1].state !== 'READY'; i++) window.ra.step(); });
+    const pt2 = await page.evaluate(() => { const w = window.ra.world; w.follow = null; w.cam.x = 332; w.cam.y = 776; w.dirty = true; return w.cam.toScreen(332, 776); });
+    await page.waitForTimeout(200);
+    if (r.ctx.hasTouch) await page.touchscreen.tap(pt2[0], pt2[1]); else await page.mouse.click(pt2[0], pt2[1]);
+    await page.waitForSelector('.card.open [data-hire]');
+    await page.screenshot({ path: path.join(out, `${r.name}-ready.png`) });
+    await page.click('.card [data-hire]');
+    await page.waitForSelector('.card [data-go]');
+    check((await page.textContent('.card .plan')).includes('Bill'), 'contractor confirm');
+    await page.click('.card [data-go]');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { const s = window.ra.state; for (let i = 0; i < 4000 && !(s.jobs[0]?.phase === 'work' && s.jobs[0].covered > s.jobs[0].total * 0.4); i++) window.ra.step(); });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, `${r.name}-harvesting.png`) });
+    await page.evaluate(() => { const s = window.ra.state; for (let i = 0; i < 6000 && s.jobs[0]?.phase !== 'unload'; i++) window.ra.step(); window.ra.step(10); });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, `${r.name}-unloading.png`) });
+    await page.evaluate(() => { for (let i = 0; i < 6000 && window.ra.state.jobs.length; i++) window.ra.step(); });
+    const wheat = await page.evaluate(() => window.ra.state.storage.wheat || 0);
+    check(wheat > 1000, 'wheat in the silo');
+    // market
+    const money0 = await page.evaluate(() => window.ra.state.money);
+    await page.evaluate(() => window.ra.hud.openMarket());
+    await page.waitForSelector('.market .good');
+    await page.screenshot({ path: path.join(out, `${r.name}-market.png`) });
+    await page.click('.market [data-good=wheat]');
+    await page.waitForSelector('.market [data-sell]');
+    await page.screenshot({ path: path.join(out, `${r.name}-market-wheat.png`) });
+    await page.click('.market [data-sell]');
+    await page.waitForTimeout(300);
+    check(await page.evaluate(() => window.ra.state.trucks.length) === 1, 'freight truck');
+    await page.click('.market .close');
+    await page.evaluate(() => { for (let i = 0; i < 1000 && window.ra.state.trucks.length; i++) window.ra.step(); });
+    const gain = await page.evaluate(m => window.ra.state.money - m, money0);
+    check(gain > 1500, 'coins from the sale ' + gain);
+    // night look
+    await page.evaluate(() => { const w = window.ra.world; window.ra.state.clock.minute = 22 * 60; w.cam.x = 520; w.cam.y = 720; w.dirty = true; });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, `${r.name}-night.png`) });
 
     // add a member
     await openMenu(page);

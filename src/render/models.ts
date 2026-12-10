@@ -36,7 +36,50 @@ function tractor(body: string, rim: string, len: number, scale = 1): Prim[] {
   ];
 }
 
+/** Self-propelled combine: header in front (lowers when working), cab, grain tank, unloading pipe on the left. */
+function harvester(body: string, trim: string, header: number, len: number): Prim[] {
+  const L = len, hw = header;
+  return [
+    // big front drive wheels, small rear steering wheels
+    cyl(L * 0.18, 1.35, 0.95, 0.95, 0.6, TYRE), cyl(L * 0.18, -1.35, 0.95, 0.95, 0.6, TYRE),
+    cyl(L * 0.18, 1.66, 0.95, 0.45, 0.04, RIM), cyl(L * 0.18, -1.66, 0.95, 0.45, 0.04, RIM),
+    cyl(-L * 0.34, 1.15, 0.55, 0.55, 0.4, TYRE), cyl(-L * 0.34, -1.15, 0.55, 0.55, 0.4, TYRE),
+    // body + engine deck + grain tank
+    box(-L * 0.05, 0, 0.9, L * 0.78, 2.2, 1.9, body),
+    box(-L * 0.32, 0, 2.8, L * 0.22, 1.9, 0.5, trim),
+    box(-L * 0.04, 0, 2.8, L * 0.38, 2.1, 0.9, body),
+    box(-L * 0.04, 0, 3.7, L * 0.4, 2.2, 0.1, trim),
+    // cab
+    box(L * 0.3, 0, 2.8, 1.4, 1.5, 1.2, GLASS),
+    box(L * 0.3, 0, 4.0, 1.6, 1.7, 0.14, body),
+    // feeder house + header (tool: drops when lowered)
+    box(L * 0.46, 0, 0.6, 1.2, 1.3, 0.8, DARK),
+    box(L * 0.5 + 0.7, 0, 0.35, 1.3, hw, 0.55, trim, true),
+    box(L * 0.5 + 1.25, 0, 0.3, 0.2, hw, 0.18, STEEL, true),
+    box(L * 0.5 + 0.55, 0, 0.95, 0.9, hw * 0.98, 0.12, body, true),
+    // unloading pipe folded along the left side
+    box(-L * 0.05, 1.2, 3.1, L * 0.6, 0.28, 0.28, DARK),
+  ];
+}
+
 const MODELS: Record<string, Prim[]> = {
+  h_small: harvester('#4F9A3C', '#F2D640', 4, 6.4),
+  h_mid: harvester('#C8463A', '#E8E0D0', 7, 7.4),
+  h_big: harvester('#3E7FB8', '#E8E0D0', 10, 8.4),
+  // Bill's Harvest Co.: orange with a cream stripe
+  h_contract: [...harvester('#E07B2A', '#F3E6C8', 6, 7.4), box(-0.4, 0, 2.05, 5.0, 2.24, 0.25, '#F3E6C8')],
+  // Valley Freight: blue cab, white box with a green stripe
+  npc_truck: [
+    cyl(2.3, 1.05, 0.5, 0.5, 0.35, TYRE), cyl(2.3, -1.05, 0.5, 0.5, 0.35, TYRE),
+    cyl(-1.6, 1.05, 0.5, 0.5, 0.35, TYRE), cyl(-1.6, -1.05, 0.5, 0.5, 0.35, TYRE),
+    cyl(-2.7, 1.05, 0.5, 0.5, 0.35, TYRE), cyl(-2.7, -1.05, 0.5, 0.5, 0.35, TYRE),
+    box(0, 0, 0.55, 7.2, 1.9, 0.3, DARK),
+    box(2.75, 0, 0.85, 1.7, 2.2, 1.3, '#3E7FB8'),
+    box(2.95, 0, 2.15, 1.2, 2.1, 0.75, GLASS),
+    box(2.75, 0, 2.9, 1.75, 2.25, 0.15, '#3E7FB8'),
+    box(-1.0, 0, 0.85, 4.8, 2.4, 2.4, '#F5F1E6'),
+    box(-1.0, 0, 1.6, 4.82, 2.42, 0.35, '#5BAA45'),
+  ],
   t_rusty: [
     ...tractor('#B8473A', '#D8C9A8', 3.8),
     // rust patches on the hood

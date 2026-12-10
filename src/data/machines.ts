@@ -1,6 +1,6 @@
 // Machines (§6.2). Speeds are simulation m/s (already gamified). Upkeep per game day.
 export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
-export type ToolType = 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
+export type ToolType = 'harvester' | 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
 export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord';
 export type MachineId = string;
 
@@ -8,6 +8,8 @@ export interface MachineDef {
   id: MachineId; name: string; kind: MachineKind; brand: Brand;
   hp?: number; roadSpeed?: number; // tractors / harvesters / utility
   tool?: ToolType; width?: number; hpNeeded?: number; workSpeed?: number; capacity?: number;
+  /** harvesters: grain tank (L) and unload rate (L/s); npc: not owned, not for sale */
+  tank?: number; unloadRate?: number; npc?: boolean;
   price: number; sellFloor?: number; upkeep: number; unlock: number;
   /** body length in metres (for hitching / drawing) */
   length: number;
@@ -18,12 +20,21 @@ const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number
 const I = (id: string, name: string, tool: ToolType, width: number, hpNeeded: number, workSpeed: number, price: number, unlock: number, brand: Brand = 'Bramble', length = 2.6): MachineDef =>
   ({ id, name, kind: 'implement', brand, tool, width, hpNeeded, workSpeed, price, upkeep: Math.round(price / 1500), unlock, length });
 
+const H = (id: string, name: string, brand: Brand, hp: number, tank: number, unloadRate: number, width: number, workSpeed: number, price: number, upkeep: number, unlock: number, length: number): MachineDef =>
+  ({ id, name, kind: 'harvester', brand, hp, roadSpeed: 7, tool: 'harvester' as ToolType, width, workSpeed, tank, unloadRate, price, upkeep, unlock, length });
+
 export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...T('t_rusty', 'Old Rusty', 'Ironoak', 70, 7.0, 0, 10, 1, 3.8), sellFloor: 1500 },
   T('t_small', 'Bramble 90', 'Bramble', 90, 8.0, 24000, 20, 2, 4.0),
   T('t_mid', 'Ironoak 140', 'Ironoak', 140, 9.0, 58000, 40, 5, 4.6),
   T('t_big', 'Northfjord 220', 'Northfjord', 220, 10.0, 115000, 70, 9, 5.2),
   T('t_huge', 'Sunvale Titan 400', 'Sunvale', 400, 10.5, 260000, 120, 15, 6.6),
+  H('h_small', 'Bramble Reaper 5', 'Bramble', 180, 4000, 400, 4, 3.0, 42000, 40, 3, 6.4),
+  H('h_mid', 'Ironoak Harvest 7', 'Ironoak', 300, 9000, 700, 7, 3.4, 125000, 80, 8, 7.4),
+  H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
+  // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
+  { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
+  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 16, price: 0, upkeep: 0, unlock: 1, length: 7.5, npc: true },
   { ...I('p_small', 'Plough 3 m', 'plough', 3, 60, 3.5, 0, 1, 'Ironoak', 2.8), sellFloor: 800 },
   I('p_mid', 'Plough 5 m', 'plough', 5, 120, 4.0, 18000, 6, 'Ironoak', 3.4),
   I('p_big', 'Plough 8 m', 'plough', 8, 200, 4.2, 42000, 11, 'Ironoak', 4.0),
@@ -45,11 +56,13 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
 ] as MachineDef[]).map(m => [m.id, m]));
 
 /** Which tool a field operation needs (§5.1). */
-export type OpKind = 'plough' | 'cultivate' | 'sow';
-export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder' };
-export const OP_NAME: Record<OpKind, string> = { plough: 'Plough', cultivate: 'Cultivate', sow: 'Sow' };
-export const OP_VERB: Record<OpKind, string> = { plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing' };
+export type OpKind = 'plough' | 'cultivate' | 'sow' | 'harvest';
+export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', harvest: 'harvester' };
+export const OP_NAME: Record<OpKind, string> = { plough: 'Plough', cultivate: 'Cultivate', sow: 'Sow', harvest: 'Harvest' };
+export const OP_VERB: Record<OpKind, string> = { plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing', harvest: 'harvesting' };
 /** Running cost per m² (§9.3). */
-export const OP_RUN_COST: Record<OpKind, number> = { plough: 0.02, cultivate: 0.02, sow: 0.015 };
+export const OP_RUN_COST: Record<OpKind, number> = { plough: 0.02, cultivate: 0.02, sow: 0.015, harvest: 0.03 };
+/** Contractor fee: share of the crop kept by Bill's Harvest Co. (§7.5). */
+export const CONTRACTOR_FEE = 0.25;
 /** Vehicles drive 1.6× faster on roads (§4.2): off-road speed = road speed / 1.6. */
 export const OFFROAD_FACTOR = 1 / 1.6;

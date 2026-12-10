@@ -4,13 +4,17 @@ import type { FarmerId, GameState } from './state';
 import type { CropId } from '../data/crops';
 import type { OpKind } from '../data/machines';
 import { cancelJob, startJob } from './jobs';
+import { sell } from './market';
+import type { GoodId } from '../data/goods';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
   | { type: 'startJob'; by: FarmerId; kind: OpKind; fieldId: number; crop?: CropId; tractor?: number; implement?: number }
-  | { type: 'cancelJob'; by: FarmerId; jobId: number };
+  | { type: 'cancelJob'; by: FarmerId; jobId: number }
+  | { type: 'hireContractor'; by: FarmerId; fieldId: number }
+  | { type: 'sell'; by: FarmerId; good: GoodId; litres: number };
 
 export const USER_RE = /^[a-z0-9_]{3,16}$/;
 
@@ -43,5 +47,9 @@ export function apply(s: GameState, c: Command): string | null {
       return startJob(s, c.by, c.kind, c.fieldId, c.crop, { tractor: c.tractor, implement: c.implement });
     case 'cancelJob':
       return cancelJob(s, c.by, c.jobId);
+    case 'hireContractor':
+      return startJob(s, c.by, 'harvest', c.fieldId, undefined, undefined, true);
+    case 'sell':
+      return sell(s, c.by, c.good, c.litres);
   }
 }
