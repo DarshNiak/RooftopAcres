@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import { createFarm, type GameState, type PathPt, type Vehicle } from '../src/sim/state';
+import { step } from '../src/sim/tick';
+import { hashState } from '../src/sim/hash';
+import { planLanes } from '../src/sim/lanes';
+import { drainEvents, type SimEvent } from '../src/sim/events';
+import { trailOf } from '../src/sim/vehicles';
+import { HAND_XP } from '../src/sim/manual';
+import { fieldOpXp } from '../src/sim/progression';
+import { MACHINES } from '../src/data/machines';
+import type { Command } from '../src/sim/commands';
+
+const ME = 'yumpri';
+const farm = () => {
+  const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
+  Object.assign(s.fields[1], { state: 'STUBBLE', crop: null, growth: 0 });
+  s.progression.level = 2; // hired drivers (§1a.3)
+  return s;
+};
+const f1 = (s: GameState) => s.fields.find(f => f.num === 1)!;
+const rusty = (s: GameState) => s.vehicles.find(v => v.model === 't_rusty')!;
+const plough = (s: GameState) => s.vehicles.find(v => v.model === 'p_small')!;
+
+/** Put the tractor right in front of an implement, facing the same way. */
+function backUpTo(t: Vehicle, i: Vehicle) {
+  const off = trailOf(t.model, i.model);
+  t.pos = { x: i.pos.x + i.dir.x * off, y: i.pos.y + i.dir.y * off };
+  t.dir = { ...i.dir };
+}
+
+/** A simple "player": steers at a look-ahead point on a path with the wheel and pedals. */
+function driver(s: GameState, t: Vehicle, path: PathPt[]) {
+  let idx = 0;
+  const cmds = (): Command[] => {
+    while (idx < path.length - 1) {
+      const p = path[idx];
+      const d = Math.hypot(p.x - t.pos.x, p.y - t.pos.y);
+      if (d < 4.5) { idx++; continue; }
+      break;
+    }
+    const p = path[idx];
+    const wx = p.x - t.pos.x, wy = p.y - t.pos.y, l = Math.hypot(wx, wy) || 1;
+    const cross = t.dir.x * wy / l - t.dir.y * wx / l, dot = t.dir.x * wx / l + t.dir.y * wy / l;
+    const err = Math.atan2(cross, dot);
+    const steer = Math.max(-100, Math.min(100, err * 260));
+    const last = idx === path.length - 1;
+    const throttle = last && l < 3 ? -100 : Math.abs(err) > 0.9 ? 60 : 100;
+    const out: Command[] = [{ type: 'drive', by: ME, vehicle: t.id, steer, throttle }];
+    const down = (path[idx].low ?? 0) === 1;
+    const tool = s.vehicles.find(v => v.id === t.implement);
+    if (tool && tool.lowered !== down) out.push({ type: 'lowerTool', by: ME, vehicle: t.id, down });
+    return out;
+  };
+  return { cmds, done: () => idx >= path.length - 1 };
+}
+
+describe('hand driving (§1a.2)', () => {
+  it('enter, accelerate with momentum, coast and exit', () => {
+    const s = farm(), t = rusty(s);
+    expect(step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }])).toEqual([null]);
+    expect(t.drive?.by).toBe(ME);
+    expect(step(s, [{ type: 'enterDrive', by: 'bob', vehicle: t.id }])[0]).toMatch(/yumpri is driving/);
+    t.pos = { x: 460, y: 500 }; t.dir = { x: 0, y: 1 }; // on the main road
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 100 }]);
+    for (let i = 0; i < 5; i++) step(s);
+    const early = t.speed;
+    expect(early).toBeGreaterThan(0.5);
+    expect(early).toBeLessThan(MACHINES.t_rusty.roadSpeed!); // weight: no instant top speed
+    for (let i = 0; i < 60; i++) step(s);
+    expect(t.speed).toBeCloseTo(MACHINES.t_rusty.roadSpeed!, 1);
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 0 }]);
+    step(s);
+    expect(t.speed).toBeGreaterThan(5); // momentum: coasts, doesn't stop dead
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: -100 }]);
+    for (let i = 0; i < 40; i++) step(s);
+    expect(t.speed).toBeLessThan(0); // brake, then reverse
+    expect(step(s, [{ type: 'exitDrive', by: ME, vehicle: t.id }])).toEqual([null]);
+    expect(t.drive).toBeUndefined();
+    expect(t.mode).toBe('parked');
+    expect(t.lastDriver).toBe(ME);
+  });
+
+  it('steers like a car: no turning on the spot, wider at speed', () => {
+    const s = farm(), t = rusty(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    t.pos = { x: 460, y: 500 }; t.dir = { x: 0, y: 1 };
+    const d0 = { ...t.dir };
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 100, throttle: 0 }]);
+    for (let i = 0; i < 20; i++) step(s);
+    expect(t.dir).toEqual(d0); // standing still: wheels turn, the tractor doesn't
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 100, throttle: 40 }]);
+    for (let i = 0; i < 30; i++) step(s);
+    expect(t.dir.x).toBeLessThan(-0.1); // steering right while heading south turns west (y down)
+  });
+
+  it('soft collisions: stops at a building, bump event, never inside', () => {
+    const s = farm(), t = rusty(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    drainEvents();
+    // drive north straight at the shed (484..508, 652..666)
+    t.pos = { x: 496, y: 690 }; t.dir = { x: 0, y: -1 };
+    step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 100 }]);
+    let bumps = 0;
+    for (let i = 0; i < 150; i++) { step(s); bumps += drainEvents().filter(e => e.k === 'bump').length; }
+    expect(bumps).toBeGreaterThan(0);
+    expect(t.pos.y).toBeGreaterThan(666);
+  });
+
+  it('hitch and unhitch an implement by backing up to it', () => {
+    const s = farm(), t = rusty(s), p = plough(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])[0]).toMatch(/Back up/);
+    backUpTo(t, p);
+    expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])).toEqual([null]);
+    expect(t.implement).toBe(p.id);
+    expect(p.attachedTo).toBe(t.id);
+    expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])).toEqual([null]);
+    expect(t.implement).toBeUndefined();
+  });
+
+  it('ploughs Field 1 by hand in 2–3 minutes: Perfect, hand-driven XP bonus', () => {
+    const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    backUpTo(t, p);
+    step(s, [{ type: 'hitch', by: ME, vehicle: t.id }]);
+    // start at the field corner (the drive there is a road trip)
+    const plan = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), { x: f.rect.x - 6, y: f.rect.y - 6 });
+    t.pos = { ...plan.entry }; t.dir = { x: plan.path[0].x - plan.entry.x, y: plan.path[0].y - plan.entry.y };
+    const l = Math.hypot(t.dir.x, t.dir.y); t.dir = { x: t.dir.x / l, y: t.dir.y / l };
+    step(s);
+    drainEvents();
+    const money0 = s.money, xp0 = s.progression.xp + 0;
+    const d = driver(s, t, plan.path);
+    const events: SimEvent[] = [];
+    let ticks = 0;
+    while (f.state === 'STUBBLE' && ticks < 6000) { step(s, d.cmds()); events.push(...drainEvents()); ticks++; }
+
+    expect(f.state).toBe('PLOUGHED');
+    const secs = ticks / 10;
+    expect(secs).toBeGreaterThan(60);
+    expect(secs).toBeLessThan(180);
+    const done = events.find(e => e.k === 'fieldDone')!;
+    expect(done).toMatchObject({ k: 'fieldDone', hand: true, perfect: true });
+    expect(f.perfect).toBe(true);
+    const area = f.rect.w * f.rect.h;
+    expect(done.k === 'fieldDone' && done.xp).toBe(Math.floor(fieldOpXp(area, true) * HAND_XP));
+    expect(s.progression.xp + 0).toBeGreaterThan(xp0);
+    expect(s.money).toBe(money0 - Math.round(area * 0.02));
+    expect(s.jobs).toHaveLength(0);
+  }, 20000);
+
+  it('leaving the cab mid-field pauses the job; a hired driver can carry it on', () => {
+    const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    backUpTo(t, p);
+    step(s, [{ type: 'hitch', by: ME, vehicle: t.id }]);
+    const plan = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), { x: f.rect.x - 6, y: f.rect.y - 6 });
+    t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
+    const d = driver(s, t, plan.path);
+    for (let i = 0; i < 300; i++) step(s, d.cmds());
+    const job = s.jobs[0];
+    expect(job.phase).toBe('manual');
+    const covered = job.covered;
+    expect(covered).toBeGreaterThan(0);
+    step(s, [{ type: 'exitDrive', by: ME, vehicle: t.id }]);
+    expect(p.lowered).toBe(false);
+    const money = s.money;
+    expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
+    expect(s.jobs).toHaveLength(1);
+    expect(s.jobs[0].covered).toBe(covered); // progress kept
+    expect(money - s.money).toBe(s.jobs[0].cost); // fuel already paid by hand: only the driver's wage
+  }, 20000);
+
+  it('hand driving is deterministic (same inputs → same state)', () => {
+    const run = () => {
+      const s = farm(), t = rusty(s);
+      step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+      for (let i = 0; i < 400; i++) {
+        const c: Command[] = i % 37 === 0 ? [{ type: 'drive', by: ME, vehicle: t.id, steer: ((i * 53) % 200) - 100, throttle: ((i * 29) % 160) - 60 }] : [];
+        step(s, c);
+      }
+      drainEvents();
+      return hashState(s);
+    };
+    expect(run()).toBe(run());
+  });
+});

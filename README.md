@@ -49,7 +49,18 @@ in the wind and is cut row by row under the harvester, rounded machines with spi
 pipe, an animated river, meadow grass, flowers and trees. Resolution adapts to hold the frame rate; add `?fps` to
 the URL to see frame rate and draw calls. Game rules, HUD, sound and saves are unchanged.
 
-Next: M5 economy, progression and manual driving.
+Milestone **M5 (drive it yourself + economy)**: driving is now the main way to play. Tap a tractor or harvester,
+then 🎮 Drive: a chase camera follows you, and on a phone you turn a round steering wheel and press gas/brake
+pedals (on PC: WASD/arrows, Q hitch, E raise/lower, R equipment on/off, T seed, L load, G deliver, F exit).
+Light physics — momentum, turning circles, bumping into trees, fences and sheds. Hitch tools, lower them, switch
+them on and work the field yourself: starter jobs take 2–3 minutes, hand-driven work earns +25% XP and Perfect is
+easier. Hired drivers (the old auto-work) arrive at Farm Level 2 and charge a wage.
+Also new: 🛒 Shop (tractors, tools, harvesters, trailers; sell back), 🗺️ Land (buy fields), 🏦 Finance (tap your
+coins: loan, upkeep, 12-day chart, money in/out), Level sheet with what each level unlocks, 📋 Orders — load a
+trailer at the silo and drive it to the Mill, Co-op or town (smooth trips earn ⭐⭐⭐ and a tip), and the 🏠 Farm
+tab with 3 daily tasks, a daily chest, a gentle streak (one grace day), a weekly market event and "Coming up".
+
+Next: M6 save system and offline catch-up (crops grow while you are away).
 
 ## Develop
 ```bash

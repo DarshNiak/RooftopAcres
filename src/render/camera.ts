@@ -22,12 +22,18 @@ export class Camera {
   /** continuous yaw in quarter turns (follows `rot`) */
   yaw = 0;
   W = 1; H = 1;
+  /** chase view while hand driving (§1a.2): azimuth of the camera around the target (radians), null = orbit view */
+  chaseAz: number | null = null;
+  chaseDist = 30;
+  /** extra look-around angle from dragging in the chase view; springs back */
+  chaseLook = 0;
   private key = '';
   readonly three = new PerspectiveCamera(FOV, 1, 1, 4000);
 
-  get dist() { return BASE_DIST / this.zoom; }
+  get dist() { return this.chaseAz !== null ? this.chaseDist : BASE_DIST / this.zoom; }
   /** Pitch above the horizon: steeper when far out, lower when close in. */
   get pitch() {
+    if (this.chaseAz !== null) return (15 + this.chaseDist * 0.3) * Math.PI / 180;
     const t = Math.min(1, Math.max(0, (this.zoom - 0.3) / (ZOOM_MAX - 0.3)));
     return (56 - 22 * Math.sqrt(t)) * Math.PI / 180;
   }
@@ -48,22 +54,24 @@ export class Camera {
   }
 
   /** Place the three.js camera from (x, y, zoom, yaw). */
+  private keyNow() { return `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}|${this.chaseAz}|${this.chaseDist}|${this.chaseLook}`; }
   sync() {
-    this.key = `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}`;
+    this.key = this.keyNow();
     const c = this.three;
     // rot 0 looks from the south-east (like the old iso view); each step turns 90°
-    const az = Math.PI / 4 - this.yaw * Math.PI / 2;
+    const chase = this.chaseAz !== null;
+    const az = chase ? this.chaseAz! + this.chaseLook : Math.PI / 4 - this.yaw * Math.PI / 2;
     const p = this.pitch, d = this.dist;
     const h = Math.cos(p) * d;
-    c.position.set(this.x + Math.cos(az) * h, Math.sin(p) * d, this.y + Math.sin(az) * h);
-    c.lookAt(this.x, 0, this.y);
+    c.position.set(this.x + Math.cos(az) * h, Math.sin(p) * d + (chase ? 1.5 : 0), this.y + Math.sin(az) * h);
+    c.lookAt(this.x, chase ? 1.6 : 0, this.y);
     c.near = Math.max(0.5, d * 0.02); c.far = d * 6 + 2500;
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
   }
 
   /** Re-place the camera if x / y / zoom were set directly since the last sync. */
-  private ensure() { if (this.key !== `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}`) this.sync(); }
+  private ensure() { if (this.key !== this.keyNow()) this.sync(); }
   toScreen(x: number, y: number, z = 0): [number, number] {
     this.ensure();
     tmp.set(x, z, y).project(this.three);
@@ -96,6 +104,7 @@ export class Camera {
   }
   /** Pan by a screen-space drag (CSS px): the ground under the finger stays under it. */
   panScreen(dx: number, dy: number) {
+    if (this.chaseAz !== null) { this.chaseLook = Math.max(-Math.PI, Math.min(Math.PI, this.chaseLook - dx * 0.006)); this.sync(); return; }
     const cx = this.W / 2, cy = this.H * 0.55;
     const [ax, ay] = this.toWorld(cx, cy);
     const [bx, by] = this.toWorld(cx - dx, cy - dy);
@@ -103,6 +112,7 @@ export class Camera {
     this.clamp(); this.sync();
   }
   zoomAt(factor: number, sx: number, sy: number) {
+    if (this.chaseAz !== null) { this.chaseDist = Math.min(70, Math.max(11, this.chaseDist / factor)); this.sync(); return; }
     const before = this.toWorld(sx, sy);
     this.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * factor));
     this.sync();

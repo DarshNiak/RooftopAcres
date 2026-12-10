@@ -8,6 +8,8 @@ export interface InputHooks {
   escape(): void;
   /** Called when the user moves the camera themselves (breaks follow later). */
   userMoved?(): void;
+  /** While true the keyboard belongs to something else (hand driving). */
+  keysBlocked?(): boolean;
 }
 
 const TAP_SLOP = 9; // px
@@ -90,6 +92,7 @@ export class PointerInput {
     if ((e.target as HTMLElement)?.closest?.('input, textarea')) return;
     const k = e.key.toLowerCase();
     if (k === 'escape') { this.hooks.escape(); return; }
+    if (this.hooks.keysBlocked?.()) return;
     if (k === '+' || k === '=') { this.cam.zoomAt(1.2, this.cam.W / 2, this.cam.H / 2); this.hooks.changed(); return; }
     if (k === '-' || k === '_') { this.cam.zoomAt(1 / 1.2, this.cam.W / 2, this.cam.H / 2); this.hooks.changed(); return; }
     this.keys.add(k);
@@ -97,6 +100,7 @@ export class PointerInput {
 
   /** Per-frame: keyboard panning. */
   update(dt: number) {
+    if (this.hooks.keysBlocked?.()) return;
     let dx = 0, dy = 0;
     const k = this.keys;
     if (k.has('a') || k.has('arrowleft')) dx += 1;

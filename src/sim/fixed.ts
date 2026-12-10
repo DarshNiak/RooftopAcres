@@ -76,3 +76,10 @@ export function pow06(x: number): number {
   }
   return r;
 }
+
+/** Rotate a vector by a small angle `a` in radians (|a| < 0.5) with a polynomial sin/cos, then renormalise. */
+export function rotSmall(v: Vec, a: number): Vec {
+  const a2 = a * a;
+  const c = 1 - a2 / 2 + (a2 * a2) / 24, s = a * (1 - a2 / 6 + (a2 * a2) / 120);
+  return norm({ x: v.x * c - v.y * s, y: v.x * s + v.y * c });
+}

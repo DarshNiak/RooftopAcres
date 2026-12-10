@@ -6,6 +6,10 @@ import type { OpKind } from '../data/machines';
 import { cancelJob, startJob } from './jobs';
 import { sell } from './market';
 import type { GoodId } from '../data/goods';
+import { claimChest, newDay } from './daily';
+import { deliver, loadTrailer } from './deliveries';
+import { buyField, buyMachine, loan, sellMachine } from './economy';
+import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
@@ -14,7 +18,26 @@ export type Command =
   | { type: 'startJob'; by: FarmerId; kind: OpKind; fieldId: number; crop?: CropId; tractor?: number; implement?: number }
   | { type: 'cancelJob'; by: FarmerId; jobId: number }
   | { type: 'hireContractor'; by: FarmerId; fieldId: number }
-  | { type: 'sell'; by: FarmerId; good: GoodId; litres: number };
+  | { type: 'sell'; by: FarmerId; good: GoodId; litres: number }
+  // hand driving (§1a.2 / §7.4a)
+  | { type: 'enterDrive'; by: FarmerId; vehicle: number }
+  | { type: 'exitDrive'; by: FarmerId; vehicle: number }
+  | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
+  | { type: 'hitch'; by: FarmerId; vehicle: number }
+  | { type: 'lowerTool'; by: FarmerId; vehicle: number; down: boolean }
+  | { type: 'toolPower'; by: FarmerId; vehicle: number; on: boolean }
+  | { type: 'pickSeed'; by: FarmerId; vehicle: number; crop: CropId }
+  // economy (§9)
+  | { type: 'buyMachine'; by: FarmerId; model: string }
+  | { type: 'sellMachine'; by: FarmerId; vehicle: number }
+  | { type: 'buyField'; by: FarmerId; fieldId: number }
+  | { type: 'loan'; by: FarmerId; amount: number }
+  // daily hooks (§1a.5): date = local day number, week = local week number
+  | { type: 'newDay'; by: FarmerId; date: number; week: number }
+  | { type: 'claimChest'; by: FarmerId }
+  // delivery runs (§1a.5)
+  | { type: 'loadTrailer'; by: FarmerId; vehicle: number; good: GoodId }
+  | { type: 'deliver'; by: FarmerId; vehicle: number };
 
 export const USER_RE = /^[a-z0-9_]{3,16}$/;
 
@@ -51,5 +74,20 @@ export function apply(s: GameState, c: Command): string | null {
       return startJob(s, c.by, 'harvest', c.fieldId, undefined, undefined, true);
     case 'sell':
       return sell(s, c.by, c.good, c.litres);
+    case 'enterDrive': return enterDrive(s, c.by, c.vehicle);
+    case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
+    case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);
+    case 'hitch': return hitchToggle(s, c.by, c.vehicle);
+    case 'lowerTool': return lowerTool(s, c.by, c.vehicle, c.down);
+    case 'toolPower': return toolPower(s, c.by, c.vehicle, c.on);
+    case 'pickSeed': return pickSeed(s, c.by, c.vehicle, c.crop);
+    case 'buyMachine': return buyMachine(s, c.by, c.model);
+    case 'sellMachine': return sellMachine(s, c.by, c.vehicle);
+    case 'buyField': return buyField(s, c.by, c.fieldId);
+    case 'loan': return loan(s, c.by, c.amount);
+    case 'newDay': return newDay(s, c.by, c.date, c.week);
+    case 'claimChest': return claimChest(s, c.by);
+    case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);
+    case 'deliver': return deliver(s, c.by, c.vehicle);
   }
 }

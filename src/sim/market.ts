@@ -2,6 +2,8 @@
 // farmyard silo, and Valley Freight quick-sell trucks that drive to town.
 import { GOODS, GOOD_IDS, HISTORY_DAYS, QUICK_SELL, seasonMul, type GoodId } from '../data/goods';
 import { emit } from './events';
+import { book } from './economy';
+import { dailyProgress, eventMul } from './daily';
 import { route } from './nav';
 import { gaussish } from './rng';
 import { addXp } from './progression';
@@ -12,7 +14,7 @@ const season = (day: number) => Math.floor(((day - 1) % 24) / 6);
 
 /** Today's price per 1 000 L at the co-op / town (§9.2). */
 export function price(s: GameState, g: GoodId, day = s.clock.day): number {
-  return Math.round(GOODS[g].base * seasonMul(g, season(day)) * (s.market.trend[g] ?? 1));
+  return Math.round(GOODS[g].base * seasonMul(g, season(day)) * (s.market.trend[g] ?? 1) * (day === s.clock.day ? eventMul(s, g) : 1));
 }
 
 function walk(s: GameState, g: GoodId) {
@@ -67,6 +69,7 @@ export function store(s: GameState, g: GoodId, litres: number, by: FarmerId): nu
   if (extra > 0) {
     const coins = Math.round((extra / 1000) * price(s, g) * QUICK_SELL);
     s.money += coins;
+    book(s, 'sales', coins);
     addXp(s, Math.floor(coins / 100));
     emit({ k: 'overflow', good: g, litres: extra, coins, by });
   }
@@ -103,10 +106,13 @@ export function tickTrucks(s: GameState, dt: number) {
     const v = byId(s, t.vehicle);
     if (!v || drive(s, v, dt)) {
       s.money += t.coins;
+      book(s, 'sales', t.coins);
       addXp(s, Math.floor(t.coins / 100));
       s.trucks.splice(s.trucks.indexOf(t), 1);
       if (v) s.vehicles.splice(s.vehicles.indexOf(v), 1);
       emit({ k: 'sold', good: t.good, litres: t.litres, coins: t.coins, by: t.by });
+      dailyProgress(s, t.by, 'sellL', t.litres);
+      dailyProgress(s, t.by, 'earn', t.coins);
     }
   }
 }

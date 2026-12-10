@@ -54,8 +54,7 @@ export function resultState(kind: Job['kind'], crop?: CropId): FieldStateName {
 }
 
 /** Apply the completed op to the field (§5.1). */
-export function completeOp(s: GameState, f: Field, job: Job) {
-  const perfect = job.covered / job.total >= 0.99;
+export function completeOp(s: GameState, f: Field, job: Job, perfect = job.covered / job.total >= 0.99) {
   const prev = f.state;
   f.state = resultState(job.kind, job.crop);
   f.lastWorkedBy = job.startedBy;

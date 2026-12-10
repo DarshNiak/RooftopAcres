@@ -13,6 +13,11 @@ async function login(page, user, pin) {
   await page.click('button[type=submit]');
   await page.waitForSelector('.careers');
 }
+// the 🏠 Farm sheet (daily tasks) opens by itself shortly after the farm loads
+async function closeDaily(page) {
+  try { await page.waitForSelector('.panel', { timeout: 4000 }); } catch { return; }
+  await page.click('.panel .close');
+}
 async function openMenu(page) { await page.click('.topbar .icon-btn'); await page.waitForSelector('.sheet'); }
 
 (async () => {
@@ -41,6 +46,10 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.fill('input[name=name]', 'Sunny Acres');
     await page.click('button[type=submit]');
     await page.waitForSelector('canvas.world');
+    await closeDaily(page);
+    check(await page.evaluate(() => window.ra.state.daily?.Yumpri?.tasks.length ?? Object.values(window.ra.state.daily)[0]?.tasks.length) === 3, 'daily tasks');
+    // hired drivers come at Level 2 (§1a): jump there so the auto-work checks below can hire
+    await page.evaluate(() => { window.ra.state.progression.level = 2; });
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(out, `${r.name}.png`) });
 
@@ -134,6 +143,49 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, `${r.name}-night.png`) });
 
+    // M5: shop / land / finance screens
+    await page.click('.tabbar [data-tab=shop]');
+    await page.waitForSelector('.panel .shopitem');
+    await page.screenshot({ path: path.join(out, `${r.name}-shop.png`) });
+    await page.click('.panel .close');
+    await page.evaluate(() => { window.ra.state.money += 50000; });
+    await page.click('.tabbar [data-tab=land]');
+    await page.waitForSelector('.panel [data-askf]');
+    await page.click('.panel [data-askf]');
+    await page.click('.panel [data-buyf]');
+    await page.waitForTimeout(400);
+    check(await page.evaluate(() => window.ra.state.fields.filter(f => f.owned).length) === 3, 'bought a field');
+    if (await page.$('.panel')) await page.click('.panel .close');
+    await page.click('.card .close').catch(() => {});
+    await page.click('.topbar .money');
+    await page.waitForSelector('.panel .fin-top');
+    await page.screenshot({ path: path.join(out, `${r.name}-finance.png`) });
+    await page.click('.panel .close');
+
+    // M5: hand driving — vehicle card → Drive → pedals/keys move the tractor → Exit
+    await page.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); const w = window.ra.world; w.cam.x = t.pos.x; w.cam.y = t.pos.y; w.cam.zoom = 2; w.dirty = true; });
+    await page.waitForTimeout(250);
+    const tp = await page.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return window.ra.world.cam.toScreen(t.pos.x, t.pos.y, 1.5); });
+    if (r.ctx.hasTouch) await page.touchscreen.tap(tp[0], tp[1]); else await page.mouse.click(tp[0], tp[1]);
+    await page.waitForSelector('.card.open [data-drive]');
+    await page.click('.card [data-drive]');
+    await page.waitForTimeout(500);
+    check(await page.evaluate(() => document.body.classList.contains('driving')), 'drive mode opens');
+    const x0 = await page.evaluate(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').pos);
+    if (r.ctx.hasTouch) {
+      const gb = await (await page.$('.pedal.gas')).boundingBox();
+      await page.mouse.move(gb.x + gb.width / 2, gb.y + 20); await page.mouse.down();
+      await page.waitForTimeout(1500); await page.mouse.up();
+    } else {
+      await page.keyboard.down('w'); await page.keyboard.down('a'); await page.waitForTimeout(1500); await page.keyboard.up('a'); await page.keyboard.up('w');
+    }
+    const x1 = await page.evaluate(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').pos);
+    check(Math.hypot(x1.x - x0.x, x1.y - x0.y) > 0.5, 'tractor drives by hand');
+    await page.screenshot({ path: path.join(out, `${r.name}-driving.png`) });
+    await page.click('.dexit');
+    await page.waitForTimeout(400);
+    check(await page.evaluate(() => !document.body.classList.contains('driving') && !window.ra.state.vehicles.find(v => v.model === 't_rusty').drive), 'exit drive mode');
+
     // sound & settings sheet
     await openMenu(page);
     await page.click('[data-k=settings]');
@@ -169,8 +221,14 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     // play again, then reload: logged in + last career → straight into the farm
     await page.click('[data-play]');
     await page.waitForSelector('canvas.world');
+    // 📋 Orders sheet lists three deliveries
+    await page.click('.tabbar [data-tab=orders]');
+    await page.waitForSelector('.panel .shopitem');
+    check((await page.$$('.panel .shopitem')).length === 3, 'orders listed');
+    await page.click('.panel .close');
     await page.reload();
-    await page.waitForSelector('canvas.world', { timeout: 5000 });
+    await page.waitForSelector('canvas.world', { timeout: 30000 });
+    await closeDaily(page);
     check(await page.evaluate(() => window.ra.state.name) === 'Sunny Acres', 'auto-open last career');
 
     // log out → login screen; a stranger sees no careers; Vortex sees it

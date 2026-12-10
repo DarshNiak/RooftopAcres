@@ -64,6 +64,8 @@ export class WorldRenderer {
   selectedVehicle: number | null = null;
   readonly fx = new Fx();
   follow: number | null = null;
+  /** vehicle being hand-driven: chase camera behind it (§1a.2) */
+  chase: number | null = null;
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number }>();
   alpha = 1;
   private sky: Sky;
@@ -152,6 +154,23 @@ export class WorldRenderer {
   get animating(): boolean { return true; }
   get ambientMotion(): boolean { return true; }
   updateFollow(dt: number) {
+    if (this.chase !== null) {
+      const v = this.state().vehicles.find(v => v.id === this.chase);
+      if (!v) { this.chase = null; this.cam.chaseAz = null; return; }
+      const { pos, dir } = this.pose(v);
+      const want = Math.atan2(-dir.y, -dir.x);
+      const cam = this.cam;
+      if (cam.chaseAz === null) cam.chaseAz = want;
+      let d = want - cam.chaseAz;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      cam.chaseAz += d * Math.min(1, dt * 2.6);
+      cam.chaseLook *= Math.max(0, 1 - dt * 0.8);
+      const ahead = -1 + Math.min(3, Math.abs(v.speed) * 0.3);
+      cam.x = pos.x + dir.x * ahead; cam.y = pos.y + dir.y * ahead;
+      cam.sync();
+      return;
+    }
     if (this.follow === null) return;
     const v = this.state().vehicles.find(v => v.id === this.follow);
     if (!v) { this.follow = null; return; }
@@ -204,7 +223,7 @@ export class WorldRenderer {
     cam.sync();
 
     // sky, light, fog
-    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, cam.dist * 0.9);
+    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9);
     const day = this.sky.state;
     this.renderer.toneMappingExposure = day.exposure;
     (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
@@ -313,7 +332,7 @@ export class WorldRenderer {
         ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, yy - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
         yy -= 16;
       }
-      if (v.user) {
+      if (v.user && v.id !== this.chase) {
         const w = ctx.measureText(v.user).width + 12;
         ctx.fillStyle = colourFor(v.user);
         ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();

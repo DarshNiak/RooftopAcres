@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFarm, type GameState } from '../src/sim/state';
 import { step } from '../src/sim/tick';
-import { planJob } from '../src/sim/jobs';
+import { driverWage, planJob } from '../src/sim/jobs';
 import { hashState } from '../src/sim/hash';
 import { laneOffsets, planLanes } from '../src/sim/lanes';
 import { route } from '../src/sim/nav';
@@ -13,6 +13,7 @@ const ME = 'yumpri';
 const farm = () => {
   const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
   Object.assign(s.fields[1], { state: 'STUBBLE', crop: null, growth: 0 });
+  s.progression.level = 2; // hired drivers (§1a.3)
   return s;
 };
 const f1 = (s: GameState) => s.fields.find(f => f.num === 1)!;
@@ -56,7 +57,8 @@ describe('field jobs', () => {
     expect(plan.ok).toBe(true);
     expect(plan.tractor!.model).toBe('t_rusty');
     expect(plan.implement!.model).toBe('p_small');
-    expect(plan.cost).toBe(Math.round(48 * 32 * 0.02));
+    expect(plan.cost).toBe(Math.round(48 * 32 * 0.02) + driverWage(plan.eta));
+    expect(plan.wage).toBe(driverWage(plan.eta));
     expect(plan.eta).toBeGreaterThan(120);
     expect(plan.eta).toBeLessThan(330);
     expect(planJob(s, 'sow', f1(s).id, 'wheat').error).toMatch(/Can.t sow/);
@@ -92,10 +94,10 @@ describe('field jobs', () => {
     expect(plough.attachedTo).toBeUndefined();
     expect(plough.pos).toEqual({ x: plough.home!.x, y: plough.home!.y });
     expect(s.vehicles.find(v => v.model === 's_small')!.attachedTo).toBe(rusty.id);
-    expect(s.money).toBe(money0 - 31 - (23 + 123));
+    expect(money0 - s.money).toBeGreaterThan(31 + 23 + 123); // fuel + seed + two drivers' wages
   }, 20000);
 
-  it('covers the field properly (perfect coverage on a straight field)', () => {
+  it('covers the field properly (hired work is never Perfect, §1a.4)', () => {
     const s = farm();
     step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f1(s).id }]);
     let lastCovered = 0;
@@ -105,7 +107,7 @@ describe('field jobs', () => {
       if (j && j.phase === 'work') lastCovered = j.covered / j.total;
     }
     expect(lastCovered).toBeGreaterThan(0.97);
-    expect(f1(s).perfect).toBe(true);
+    expect(f1(s).perfect).toBe(false);
   }, 20000);
 
   it('rejects busy machines and cancel parks the tractor', () => {

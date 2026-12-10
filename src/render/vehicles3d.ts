@@ -23,7 +23,7 @@ const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', tr
 interface Template {
   body: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
   pipe: { geo: BufferGeometry; pivot: Vector3 } | null;
-  wheels: { geo: BufferGeometry; pos: Vector3; r: number }[];
+  wheels: { geo: BufferGeometry; pos: Vector3; r: number; steer: boolean }[];
   length: number; width: number; motor: boolean;
 }
 const templates = new Map<string, Template>();
@@ -42,20 +42,20 @@ function template(model: string): Template {
   const body: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [];
   let pipe: Template['pipe'] = null;
   // wheels: tyres and rims sharing a centre become one spinning wheel
-  const wheelMap = new Map<string, { parts: BufferGeometry[]; pos: Vector3; r: number }>();
+  const wheelMap = new Map<string, { parts: BufferGeometry[]; pos: Vector3; r: number; z: number }>();
   let minX = Infinity, maxX = -Infinity, maxW = 0;
   for (const p of prims) {
     if (p.t === 'cyl') {
       const key = `${p.x.toFixed(2)}|${p.z.toFixed(2)}|${Math.sign(p.y)}`;
       let w = wheelMap.get(key);
-      if (!w) { w = { parts: [], pos: new Vector3(p.x, p.z, Math.sign(p.y) * 0.0001), r: 0 }; wheelMap.set(key, w); }
+      if (!w) { w = { parts: [], pos: new Vector3(p.x, p.z, Math.sign(p.y) * 0.0001), r: 0, z: p.y }; wheelMap.set(key, w); }
       const isTyre = p.r >= w.r;
       const g = new CylinderGeometry(p.r, p.r, p.w, isTyre ? 20 : 14);
       g.rotateX(Math.PI / 2);
       g.translate(0, 0, p.y);
       w.parts.push(colored(g, p.c));
       if (isTyre) {
-        w.r = p.r;
+        w.r = p.r; w.z = p.y;
         // tread blocks
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * Math.PI * 2;
@@ -81,14 +81,17 @@ function template(model: string): Template {
   const t: Template = {
     body: merge(body, true), glass: merge(glass, false), tool: merge(tool, true), toolGlass: merge(toolGlass, false), pipe,
     wheels: [...wheelMap.values()].map(w => {
-      // centre each wheel on its axle so it can spin
+      // centre each wheel on its own hub so it can spin and (front wheels) steer
       const g = mergeGeometries(w.parts);
-      return { geo: g, pos: new Vector3(w.pos.x, w.pos.y, 0), r: w.r };
+      g.translate(0, 0, -w.z);
+      const xs = [...wheelMap.values()].map(o => o.pos.x);
+      const axles = new Set(xs.map(x => x.toFixed(2))).size;
+      // tractors / trucks steer at the front, combines at the back
+      const steer = axles > 1 && /^(t_|h_|npc_truck)/.test(model) && (model.startsWith('h_') ? w.pos.x === Math.min(...xs) : w.pos.x === Math.max(...xs));
+      return { geo: g, pos: new Vector3(w.pos.x, w.pos.y, w.z), r: w.r, steer };
     }),
     length: maxX - minX, width: maxW, motor: /^(t_|h_|npc_truck)/.test(model),
   };
-  // wheels were built around (0, 0, y): move their x/z into place via the pivot
-  for (const w of t.wheels) w.geo.translate(0, 0, 0);
   templates.set(model, t);
   return t;
 }
@@ -96,6 +99,11 @@ function template(model: string): Template {
 export class VehicleObj {
   readonly root = new Group();
   private wheels: { o: Object3D; r: number }[] = [];
+  private steerers: Object3D[] = [];
+  /** body rock (§1a.2): pitch on accelerating / braking, roll in turns */
+  private body = new Group();
+  private pitch = 0; private roll = 0; private steerShown = 0;
+  private lastSpd = 0; private acc = 0; private lastYaw: number | null = null; private yawRate = 0;
   private tool: Group | null = null;
   readonly pipe: Group | null = null;
   private pipeTip = new Object3D();
@@ -112,19 +120,22 @@ export class VehicleObj {
       if (!g) return;
       const mesh = new Mesh(g, m); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
     };
-    add(t.body, bodyMat); add(t.glass, glassMat);
+    this.root.add(this.body);
+    this.body.rotation.order = 'YXZ';
+    add(t.body, bodyMat, this.body); add(t.glass, glassMat, this.body);
     if (t.tool || t.toolGlass) { this.tool = new Group(); this.root.add(this.tool); add(t.tool, bodyMat, this.tool); add(t.toolGlass, glassMat, this.tool); }
     for (const w of t.wheels) {
-      const piv = new Group(); piv.position.set(w.pos.x, w.pos.y, 0);
+      const piv = new Group(); piv.position.copy(w.pos);
       const m = new Mesh(w.geo, tyreMat); m.castShadow = true; piv.add(m);
       this.root.add(piv); this.wheels.push({ o: m, r: w.r });
+      if (w.steer) this.steerers.push(piv);
     }
     if (t.pipe) {
       const g = new Group(); g.position.copy(t.pipe.pivot);
       const m = new Mesh(t.pipe.geo, bodyMat); m.castShadow = true; g.add(m);
       this.pipeTip.position.set(Math.abs((t.pipe.geo.boundingBox ?? (t.pipe.geo.computeBoundingBox(), t.pipe.geo.boundingBox!)).max.x), 0, 0);
       g.add(this.pipeTip);
-      this.root.add(g);
+      this.body.add(g);
       (this as { pipe: Group | null }).pipe = g;
     }
     // soft contact shadow so machines sit on the ground even far from the sun's shadow box
@@ -136,7 +147,7 @@ export class VehicleObj {
       const ly = model.startsWith('h_') ? 3.4 : model === 'npc_truck' ? 1.2 : 1.15, lz = model.startsWith('h_') ? 0.7 : 0.45;
       const lg = mergeGeometries([-1, 1].map(s => new BoxGeometry(0.12, 0.22, 0.32).translate(front, ly, s * lz)));
       const l = new Mesh(lg, lampMat.clone());
-      this.root.add(l); this.lamps.push(l);
+      this.body.add(l); this.lamps.push(l);
       const pool = new Mesh(new PlaneGeometry(11, 8), poolMat);
       pool.rotation.x = -Math.PI / 2; pool.position.set(front + 5.2, 0.12, 0); pool.renderOrder = 2;
       this.root.add(pool); this.pool = pool;
@@ -153,7 +164,36 @@ export class VehicleObj {
       const sgn = (pos.x - this.last.x) * dir.x + (pos.y - this.last.y) * dir.y >= 0 ? 1 : -1;
       if (d < 20) for (const w of this.wheels) w.o.rotation.z -= sgn * d / Math.max(0.2, w.r);
     }
+    // body rock + steering wheels from how the machine actually moves
+    if (this.last && dt > 0.001) {
+      const dx = pos.x - this.last.x, dy = pos.y - this.last.y;
+      const spd = (dx * dir.x + dy * dir.y) / dt;
+      if (Math.abs(spd) < 40) {
+        this.acc += ((spd - this.lastSpd) / dt - this.acc) * Math.min(1, dt * 6);
+        this.lastSpd = spd;
+      }
+      const yaw = Math.atan2(-dir.y, dir.x);
+      if (this.lastYaw !== null) {
+        let dy2 = yaw - this.lastYaw;
+        if (dy2 > Math.PI) dy2 -= Math.PI * 2; else if (dy2 < -Math.PI) dy2 += Math.PI * 2;
+        this.yawRate += (dy2 / dt - this.yawRate) * Math.min(1, dt * 8);
+      }
+      this.lastYaw = yaw;
+    }
     this.last = { x: pos.x, y: pos.y };
+    const cl = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+    const k = Math.min(1, dt * 7);
+    this.pitch += (cl(this.acc * 0.014, 0.05) - this.pitch) * k;
+    this.roll += (cl(this.lastSpd * this.yawRate * 0.012, 0.045) - this.roll) * k;
+    const rough = v.mode === 'working' ? Math.sin(performance.now() * 0.023 + this.root.id) * 0.006 * Math.min(1, Math.abs(this.lastSpd) / 3) : 0;
+    this.body.rotation.z = this.pitch + rough;
+    this.body.rotation.x = this.roll;
+    // steering: the driver's wheel when hand driving, otherwise from the turn rate
+    const wb = this.t.length * 0.55;
+    const est = Math.abs(this.lastSpd) > 0.4 ? Math.atan(wb * this.yawRate / this.lastSpd) : this.steerShown;
+    const want = v.drive ? (v.steerA ?? 0) * -0.6 : cl(est, 0.6);
+    this.steerShown += (want - this.steerShown) * Math.min(1, dt * 10);
+    for (const p of this.steerers) p.rotation.y = this.model.startsWith('h_') ? -this.steerShown : this.steerShown;
     // tools sink into the soil when lowered
     const target = v.lowered ? -0.32 : 0;
     this.toolY += (target - this.toolY) * Math.min(1, dt * 5);

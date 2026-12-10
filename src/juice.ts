@@ -4,7 +4,8 @@ import { CROPS } from './data/crops';
 import { GOODS } from './data/goods';
 import { MACHINES } from './data/machines';
 import { POIS } from './data/map';
-import { settings } from './audio/core';
+import { haptic, settings } from './audio/core';
+import { toolWorking } from './sim/manual';
 import { sfx } from './audio/sfx';
 import { updateEngines, type EngineInput, type Layer } from './audio/engines';
 import { updateAmbience } from './audio/ambience';
@@ -57,7 +58,16 @@ export class Juice {
         for (let i = 0; i < 6; i++) this.fx.spawn('puff', t.pos.x + t.dir.x * 0.6, t.pos.y + t.dir.y * 0.6, 2.4, { vx: (Math.random() - 0.5), vy: (Math.random() - 0.5), vz: 1.5 + Math.random(), delay: i * 0.12 });
         break;
       }
-      case 'hitch': { const t = veh(e.tractor); if (t) sfx('clank', this.place(t.pos.x, t.pos.y)); break; }
+      case 'hitch': { const t = veh(e.tractor); if (t) { sfx(e.off ? 'thunk' : 'clank', this.place(t.pos.x, t.pos.y)); haptic(e.off ? 12 : 25); } break; }
+      case 'power': { const v = veh(e.vehicle); if (v) sfx(e.on ? 'whoosh' : 'pour_stop', { ...this.place(v.pos.x, v.pos.y), gap: 0.3 }); break; }
+      case 'bump': {
+        const v = veh(e.vehicle);
+        if (!v) break;
+        sfx('thunk', { ...this.place(v.pos.x, v.pos.y), gap: 0.25 });
+        if (v.drive?.by === this.me) haptic(Math.min(60, 15 + e.strength * 8));
+        for (let i = 0; i < 5; i++) this.fx.spawn('dust', v.pos.x + v.dir.x * 2, v.pos.y + v.dir.y * 2, 0.5, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vz: 1, c: '#A88660' });
+        break;
+      }
       case 'lower': {
         const v = veh(e.vehicle);
         if (!v) break;
@@ -73,7 +83,14 @@ export class Juice {
         const r = f.rect, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
         this.fx.glow(r, e.perfect ? '#FFE48A' : '#FFF7E6');
         sfx('chime');
-        if (e.kind !== 'harvest') {
+        if (e.hand) {
+          // the reward for driving yourself (§1a.4)
+          this.fx.floatText(cx, cy, `+${e.xp ?? 0} XP`, { colour: '#3E7A2F', big: true });
+          this.fx.floatText(cx, cy, e.perfect ? 'Hand-driven! ✨ Perfect' : 'Hand-driven! +25%', { z: 1, max: 2.6, colour: '#B07A10' });
+          if (e.by === this.me) { haptic(40); this.hud.toast(`🎮 Hand-driven! +${e.xp ?? 0} XP${e.perfect ? ' · ✨ Perfect' : ''}`); }
+          this.fx.sparkleRect(r, this.reduce() ? 8 : e.perfect ? 40 : 20, 1.2);
+          if (e.perfect) setTimeout(() => sfx('sparkle'), 300);
+        } else if (e.kind !== 'harvest') {
           const xp = fieldOpXp(r.w * r.h, e.perfect);
           this.fx.floatText(cx, cy, `+${xp} XP`, { colour: '#3E7A2F' });
           // "fresh soil" sparkle sweep across the field
@@ -137,6 +154,47 @@ export class Juice {
         break;
       }
       case 'error': if (e.by === this.me) sfx('error'); break;
+      case 'taskDone': {
+        if (e.by !== this.me) break;
+        sfx('stamp'); haptic(25);
+        this.hud.toast(`✅ Daily task done! +${fmt(e.coins)} 🪙 +${e.xp} XP`);
+        this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.4, 6);
+        break;
+      }
+      case 'chestReady': if (e.by === this.me) { sfx('chime'); this.hud.toast('🎁 All 3 tasks done — open today’s chest on the 🏠 Farm tab!'); } break;
+      case 'chest': {
+        if (e.by !== this.me) break;
+        sfx('fanfare'); haptic(50);
+        this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.5, 14);
+        this.hud.toast(`🎁 +${fmt(e.coins)} 🪙 +${e.xp} XP${e.streak > 1 ? ` · 🔥 ${e.streak}-day streak bonus` : ''}`);
+        const cam = this.world.cam;
+        if (!this.reduce()) for (let i = 0; i < 60; i++) {
+          this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 40 / cam.zoom, cam.y + (Math.random() - 0.5) * 40 / cam.zoom, 20 + Math.random() * 10,
+            { c: CONFETTI[i % CONFETTI.length], vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, delay: Math.random() * 0.3 });
+        }
+        break;
+      }
+      case 'bills': if (e.interest) this.hud.toast(`🏦 Season interest −${fmt(e.interest)} · upkeep −${fmt(e.upkeep)}`); break;
+      case 'bought': if (e.what === 'machine') { const v = veh(e.id); if (v) { this.fx.sparkleRect({ x: v.pos.x - 3, y: v.pos.y - 3, w: 6, h: 6 }, 16, 1); } } break;
+      case 'loaded': {
+        const v = veh(e.vehicle);
+        if (v && this.state().vehicles.some(t => t.drive?.by === this.me && t.implement === v.id)) {
+          sfx('plink'); haptic(20);
+          this.hud.toast(`📦 Loaded ${fmt(e.litres)} L of ${GOODS[e.good].name.toLowerCase()} — drive smooth for ⭐⭐⭐`);
+        }
+        break;
+      }
+      case 'delivered': {
+        if (e.by !== this.me) break;
+        sfx('kaching'); haptic(40);
+        this.hud.flyCoins(this.world.cam.W / 2, this.world.cam.H * 0.45, 10);
+        const stars = '⭐'.repeat(e.stars);
+        this.hud.toast(`🤝 ${e.order ? `${e.order} is happy!` : `Sold at ${e.drop}`} +${fmt(e.coins)} 🪙${e.tip ? ` (+${fmt(e.tip)} tip)` : ''} +${e.xp} XP · ${stars}`);
+        if (!this.reduce()) { const cam = this.world.cam; for (let i = 0; i < 40; i++) this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 30 / cam.zoom, cam.y + (Math.random() - 0.5) * 30 / cam.zoom, 15 + Math.random() * 8, { c: CONFETTI[i % CONFETTI.length], vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4, delay: Math.random() * 0.3 }); }
+        break;
+      }
+      case 'hired': if (e.by === this.me && e.wage) this.hud.toast(`🧑‍🌾 Hired driver on the job · wage ${fmt(e.wage)} 🪙`); break;
+      case 'soldMachine': if (e.by === this.me) this.hud.toast(`🤝 Sold for ${fmt(e.coins)} coins`); break;
     }
   }
 
@@ -157,12 +215,13 @@ export class Juice {
       const pl = this.place(pose.pos.x, pose.pos.y);
       const impl = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : undefined;
       const tool = impl ? MACHINES[impl.model].tool : def.tool;
-      const working = v.kind === 'harvester' ? v.lowered : !!impl?.lowered;
+      const working = toolWorking(s, v);
       let layer: Layer = null;
       if (v.mode === 'unloading') layer = 'pour';
       else if (working) layer = tool === 'plough' ? 'plough' : tool === 'cultivator' ? 'cultivator' : tool === 'seeder' ? 'seeder' : tool === 'harvester' ? 'harvester' : null;
       const max = (def.roadSpeed ?? 7);
-      engines.push({ id: v.id, model: v.model, size: def.length, throttle: Math.min(1, v.speed / max + (working ? 0.25 : 0)), working,
+      const pedal = v.drive ? Math.abs(v.drive.throttle) / 100 * 0.85 : 0;
+      engines.push({ id: v.id, model: v.model, size: def.length, throttle: Math.min(1, Math.max(pedal, Math.abs(v.speed) / max + (working ? 0.25 : 0))), working,
         layer, gain: pl.gain, pan: pl.pan, running: true });
 
       // emitters (rate-limited per vehicle)

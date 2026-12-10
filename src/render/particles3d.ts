@@ -97,8 +97,10 @@ export class Particles3D {
       const f = p.life / p.max;
       this.c.set(p.c);
       switch (p.k) {
-        case 'dust': case 'smoke': case 'puff':
+        case 'dust': case 'puff':
           put(p.x, p.y, p.z + 0.2, p.size * 2 * (1 + f * 1.8), this.c, (1 - f) * (p.k === 'dust' ? 0.5 : 0.55), 0, 0); break;
+        // exhaust: thin, light wisps (they hang right in front of the chase camera)
+        case 'smoke': put(p.x, p.y, p.z + 0.2, p.size * 1.3 * (1 + f * 1.4), this.c, (1 - f) * (1 - f) * 0.32, 0, 0); break;
         case 'chaff': case 'seed': put(p.x, p.y, p.z, p.size * 1.2, this.c, 1 - f * 0.6, 1, p.rot); break;
         case 'sparkle': put(p.x, p.y, p.z, p.size * 3.2, this.c, Math.sin(f * Math.PI), 2, 0); break;
         case 'coin': put(p.x, p.y, p.z, p.size * 2, this.c, 1, 3, p.rot); break;

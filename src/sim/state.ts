@@ -5,8 +5,11 @@ import type { GoodId } from '../data/goods';
 import { FIELDS, MAP_SEED, fieldPrice, type Rect } from '../data/map';
 import type { CropId } from '../data/crops';
 import { rand } from './rng';
+import type { DayBook } from './economy';
+import type { Daily, MarketEvent } from './daily';
+import { refillOrders, type Order } from './deliveries';
 
-export const FORMAT_VERSION = 3;
+export const FORMAT_VERSION = 4;
 
 export type Id = number;
 export type FarmerId = string;
@@ -40,13 +43,25 @@ export interface Vehicle {
   dirt: number; boughtBy?: FarmerId; boughtDay?: number;
   /** harvesters: grain on board */
   tank?: { good?: GoodId; litres: number };
+  /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
+  drive?: { by: FarmerId; steer: number; throttle: number };
+  /** actual front-wheel steer -1..1 (follows the wheel) */
+  steerA?: number;
+  /** powered tools (seeder, harvester header…) switched on */
+  on?: boolean;
+  /** seeder: crop to sow when driving by hand */
+  seed?: CropId;
+  /** trailer: the current delivery trip (bumps count against the driving score) */
+  trip?: { bumps: number; start: number };
 }
 
 export interface Job {
   id: Id; kind: 'plough' | 'cultivate' | 'sow' | 'harvest'; fieldId: Id; crop?: CropId;
   /** for harvest jobs tractor = implement = the harvester */
   tractor: Id; implement: Id; by: FarmerId; startedBy: FarmerId;
-  phase: 'drop' | 'hitch' | 'route' | 'work' | 'toSilo' | 'unload' | 'return' | 'exit' | 'leave' | 'done';
+  phase: 'drop' | 'hitch' | 'route' | 'work' | 'toSilo' | 'unload' | 'return' | 'exit' | 'leave' | 'done' | 'manual';
+  /** hand-driven work (§1a.2): cells driven over including overlaps; tank-full notice sent */
+  swept?: number; full?: boolean;
   /** harvest: Bill's Harvest Co. instead of our own machine */
   contractor?: boolean;
   /** harvest: litres the whole field yields (after the contractor's share), litres credited so far */
@@ -87,6 +102,14 @@ export interface GameState {
   market: { trend: Record<GoodId, number>; history: Record<GoodId, number[]> };
   /** Valley Freight deliveries on their way to town (§8.3) */
   trucks: Truck[];
+  /** money in/out by category, last 24 game days + lifetime (§9.6) */
+  finance: { days: DayBook[]; life: { in: number; out: number } };
+  /** daily tasks, chest and streak per farmer (§1a.5) */
+  daily: Record<FarmerId, Daily>;
+  /** this real week's market event (§1a.5) */
+  event?: MarketEvent;
+  /** delivery orders on the board: one each for the Mill, the Co-op and town (§10.1) */
+  orders: Order[];
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }
@@ -124,6 +147,9 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     capacity: { silo: 40000, root: 0 },
     market: { trend: {} as GameState['market']['trend'], history: {} as GameState['market']['history'] },
     trucks: [],
+    finance: { days: [], life: { in: 0, out: 0 } },
+    daily: {},
+    orders: [],
   };
   for (const d of FIELDS) {
     const growing = d.startState.startsWith('GROW');
@@ -139,6 +165,7 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
   }
   addStartingMachines(s);
   initMarket(s);
+  refillOrders(s);
   return s;
 }
 

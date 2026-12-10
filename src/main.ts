@@ -19,6 +19,7 @@ import { sfx } from './audio/sfx';
 import { setMusicMode } from './audio/music';
 import { stopEngines } from './audio/engines';
 import { Juice } from './juice';
+import { DriveUI } from './ui/drive';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
 document.addEventListener('pointerdown', e => {
@@ -91,6 +92,8 @@ async function boot() {
 function startGame(initial: GameState, rev: number, me: string) {
   menu.root.remove();
   let state = initial;
+  // nobody is still sitting in a cab from a previous visit
+  for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
   const getState = () => state;
   const pending: { c: Command; done: (r: string | null) => void }[] = [];
 
@@ -131,8 +134,63 @@ function startGame(initial: GameState, rev: number, me: string) {
     logout: () => void leave(true),
     command: c => new Promise(done => pending.push({ c, done: r => { if (r) { sfx('error'); haptic(30); } done(r); } })),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
+    drive: id => void enterDrive(id),
+    showField: num => {
+      const f = state.fields.find(f => f.num === num);
+      if (!f) return;
+      world.follow = null;
+      world.cam.x = f.rect.x + f.rect.w / 2; world.cam.y = f.rect.y + f.rect.h / 2;
+      world.cam.zoom = Math.max(world.cam.zoom, 0.8);
+      select(num);
+    },
+    showPlace: (x, y) => {
+      world.follow = null; select(null);
+      world.cam.x = x; world.cam.y = y; world.cam.zoom = Math.max(world.cam.zoom, 0.8); world.dirty = true;
+    },
+    showVehicle: id => {
+      const v = state.vehicles.find(v => v.id === id);
+      if (!v) return;
+      world.follow = null;
+      world.cam.x = v.pos.x; world.cam.y = v.pos.y; world.cam.zoom = Math.max(world.cam.zoom, 1.4);
+      selectVehicle(id);
+    },
   });
   app.append(hud.root);
+  const command = (c: Command) => new Promise<string | null>(done => pending.push({ c, done }));
+
+  // ---- hand driving (§1a.2): chase camera + wheel/pedals; exit drops back to the farm view
+  const drive = new DriveUI(getState, me, {
+    command: c => command(c),
+    exit: () => void exitDrive(),
+    toggleCamera: () => {
+      if (world.chase !== null) { world.chase = null; world.cam.chaseAz = null; world.follow = drive.vehicleId; world.cam.zoom = 1.6; }
+      else { world.follow = null; world.chase = drive.vehicleId; }
+      world.dirty = true;
+    },
+    toast: t => hud.toast(t),
+  });
+  app.append(drive.root);
+  async function enterDrive(id: number) {
+    const r = await command({ type: 'enterDrive', by: me, vehicle: id });
+    if (r) { hud.toast(r); sfx('error'); return; }
+    select(null);
+    world.follow = null;
+    world.chase = id;
+    world.cam.chaseLook = 0;
+    drive.open(id);
+    sfx('clank');
+    hud.toast('You’re in the cab! 🎮');
+  }
+  async function exitDrive() {
+    const id = drive.vehicleId;
+    drive.close();
+    world.chase = null; world.cam.chaseAz = null;
+    if (id < 0) return;
+    const v = state.vehicles.find(v => v.id === id);
+    if (v) { world.cam.x = v.pos.x; world.cam.y = v.pos.y; world.cam.zoom = Math.max(world.cam.zoom, 1.4); }
+    world.dirty = true;
+    if (v?.drive?.by === me) await command({ type: 'exitDrive', by: me, vehicle: id });
+  }
   const juice = new Juice(world, hud, getState, me);
 
   function select(num: number | null) {
@@ -151,13 +209,15 @@ function startGame(initial: GameState, rev: number, me: string) {
   const input = new PointerInput(canvas, world.cam, {
     changed: () => { world.dirty = true; },
     tap: (sx, sy) => {
+      if (drive.active) return;
       const vid = world.vehicleAt(sx, sy);
       if (vid !== null) { selectVehicle(vid); return; }
       const [x, y] = world.cam.toWorld(sx, sy);
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
     },
-    escape: () => select(null),
+    escape: () => { if (drive.active) void exitDrive(); else select(null); },
+    keysBlocked: () => drive.active,
     userMoved: () => { world.follow = null; },
   });
 
@@ -196,8 +256,22 @@ function startGame(initial: GameState, rev: number, me: string) {
       else if (e.k === 'truck') hud.update();
       else if (e.k === 'levelUp') hud.update();
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
+      else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active) hud.openPanel('farm'); }, 900); }
+      else if ((e.k === 'taskDone' || e.k === 'chestReady' || e.k === 'chest' || e.k === 'bills' || e.k === 'bought' || e.k === 'soldMachine')) { hud.update(); hud.refresh(true); if (e.k !== 'bills') void save(); }
     }
   };
+
+  // ---- daily hooks (§1a.5): today's tasks / streak use the player's local date
+  const localDay = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000); };
+  let sentDay = -1;
+  const checkDay = () => {
+    const day = localDay();
+    if (day === sentDay) return;
+    sentDay = day;
+    void command({ type: 'newDay', by: me, date: day, week: Math.floor((day + 3) / 7) });
+  };
+  checkDay();
+  setInterval(checkDay, 30_000);
 
   window.addEventListener('resize', () => world.resize());
   // ?fps shows frame rate, resolution scale and draw calls (for checking phones)
@@ -234,6 +308,7 @@ function startGame(initial: GameState, rev: number, me: string) {
       const minute = Math.floor(state.clock.minute);
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
+      drive.update(dt);
       if (world.dirty) world.render();
     }
     requestAnimationFrame(frame);
@@ -242,7 +317,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
 
   // handy in the console while developing
-  (window as any).ra = { get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { drive, enterDrive, exitDrive, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

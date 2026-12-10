@@ -11,6 +11,9 @@ import { expectedYield, planJob } from '../sim/jobs';
 import { daysToReady } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
+import { Panel, farmSheet, financeSheet, landSheet, nextUnlockText, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
+import { unlocksAt } from '../data/unlocks';
+import { resale } from '../sim/economy';
 import { applySettings, settings } from '../audio/core';
 import { sfx } from '../audio/sfx';
 import { opAllowed, resultState } from '../sim/fields';
@@ -29,6 +32,13 @@ export interface HudActions {
   command(c: Command): Promise<string | null>;
   /** Follow a vehicle with the camera (null = stop following). */
   follow(vehicleId: number | null): void;
+  /** Climb into the cab and drive by hand (§1a.2). */
+  drive(vehicleId: number): void;
+  /** Fly to a field and open its card. */
+  showField(num: number): void;
+  /** Fly to a machine and open its card. */
+  showVehicle(id: number): void;
+  showPlace(x: number, y: number): void;
 }
 
 /** "~4m 58s" */
@@ -54,6 +64,7 @@ export function jobStatus(s: GameState, j: Job): string {
     case 'unload': return `Unloading into the silo · ${fmt(t?.tank?.litres ?? 0)} L left`;
     case 'return': return `Back to Field ${f?.num ?? '?'}`;
     case 'leave': return 'Bill heads home 👋';
+    case 'manual': return t?.drive ? `✋ ${OP_VERB[j.kind][0].toUpperCase() + OP_VERB[j.kind].slice(1)} by hand · ${jobPct(j)}%` : `⏸ Paused at ${jobPct(j)}% — hop in to carry on`;
     case 'work': return `${OP_VERB[j.kind][0].toUpperCase() + OP_VERB[j.kind].slice(1)} · ${jobPct(j)}%${j.kind === 'harvest' && t?.tank ? ` · tank ${fmt(t.tank.litres)} L` : ''}`;
     default: return 'Parking at the field gate';
   }
@@ -87,6 +98,8 @@ export class Hud {
 
   private strip = h('div', 'presence');
   private market: MarketSheet | null = null;
+  private panel: Panel | null = null;
+  private unlockPill = h('button', 'unlockpill');
   private chips = h('div', 'jobchips');
   /** what the card shows: a field (in which mode) or a vehicle */
   private subject: { k: 'field'; id: number; mode: 'info' | 'confirm' } | { k: 'vehicle'; id: number } | null = null;
@@ -117,11 +130,20 @@ export class Hud {
     );
 
     const tabs = h('nav', 'tabbar');
-    const soon: Record<string, string> = { Farm: 'M5', Market: 'M3', Build: 'M9', Orders: 'M5', Land: 'M5' };
-    for (const [ico, name] of [['🏠', 'Farm'], ['🛒', 'Market'], ['🔨', 'Build'], ['📋', 'Orders'], ['🗺️', 'Land']]) {
-      const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', () => name === 'Market' ? this.openMarket() : this.toast(`${name} screen is coming in ${soon[name]}`));
+    const open: Record<string, () => void> = {
+      Farm: () => this.openPanel('farm'), Market: () => this.openMarket(), Shop: () => this.openPanel('shop'),
+      Orders: () => this.openPanel('orders'), Land: () => this.openPanel('land'),
+    };
+    for (const [ico, name] of [['🏠', 'Farm'], ['📈', 'Market'], ['🛒', 'Shop'], ['📋', 'Orders'], ['🗺️', 'Land']]) {
+      const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', open[name]);
+      b.dataset.tab = name.toLowerCase();
       tabs.append(b);
     }
+    this.money.addEventListener('click', () => this.openPanel('finance'));
+    this.level.addEventListener('click', () => this.openPanel('progress'));
+    this.money.setAttribute('role', 'button'); this.level.setAttribute('role', 'button');
+    this.unlockPill.addEventListener('click', () => this.openPanel('progress'));
+    strip.insertBefore(this.unlockPill, tools);
 
     this.card.addEventListener('pointerdown', e => e.stopPropagation());
     this.chips.addEventListener('pointerdown', e => e.stopPropagation());
@@ -156,6 +178,41 @@ export class Hud {
     const hh = Math.floor(s.clock.minute / 60), mm = Math.floor(s.clock.minute % 60);
     const season = SEASONS[seasonOf(s.clock.day)];
     this.clock.textContent = `☀ D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const nu = nextUnlockText(s.progression.level);
+    if (this.unlockPill.textContent !== nu) this.unlockPill.textContent = nu;
+    this.unlockPill.style.display = nu ? '' : 'none';
+    this.money.classList.toggle('neg', s.money < 0);
+    // the Farm tab wears a dot while today's tasks or chest are waiting
+    const d = s.daily?.[this.me];
+    const farmTab = this.root.querySelector<HTMLElement>('.tabbar [data-tab=farm]');
+    farmTab?.classList.toggle('badge', !!d && (d.chest === 'ready' || d.tasks.some(t => !t.done)));
+    farmTab?.classList.toggle('gift', d?.chest === 'ready');
+  }
+
+  private sheetActions(): SheetActions {
+    return {
+      command: c => this.act.command(c),
+      toast: t => this.toast(t),
+      showField: n => this.act.showField(n),
+      showVehicle: id => this.act.showVehicle(id),
+      showPlace: (x, y) => this.act.showPlace(x, y),
+      open: (w, arg) => this.openPanel(w, arg),
+      sound: n => sfx(n),
+    };
+  }
+  /** Shop, Land, Finance or Progress sheet (one at a time). */
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders', arg?: string) {
+    this.act.closeCard();
+    this.panel?.close();
+    const a = this.sheetActions(), done = () => { this.panel = null; };
+    this.panel = which === 'shop' ? shopSheet(this.state, this.me, a, (arg as 'tractor') ?? 'tractor', done)
+      : which === 'land' ? landSheet(this.state, this.me, a, done)
+      : which === 'finance' ? financeSheet(this.state, this.me, a, done)
+      : which === 'farm' ? farmSheet(this.state, this.me, a, done)
+      : which === 'orders' ? ordersSheet(this.state, a, done)
+      : progressSheet(this.state, a, done);
+    this.root.append(this.panel.root);
+    sfx('open_card');
   }
 
   get cardSubject() { return this.subject; }
@@ -210,7 +267,7 @@ export class Hud {
     } else if (locked) {
       actions = `<button disabled>🔒 Unlocks at Farm Level ${f.unlockLevel}</button>`;
     } else {
-      actions = `<button class="primary" data-soon="Buying land arrives in M5">Buy for <i class="coin"></i>${fmt(f.price)}</button>`;
+      actions = `<button class="primary" data-buyfield="${f.id}">Buy for <i class="coin"></i>${fmt(f.price)}</button>`;
     }
     this.card.innerHTML = `
       <div class="grip"></div>
@@ -227,6 +284,15 @@ export class Hud {
       this.confirmJob(f, b.dataset.op as OpKind);
     }));
     this.card.querySelector('[data-hire]')?.addEventListener('click', () => this.confirmJob(f, 'harvest', 'wheat', true));
+    this.card.querySelector<HTMLButtonElement>('[data-buyfield]')?.addEventListener('click', async e => {
+      const b = e.currentTarget as HTMLButtonElement;
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.innerHTML = `Sure? Buy for <i class="coin"></i>${fmt(f.price)}`; return; }
+      const r = await this.act.command({ type: 'buyField', by: this.me, fieldId: f.id });
+      if (r) { this.toast(r); return; }
+      sfx('kaching');
+      this.toast(`🎉 Field ${f.num} is ours!`);
+      this.showField(this.state().fields.find(x => x.id === f.id) ?? null);
+    });
     this.card.classList.add('open');
   }
 
@@ -257,13 +323,19 @@ export class Hud {
         <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
         ${contractor
           ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(25% of the crop, no coins)</small></dd>`
-          : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost ? ` <small>(seed ${fmt(p.seedCost)} + fuel ${fmt(p.runCost)})</small>` : ' <small>fuel & wear</small>'}</dd>`}
+          : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `seed ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>
       ${p.ok ? '' : `<p class="err">${p.error}</p>`}
-      <div class="actions"><button data-back>Back</button><button class="primary" data-go ${p.ok ? '' : 'disabled'}>Go! 🚜</button></div>`;
+      ${!contractor && p.tractor ? `<p class="note">🎮 Drive it yourself: <b>+25% XP</b> and a shot at ✨ Perfect.</p>` : ''}
+      <div class="actions"><button data-back>Back</button>${!contractor && p.tractor ? `<button class="primary" data-selfdrive>🎮 Drive it</button><button data-go ${p.ok ? '' : 'disabled'}>🧑‍🌾 Auto</button>` : `<button class="primary" data-go ${p.ok ? '' : 'disabled'}>Go! 🚜</button>`}</div>`;
     this.wireCard();
     this.card.querySelectorAll<HTMLButtonElement>('[data-crop]').forEach(b => b.addEventListener('click', () => this.confirmJob(f, kind, b.dataset.crop as CropId)));
     this.card.querySelector('[data-back]')!.addEventListener('click', () => this.showField(f));
+    this.card.querySelector('[data-selfdrive]')?.addEventListener('click', async () => {
+      if (kind === 'sow' && p.implement) await this.act.command({ type: 'pickSeed', by: this.me, vehicle: p.implement.id, crop });
+      this.act.closeCard();
+      this.act.drive(p.tractor!.id);
+    });
     this.card.querySelector('[data-go]')!.addEventListener('click', async () => {
       const r = await this.act.command(contractor
         ? { type: 'hireContractor', by: this.me, fieldId: f.id }
@@ -298,6 +370,9 @@ export class Hud {
     const truck = s.trucks.find(t => t.vehicle === v.id);
     const status = truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : 'Parked';
     const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
+    // which machine the Drive button climbs into: this one, or the tractor pulling this implement
+    const cab = v.kind === 'tractor' || v.kind === 'harvester' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
+    const drivable = cab && !MACHINES[cab.model].npc && (!cab.drive || cab.drive.by === this.me) ? cab.id : 0;
     this.card.innerHTML = `
       <div class="grip"></div>
       <div class="card-head">
@@ -308,7 +383,8 @@ export class Hud {
       ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
       ${job ? this.jobHtml(job) : ''}
       ${v.tank && v.kind === 'harvester' && (m.tank ?? 0) < 1e8 ? `<div class="jobprog"><p>Grain tank</p><span class="bar"><span style="width:${Math.min(100, (v.tank.litres / m.tank!) * 100)}%"></span></span></div>` : ''}
-      <div class="actions"><button class="primary" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job ? `<button data-cancel="${job.id}">✋ Stop job</button>` : ''}</div>`;
+      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${job && job.phase !== 'manual' ? 'Take over' : 'Drive'}</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}</div>
+      ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;
     this.wireCard();
     this.card.classList.add('open');
   }
@@ -318,6 +394,16 @@ export class Hud {
     this.card.querySelectorAll<HTMLButtonElement>('[data-soon]').forEach(b => b.addEventListener('click', () => this.toast(b.dataset.soon!)));
     this.card.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.act.follow(Number(b.dataset.follow)); this.act.closeCard(); }));
     this.card.querySelectorAll<HTMLButtonElement>('[data-cancel]').forEach(b => b.addEventListener('click', () => void this.cancel(Number(b.dataset.cancel))));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-drive]').forEach(b => b.addEventListener('click', () => this.act.drive(Number(b.dataset.drive))));
+    this.card.querySelector<HTMLButtonElement>('[data-sellm]')?.addEventListener('click', async e => {
+      const b = e.currentTarget as HTMLButtonElement;
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to sell'; b.classList.add('warn'); return; }
+      const id = Number(b.dataset.sellm);
+      const r = await this.act.command({ type: 'sellMachine', by: this.me, vehicle: id });
+      if (r) { this.toast(r); return; }
+      sfx('kaching');
+      this.act.closeCard();
+    });
   }
 
   private async cancel(jobId: number) {
@@ -330,6 +416,7 @@ export class Hud {
   refresh(force = false) {
     const s = this.state();
     this.market?.refresh();
+    this.panel?.refresh();
     const key = s.jobs.map(j => `${j.id}:${j.phase}:${jobPct(j)}`).join('|');
     if (key !== this.chipsKey || force) {
       this.chipsKey = key;
@@ -386,10 +473,16 @@ export class Hud {
 
   /** Level-up: golden ring burst + banner (§23 Level up). */
   levelUp(level: number) {
-    const o = h('div', 'levelup', `<div class="ring"></div><div class="banner">⭐ Farm Level ${level}!</div>`);
+    const u = unlocksAt(level);
+    const o = h('div', 'levelup', `<div class="ring"></div><div class="banner">⭐ Farm Level ${level}!${u.length ? `<small>New: ${u.map(x => `${x.icon} ${x.name}`).join(' · ')}</small>` : ''}</div>`);
     this.root.append(o);
+    if (u.some(x => x.kind === 'machine')) {
+      const shop = h('button', 'primary showme', '🛒 Show me');
+      shop.addEventListener('click', () => { o.remove(); this.openPanel('shop', MACHINES[u.find(x => x.kind === 'machine')!.id].kind); });
+      o.querySelector('.banner')!.append(shop);
+    }
     if (!settings.reduceMotion) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 400); }
-    setTimeout(() => o.remove(), 2600);
+    setTimeout(() => o.remove(), u.length ? 5200 : 2600);
     this.level.classList.remove('bump'); void this.level.offsetWidth; this.level.classList.add('bump');
   }
 

@@ -6,9 +6,11 @@ import type { GoodId } from '../data/goods';
 export type SimEvent =
   | { k: 'cells'; fieldId: Id; cells: number[] }
   | { k: 'jobStart'; jobId: Id; fieldId: Id; tractor: Id }
-  | { k: 'hitch'; tractor: Id; implement: Id }
+  | { k: 'hitch'; tractor: Id; implement: Id; off?: boolean }
+  | { k: 'power'; vehicle: Id; on: boolean }
+  | { k: 'bump'; vehicle: Id; strength: number }
   | { k: 'lower'; vehicle: Id; down: boolean }
-  | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string }
+  | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number }
   | { k: 'jobDone'; jobId: Id; fieldId: Id; tractor: Id }
   | { k: 'error'; by: string; text: string }
   | { k: 'stage'; fieldId: Id; state: string }
@@ -19,7 +21,17 @@ export type SimEvent =
   | { k: 'truck'; good: GoodId; litres: number; coins: number; by: string }
   | { k: 'sold'; good: GoodId; litres: number; coins: number; by: string }
   | { k: 'levelUp'; level: number }
-  | { k: 'newDay'; day: number };
+  | { k: 'newDay'; day: number }
+  | { k: 'bills'; upkeep: number; interest: number }
+  | { k: 'bought'; what: 'field' | 'machine'; id: Id; by: string }
+  | { k: 'soldMachine'; model: string; coins: number; by: string }
+  | { k: 'daily'; by: string; streak: number }
+  | { k: 'taskDone'; by: string; kind: string; coins: number; xp: number }
+  | { k: 'chestReady'; by: string }
+  | { k: 'chest'; by: string; coins: number; xp: number; streak: number }
+  | { k: 'loaded'; vehicle: Id; good: GoodId; litres: number }
+  | { k: 'delivered'; by: string; drop: string; good: GoodId; litres: number; coins: number; tip: number; stars: number; order?: string; xp: number }
+  | { k: 'hired'; by: string; wage: number };
 
 export const simEvents: SimEvent[] = [];
 export function emit(e: SimEvent) { simEvents.push(e); }

@@ -3,9 +3,11 @@
 import type { GameState } from './state';
 import { apply, type Command } from './commands';
 import { tickJobs } from './jobs';
+import { tickManual } from './manual';
 import { tickGrowth } from './growth';
 import { dailyMarket, tickTrucks } from './market';
 import { emit } from './events';
+import { morningBills } from './economy';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
 export const TICK_SECONDS = 0.1;
@@ -19,6 +21,8 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   const results = cmds.map(c => apply(s, c));
   s.tick++;
   tickJobs(s, TICK_SECONDS * s.settings.timeSpeed);
+  // hand driving runs at real speed whatever the clock speed (you can't steer at 3×)
+  tickManual(s, TICK_SECONDS);
   tickTrucks(s, TICK_SECONDS * s.settings.timeSpeed);
   tickGrowth(s, (MINUTES_PER_TICK * s.settings.timeSpeed) / MINUTES_PER_DAY);
   // integer tenths of a minute keep the clock exact (0.2 has no exact binary form)
@@ -29,7 +33,10 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
     dailyMarket(s);
     emit({ k: 'newDay', day: s.clock.day });
   } else {
+    const before = s.clock.minute;
     s.clock.minute = tenths / 10;
+    // 06:00: upkeep, and interest at the start of each season (§9.4/§9.5)
+    if (before < 360 && s.clock.minute >= 360) morningBills(s);
   }
   return results;
 }

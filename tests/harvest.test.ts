@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFarm, type GameState, type Vehicle } from '../src/sim/state';
+import { FORMAT_VERSION, createFarm, type GameState, type Vehicle } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { expectedYield, planJob } from '../src/sim/jobs';
 import { hashState } from '../src/sim/hash';
@@ -120,6 +120,7 @@ describe('own harvester (§7.5)', () => {
     const h: Vehicle = { id: s.nextId++, model: 'h_small', kind: 'harvester', pos: { x: 520, y: 660 }, dir: { x: -1, y: 0 }, speed: 0,
       mode: 'parked', path: [], pathIdx: 0, lowered: false, parkedTick: 0, dirt: 0 };
     s.vehicles.push(h);
+    s.progression.level = 2; // hired drivers
     // a big ripe barley field: more than one 4 000 L tank
     const f6 = field(s, 6);
     Object.assign(f6, { owned: true, state: 'READY', crop: 'barley', growth: 1, perfect: true, ploughed: true });
@@ -131,7 +132,7 @@ describe('own harvester (§7.5)', () => {
     expect(expected).toBeGreaterThan(4000);
     const m0 = s.money;
     expect(step(s, [{ type: 'startJob', by: ME, kind: 'harvest', fieldId: f6.id }])).toEqual([null]);
-    expect(s.money).toBe(m0 - Math.round(80 * 80 * 0.03));
+    expect(s.money).toBe(m0 - Math.round(80 * 80 * 0.03) - s.jobs[0].cost + Math.round(80 * 80 * 0.03));
     const ev: SimEvent[] = [];
     const phases = new Set<string>();
     let n = 0;
@@ -173,7 +174,7 @@ describe('save migration v2 → v3', () => {
     delete s.storage; delete s.capacity; delete s.market; delete s.trucks;
     s.formatVersion = 2;
     const m = migrate(s);
-    expect(m.formatVersion).toBe(3);
+    expect(m.formatVersion).toBe(FORMAT_VERSION);
     expect(m.capacity.silo).toBe(40000);
     expect(m.market.history.wheat).toHaveLength(24);
     expect(m.trucks).toEqual([]);

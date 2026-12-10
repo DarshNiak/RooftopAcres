@@ -2,6 +2,7 @@
 // change bumps FORMAT_VERSION and adds one step here (with a fixture test).
 import { FORMAT_VERSION, addStartingMachines, type GameState } from '../sim/state';
 import { initMarket } from '../sim/market';
+import { refillOrders } from '../sim/deliveries';
 
 const STEPS: Record<number, (s: any) => void> = {
   // v1 (M0 + careers) → v2 (M1/M2): vehicles & jobs, per-field flags already present
@@ -17,6 +18,14 @@ const STEPS: Record<number, (s: any) => void> = {
     s.market = { trend: {}, history: {} };
     s.trucks = [];
     initMarket(s as GameState);
+  },
+  // v3 (M4.5) → v4 (M5): hand driving fields are all optional; nobody is in a cab after loading
+  3: s => {
+    for (const v of s.vehicles) delete v.drive;
+    s.finance = { days: [], life: { in: 0, out: 0 } };
+    s.daily = {};
+    s.orders = [];
+    refillOrders(s as GameState);
   },
 };
 
