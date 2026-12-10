@@ -392,7 +392,7 @@ Player flow: tap field → action card → tap **"Plough"** (game picks the best
 #### 7.4a Manual drive controls (amendment, v0.4 — built in M5)
 Replaces the controls above where they differ.
 - **Entering:** select a vehicle → its card has a **🕹️ Drive** button → drive mode (camera follows, HUD switches to the driving controls). A **Leave** button (PC: `Q`/`Esc`) returns to normal play; the vehicle stays where it is.
-- **Phone:** a round **steering wheel** (drag to turn) on one side, **accelerate** and **brake** pedals on the other (brake held while stopped = reverse). Action buttons: **Attach / Detach** implement (when one is close behind), **Raise / Lower** implement, **Equipment on / off** (e.g. seeder, harvester header). Layout mirrors for landscape vs portrait.
+- **Phone:** a round **steering wheel** that you **rotate** with your thumb like a real wheel (it spins with your finger around its centre, up to about 1½ turns each way, and springs back to straight when released; the wheel's angle sets the steering angle) on one side, **accelerate** and **brake** pedals on the other (brake held while stopped = reverse). Action buttons: **Attach / Detach** implement (when one is close behind), **Raise / Lower** implement, **Equipment on / off** (e.g. seeder, harvester header). Layout mirrors for landscape vs portrait.
 - **PC / laptop:** `W`/`S` accelerate / brake-reverse, `A`/`D` steer (arrow keys too); `Space` raise/lower; `F` equipment on/off; `G` attach/detach; `Shift` road boost; `Q`/`Esc` leave. On-screen buttons show the keys.
 - Work only happens on a field the farm owns with the implement lowered **and** switched on; it paints the coverage grid like auto-drive.
 
