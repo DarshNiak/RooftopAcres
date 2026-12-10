@@ -22,8 +22,9 @@ const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1
 const poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFE2A0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
 const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 
-/** Suspension spring (ω ≈ 9 rad/s) and damping (ζ ≈ 0.3): settles in about a second, with a little bounce. */
-const K = 80, C = 5.4;
+/** Tyre spring (ω ≈ 13 rad/s, about 2 Hz) with light damping (ζ ≈ 0.18): big air-filled tyres give a quick,
+ *  soft, slightly springy bounce that dies out in under a second. */
+const K = 170, C = 4.7;
 /** Roughness (m of relief) by what the tyres are on. */
 export const ROUGH = { road: 0.002, grass: 0.014, soil: 0.02, loose: 0.035 } as const;
 
@@ -154,10 +155,13 @@ function stripUv(g: BufferGeometry) {
 
 export class VehicleObj {
   readonly root = new Group();
-  private wheels: { o: Object3D; r: number }[] = [];
+  private wheels: { o: Object3D; piv: Object3D; r: number; x: number; z: number; h: number }[] = [];
   private steerers: Object3D[] = [];
-  /** body rock (§1a.2): pitch on accelerating / braking, roll in turns */
+  /** body (cab, bonnet, mudguards…): fixed to the chassis */
   private body = new Group();
+  /** the whole rigid machine — body, wheels, tool. Farm machines have no car-like suspension:
+   *  everything tilts and bobs together, sprung only by the air in the tyres (M5.9) */
+  private chassis = new Group();
   private pitch = 0; private roll = 0; private heave = 0; private pitchV = 0; private rollV = 0; private heaveV = 0; private steerShown = 0;
   private lastSpd = 0; private acc = 0; private lastYaw: number | null = null; private yawRate = 0;
   private tool: Group | null = null;
@@ -178,14 +182,15 @@ export class VehicleObj {
       if (!g) return;
       const mesh = new Mesh(g, m); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
     };
-    this.root.add(this.body);
-    this.body.rotation.order = 'YXZ';
+    this.root.add(this.chassis);
+    this.chassis.add(this.body);
+    this.chassis.rotation.order = 'YXZ';
     add(t.body, bodyMat, this.body); add(t.glass, glassMat, this.body);
-    if (t.tool || t.toolGlass) { this.tool = new Group(); this.root.add(this.tool); add(t.tool, bodyMat, this.tool); add(t.toolGlass, glassMat, this.tool); }
+    if (t.tool || t.toolGlass) { this.tool = new Group(); this.chassis.add(this.tool); add(t.tool, bodyMat, this.tool); add(t.toolGlass, glassMat, this.tool); }
     for (const w of t.wheels) {
       const piv = new Group(); piv.position.copy(w.pos);
       const m = new Mesh(w.geo, tyreMat); m.castShadow = true; piv.add(m);
-      this.root.add(piv); this.wheels.push({ o: m, r: w.r });
+      this.chassis.add(piv); this.wheels.push({ o: m, piv, r: w.r, x: w.pos.x, z: w.pos.z, h: w.pos.y });
       if (w.steer) this.steerers.push(piv);
     }
     if (t.pipe) {
@@ -203,7 +208,7 @@ export class VehicleObj {
     if (t.reel) {
       const g = new Group(); g.position.copy(t.reel.pivot);
       const m = new Mesh(t.reel.geo, bodyMat); m.castShadow = true; g.add(m);
-      (this.tool ?? this.root).add(g); this.reel = g;
+      (this.tool ?? this.chassis).add(g); this.reel = g;
     }
     if (t.beacons) { this.beacon = new Mesh(t.beacons, beaconMat.clone()); this.body.add(this.beacon); }
     if (t.lamps) {
@@ -252,27 +257,36 @@ export class VehicleObj {
     }
     this.last = { x: pos.x, y: pos.y };
     const cl = (x: number, m: number) => Math.max(-m, Math.min(m, x));
-    // suspension (M5.5): the body is a sprung mass on its tyres. It follows the ground under
-    // the front/rear and left/right wheels, leans back when pulling away, nods forward on
-    // braking, rolls out of turns, and bounces back with a little overshoot.
+    // ride (M5.9): no suspension — the whole machine sits on its four air-filled tyres. It follows
+    // the ground under the front/rear and left/right wheels, squats back when pulling away, dips
+    // on braking and leans in turns, with the soft, slightly springy bounce of big tyres.
     const wb = this.t.length * 0.55, tr = Math.max(1.2, this.t.width * 0.8);
     const fx = pos.x + dir.x * wb / 2, fy = pos.y + dir.y * wb / 2, bx = pos.x - dir.x * wb / 2, by = pos.y - dir.y * wb / 2;
     const sx = -dir.y * tr / 2, sy = dir.x * tr / 2;
     const gPitch = (relief(fx, fy) - relief(bx, by)) * rough / wb;
     const gRoll = (relief(pos.x + sx, pos.y + sy) - relief(pos.x - sx, pos.y - sy)) * rough / tr;
     const gHeave = (relief(fx, fy) + relief(bx, by)) * 0.5 * rough;
-    const tPitch = gPitch + cl(this.acc * 0.01, 0.045);
-    const tRoll = gRoll + cl(this.lastSpd * this.yawRate * 0.01, 0.045);
+    // tyres are stiffer than car springs: smaller lean, quicker bounce
+    const tPitch = gPitch + cl(this.acc * 0.006, 0.03);
+    const tRoll = gRoll + cl(this.lastSpd * this.yawRate * 0.006, 0.03);
     for (let left = Math.min(dt, 0.1); left > 1e-4; left -= 1 / 60) {
       const h = Math.min(left, 1 / 60);
       this.pitchV += (K * (tPitch - this.pitch) - C * this.pitchV) * h; this.pitch += this.pitchV * h;
       this.rollV += (K * (tRoll - this.roll) - C * this.rollV) * h; this.roll += this.rollV * h;
       this.heaveV += (K * (gHeave - this.heave) - C * this.heaveV) * h; this.heave += this.heaveV * h;
     }
-    this.body.rotation.z = this.pitch;
-    this.body.rotation.x = this.roll;
-    this.root.position.y = gHeave; // the whole machine rides the ground…
-    this.body.position.y = this.heave - gHeave; // …and the body lags on its springs
+    this.root.position.y = gHeave; // the ground under the machine…
+    this.chassis.position.y = this.heave - gHeave; // …and the machine bobbing on its tyres
+    this.chassis.rotation.z = this.pitch;
+    this.chassis.rotation.x = this.roll;
+    // tyres squash where the weight leans onto them (and round out again where it lifts)
+    const dyc = this.heave - gHeave;
+    for (const w of this.wheels) {
+      // how far this hub sits below its resting height over the ground under it (weight shifting onto it)
+      const dy = dyc + (this.pitch - gPitch) * w.x - (this.roll - gRoll) * w.z;
+      const sq = dy < 0 ? Math.max(0.86, (w.h + dy) / Math.max(0.2, w.r)) : 1;
+      w.piv.scale.y = sq;
+    }
     // steering: the driver's wheel when hand driving, otherwise from the turn rate
     const est = Math.abs(this.lastSpd) > 0.4 ? Math.atan(wb * this.yawRate / this.lastSpd) : this.steerShown;
     const want = v.drive ? (v.steerA ?? 0) * -0.6 : cl(est, 0.6);

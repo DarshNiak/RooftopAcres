@@ -94,6 +94,12 @@ is now irregular, random-looking relief (the same at the same spot) instead of r
 field is nearly smooth and some patches are bumpier, and the movement is about half as strong overall. Across
 ploughed soil the body now rolls at most about ±1° instead of ±3°.
 
+Fix **M5.9 (no suspension, air in the tyres)**: farm machines don't have car suspension, so the body no longer
+sways on its own over still wheels. The whole machine (body, wheels and tool) tilts and bobs together as one rigid
+unit, sprung only by its big air-filled tyres. That gives a quicker, softer, slightly springy bounce (about 2 Hz) that
+dies out in under a second, and the tyres visibly squash where the weight leans onto them: the front tyres when
+braking, the rears when pulling away, the outside tyres in a turn.
+
 ## Develop
 ```bash
 npm install
