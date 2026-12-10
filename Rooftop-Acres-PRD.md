@@ -389,6 +389,13 @@ Player flow: tap field → action card → tap **"Plough"** (game picks the best
 - Manual driving works the field the same (coverage grid). A tidy manual job gets **+10% XP** ("Hand-driven!") to reward it.
 - Manual input is sent as commands every tick while held (`drive {vid, ax, ay, lower}`), deterministic.
 
+#### 7.4a Manual drive controls (amendment, v0.4 — built in M5)
+Replaces the controls above where they differ.
+- **Entering:** select a vehicle → its card has a **🕹️ Drive** button → drive mode (camera follows, HUD switches to the driving controls). A **Leave** button (PC: `Q`/`Esc`) returns to normal play; the vehicle stays where it is.
+- **Phone:** a round **steering wheel** (drag to turn) on one side, **accelerate** and **brake** pedals on the other (brake held while stopped = reverse). Action buttons: **Attach / Detach** implement (when one is close behind), **Raise / Lower** implement, **Equipment on / off** (e.g. seeder, harvester header). Layout mirrors for landscape vs portrait.
+- **PC / laptop:** `W`/`S` accelerate / brake-reverse, `A`/`D` steer (arrow keys too); `Space` raise/lower; `F` equipment on/off; `G` attach/detach; `Shift` road boost; `Q`/`Esc` leave. On-screen buttons show the keys.
+- Work only happens on a field the farm owns with the implement lowered **and** switched on; it paints the coverage grid like auto-drive.
+
 ### 7.5 Harvesting specifics
 - Harvester fills its tank at `areaRate × cropYield` per tick. Tank gauge on the vehicle (§22) and in the card.
 - When the tank reaches 100%: auto-drive pauses; three options appear on the job chip: **"Unload to trailer"** (if a tractor+trailer is assigned — it drives alongside, pipe swings out, grain stream), **"Go to silo"** (drives to farmyard silo, unloads, returns, continues), **"Sell now"** (drives to Grain Co-op, sells at current price, returns). Default for workers is "Go to silo". Players can set a **default** per farm.
@@ -1266,7 +1273,7 @@ Each milestone: code + tests + Playwright check + commit.
 | M2 | Vehicles & auto-drive | Box-model sprite renderer, Old Rusty + plough/seeder/trailer models, nav graph + A*, lane planner, pure pursuit, jobs (cultivate/plough/sow), job confirm sheet, follow camera | full plough → sow loop on F1 by tap |
 | M3 | Growth, harvest, storage, selling | Growth & clock, day/night, contractor harvest + owned harvester, grain streams, silo, Valley Freight quick sell, market screen with prices/history | first-harvest-to-coins loop in < 10 min |
 | M4 | Juice & audio pass 1 | Particles, floating numbers, counters, button springs, engine synth, sfx list, ambience, menu theme | every M1–M3 action has §23 feedback |
-| M5 | Economy & progression | Shop (all stage-1/2 machines), fields buying, loans, upkeep, finance, XP/levels/unlock cards, order board, Quick Jobs card | play from L1 to L5 coherent |
+| M5 | Economy & progression + manual drive | Shop (all stage-1/2 machines), fields buying, loans, upkeep, finance, XP/levels/unlock cards, order board, Quick Jobs card; **manual drive mode (§7.4a)**: phone steering wheel + pedals + attach/detach/raise/equipment buttons, PC WASD + keys | play from L1 to L5 coherent; plough a field by hand on phone and PC |
 | M6 | Save system | IndexedDB provider, autosave, backups, catch-up, export/import, My Farms screen, migrations scaffold | close/reopen anytime; offline growth works |
 | M7 | Presence (solo-visible parts) | Profiles, farmers list, presence log, journal, field signs, traces tint, nameplates, keepsakes, notice board, gifts, thanks, replay player (with simulated second farmer via import) | "While you were away" works across export/import between two browsers |
 | M8 | Multiplayer | Trystero lobby/code, lockstep, state transfer, hashes/resync, mirrors, reconcile prompts, emotes, online presence (lights, avatars), Big Jobs | two phones farm together; guest continues solo later; reconcile on next meet |
