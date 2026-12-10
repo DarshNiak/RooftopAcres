@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelOf, type Box, type Cyl } from './models';
 import { colored } from './props3d';
 import { glowTexture } from './textures';
+import { relief } from './relief';
 import type { Vehicle } from '../sim/state';
 
 const GLASS = '#A9D3E6';
@@ -23,12 +24,8 @@ const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', tr
 
 /** Suspension spring (ω ≈ 9 rad/s) and damping (ζ ≈ 0.3): settles in about a second, with a little bounce. */
 const K = 80, C = 5.4;
-/** Ground relief under the tyres, −1..1, on a 1–4 m scale (scaled by the surface's roughness). */
-function bump(x: number, y: number): number {
-  return Math.sin(x * 1.9 + Math.sin(y * 0.6) * 2) * Math.sin(y * 1.6 + x * 0.35) * 0.7 + Math.sin((x - y) * 3.1) * 0.3;
-}
 /** Roughness (m of relief) by what the tyres are on. */
-export const ROUGH = { road: 0.003, grass: 0.02, soil: 0.028, loose: 0.05 } as const;
+export const ROUGH = { road: 0.002, grass: 0.014, soil: 0.02, loose: 0.035 } as const;
 
 interface Template {
   body: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
@@ -261,9 +258,9 @@ export class VehicleObj {
     const wb = this.t.length * 0.55, tr = Math.max(1.2, this.t.width * 0.8);
     const fx = pos.x + dir.x * wb / 2, fy = pos.y + dir.y * wb / 2, bx = pos.x - dir.x * wb / 2, by = pos.y - dir.y * wb / 2;
     const sx = -dir.y * tr / 2, sy = dir.x * tr / 2;
-    const gPitch = (bump(fx, fy) - bump(bx, by)) * rough / wb;
-    const gRoll = (bump(pos.x + sx, pos.y + sy) - bump(pos.x - sx, pos.y - sy)) * rough / tr;
-    const gHeave = (bump(fx, fy) + bump(bx, by)) * 0.5 * rough;
+    const gPitch = (relief(fx, fy) - relief(bx, by)) * rough / wb;
+    const gRoll = (relief(pos.x + sx, pos.y + sy) - relief(pos.x - sx, pos.y - sy)) * rough / tr;
+    const gHeave = (relief(fx, fy) + relief(bx, by)) * 0.5 * rough;
     const tPitch = gPitch + cl(this.acc * 0.01, 0.045);
     const tRoll = gRoll + cl(this.lastSpd * this.yawRate * 0.01, 0.045);
     for (let left = Math.min(dt, 0.1); left > 1e-4; left -= 1 / 60) {

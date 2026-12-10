@@ -89,6 +89,11 @@ Fix **M5.7 (driving camera)**:
   so pulling away and braking no longer jerk the view. Driven machines also move along a smooth curve between the
   game's 10 updates a second instead of in straight steps. The typical camera jolt is about 6× smaller.
 
+Fix **M5.8 (natural ride)**: machines no longer rock in a steady rhythm on fields. The ground under the tyres
+is now irregular, random-looking relief (the same at the same spot) instead of repeating waves. About a third of a
+field is nearly smooth and some patches are bumpier, and the movement is about half as strong overall. Across
+ploughed soil the body now rolls at most about ±1° instead of ±3°.
+
 ## Develop
 ```bash
 npm install
