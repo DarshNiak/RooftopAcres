@@ -11,6 +11,7 @@
 
 0. How to use this document
 1. Vision & design pillars
+1a. Design direction — driving-first co-op farm (amendment v0.6)
 2. Platforms, performance budgets, constraints
 3. Technical architecture
 4. World, map & time
@@ -75,7 +76,62 @@ Primary target: one-thumb portrait play on a phone browser. Equally good in land
 Loads in under 2 s on 4G, under 400 KB gzipped, runs at 60 fps on a mid phone. Opens straight to the farm. (§2)
 
 ### P6 — Healthy, never toxic
-No ads, no paid currency, no streaks, no "you missed X days", nothing dies or rots because you were busy. Time zones are a feature, not a problem.
+No ads, no paid currency, no punishing streaks (only the gentle one in §1a.5), no "you missed X days", nothing dies or rots because you were busy. Time zones are a feature, not a problem.
+
+---
+
+## 1a. Design direction — driving-first co-op farm (amendment v0.6)
+
+> Added 2026-12-10. Where this section disagrees with older text elsewhere in the PRD, **this section wins**. It reshapes M5, M7 and M8 (§31).
+
+### 1a.1 The game in one line
+A **driving-first co-op farm with light management**: you are in the cab from minute one; management (buying, selling, planning) is the light layer around the driving, not the other way round.
+
+### 1a.2 Manual driving is the main way to play (M5)
+- **From minute one.** The tutorial puts you in Old Rusty's cab; the first plough, sow and harvest are driven by hand. Tapping a field and pressing Go is no longer the default for a new player.
+- **Controls:** rotating steering wheel + accelerate/brake pedals + attach/detach, raise/lower and equipment on/off buttons on phone; WASD + keys on PC (§7.4a).
+- **Light physics, never a simulator:** weight and momentum (heavy machines start and stop slowly), car-like steering (turning radius from wheelbase, no turning on the spot), implements swing on the hitch and follow the tractor, simple collisions (fences, trees, buildings, other machines: soft stop + bump sound, no damage), body rock on starts, stops and rough ground.
+- **Chase camera** behind and above the machine while driving, swinging smoothly with turns; pinch to pull it in/out; tap a button to drop back to the farm view.
+- **Short field jobs: about 2–3 minutes each** for a starter field. Early fields, working widths and speeds are tuned to this (Field 1 plough currently takes ~4¾ min on auto and must come down). Bigger fields arrive later with bigger machines, so a job's time stays roughly constant as the farm grows.
+- Auto-drive stays in the sim (it already works) and is reused for hired help below.
+
+### 1a.3 Auto-drive becomes paid hired help
+- **Bill** (the neighbour contractor) stays as early paid help: he harvests your first fields for a fee before you own a harvester.
+- **Hired drivers unlock around level 2–3.** They use the existing auto-drive. You pay per job (or per game hour, §14). Use them to run two jobs at once, or to keep working while you are away.
+- Hired help is always **slower and costs money**; driving yourself is the best value.
+
+### 1a.4 Driving by hand earns more
+- **"Hand-driven!" XP bonus** (+25% XP) on every job you drove yourself.
+- **Perfect bonuses are easier by hand:** clean lines, few overlaps and no missed cells give a Perfect stamp and extra coins; hired jobs can never be Perfect.
+- **Driving score on deliveries:** smooth driving, no bumps and fast-but-safe arrival give 1–3 stars and a tip.
+
+### 1a.5 Why come back every day (10–15 minutes)
+Friends mostly play **apart** and meet live about once a week, so each player must want to return daily on their own.
+- **Something is always ready when you open the game:** crops and production run on 8–24 h timers, so a visit always starts with a harvest or a collection.
+- **"While you were away" summary** of what grew, what hired help did, and **what your friends did** (§17.1).
+- **3 daily tasks** of 3–5 minutes each, mostly driving ("Plough Field 3 by hand", "Deliver 2 trailers of wheat to the Mill"), plus a **daily chest** when all 3 are done.
+- **Gentle login streak:** small rising reward for consecutive days, with **one free grace day**; missing more just resets quietly. No guilt messages. (P6 is amended: streaks are allowed only in this gentle form.)
+- **Delivery runs and contracts** to the Mill, the Co-op and town: drive the trailer or truck there yourself for the driving score.
+- **A reward roughly every 1–2 minutes** of play (coins, XP, a stamp, a chest, a level bar fill), and **the next unlock is always visible** ("Level 4: Seeder 3 m — 120 XP to go").
+- **End-of-session "Coming up" panel** when you leave: what will be ready, and when ("Field 2 wheat ready in 9 h", "Chest in 2 tasks").
+- **Seasons and weekly market events** ("Bakery week: flour +30%") keep the calendar moving.
+
+### 1a.6 Together while apart (M7)
+- **Friend journal** of who did what, with **hand-offs**: one friend ploughs, another sows, someone else harvests; each step shows who did it and thanks the next person.
+- **Notes on fields:** leave a short note or sign ("sowed barley, harvest on Friday!").
+- **Shared weekly farm goal** (e.g. "Sell 40 t of wheat this week") with a bar showing **who contributed** what; everyone gets the reward.
+- **Optional notifications** (off by default): "Strenger7 harvested your field", "Team job is open".
+
+### 1a.7 Weekly live session: special team jobs (M8)
+- **Team jobs** are special tasks: a giant field, a big contract, or a seasonal event.
+- **Only playable live** when **at least 50% of the farm's members are online, minimum 2**.
+- **Roles:** combine, grain trailer, plough, truck — each player drives one.
+- **Bigger team, bigger reward:** each extra friend adds about **+10%**.
+- **The best rewards come only from team jobs:** rare machines, paint colours, trophies, big payouts.
+- **Open for several days** (e.g. Friday–Sunday), so the group can find a time.
+- **Prep counts:** prep work done earlier by friends who can't make it (ploughing the giant field, filling the seed store) counts toward their share.
+- **"Plan a farm night":** a simple time vote and a reminder on the notice board (and as an optional notification).
+- **Nothing normal is locked behind playing live:** levels, fields, ordinary machines and daily content are all reachable solo.
 
 ---
 
@@ -566,6 +622,7 @@ Silo +5/10k L capacity; barn 10; coop 10; pasture 15; cow barn 40; sty 30; mill 
 ## 14. Hired workers & automation
 
 Workers remove tedium as the farm grows (P3).
+- **Amendment v0.6 (§1a.3):** hired drivers are the paid form of auto-drive, unlocked around level 2–3; Bill stays as early paid harvest help. Hired jobs are slower than driving yourself and never earn hand-driven or Perfect bonuses.
 - Hire from the **Workers** tab: names generated from a list of friendly fictional names; each has a portrait.
 - **Cost:** 30 coins per game hour while working (only while working).
 - **Max workers:** 1 at lvl 2, 2 at lvl 5, 4 at lvl 9, 6 at lvl 14.
@@ -619,6 +676,8 @@ Own all 26 fields, all buildings max, 50 named animals, 10M lifetime earnings, e
 ---
 
 ## 16. Session design & Quick Jobs
+
+> **Amendment v0.6:** daily hooks (daily tasks + chest, gentle streak, "Coming up" panel, weekly market events, reward every 1–2 min) are defined in §1a.5 and are built in M5/M7. Quick Jobs suggest driving yourself first.
 
 ### 16.1 Open → farm in one tap
 - Cold start shows a 0.8 s logo splash only on first visit of the day, then the **farm directly** (last farm auto-loads). Menu is behind ☰.
@@ -699,6 +758,8 @@ Weekly (every 7 real days) the journal awards playful titles based on personal s
 ---
 
 ## 18. Multiplayer (real-time co-op)
+
+> **Amendment v0.6:** live play centres on weekly **team jobs** (§1a.7): 50% of members online (min 2), roles, +10% reward per extra friend, exclusive rewards, open several days, prep counts, "plan a farm night" vote. Big Jobs below become team jobs.
 
 ### 18.1 Model
 - **Host-sequenced deterministic lockstep** (same family as Realm of Clans):
@@ -1274,10 +1335,10 @@ Each milestone: code + tests + Playwright check + commit.
 | M3 | Growth, harvest, storage, selling | Growth & clock, day/night, contractor harvest + owned harvester, grain streams, silo, Valley Freight quick sell, market screen with prices/history | first-harvest-to-coins loop in < 10 min |
 | M4 | Juice & audio pass 1 | Particles, floating numbers, counters, button springs, engine synth, sfx list, ambience, menu theme | every M1–M3 action has §23 feedback |
 | M4.5 | 3D renderer (amendment, v0.5) | Whole world drawn in real-time 3D (three.js / WebGL) instead of 2D iso: orbit camera (pan / pinch / 90° turns), sun shadows, sky and day/night lighting, 3D crops that sway and get cut, rounded machines with spinning wheels, animated river, grass, trees; adaptive resolution; sim, HUD, audio and saves unchanged | same game as M4, in 3D; 60 fps target on phones; bundle < 400 KB gz |
-| M5 | Economy & progression + manual drive | Shop (all stage-1/2 machines), fields buying, loans, upkeep, finance, XP/levels/unlock cards, order board, Quick Jobs card; **manual drive mode (§7.4a)**: phone steering wheel + pedals + attach/detach/raise/equipment buttons, PC WASD + keys | play from L1 to L5 coherent; plough a field by hand on phone and PC |
+| M5 | Drive it yourself + economy (amended v0.6, §1a) | **Manual driving as the main way to play (§1a.2, §7.4a):** in the cab from minute one; phone rotating wheel + pedals + attach/detach/raise/equipment buttons, PC WASD + keys; light physics (momentum, car-like steering, swinging implements, soft collisions, body rock); chase camera; **faster early jobs (2–3 min per starter field)**; hand-driven XP bonus, easier Perfect, driving score on deliveries; hired drivers (auto-drive) from L2–3, Bill as early help; shop, fields buying, loans, upkeep, finance, XP/levels with next-unlock bar, order board, delivery runs/contracts to Mill/Co-op/town; **daily hooks:** 3 daily driving tasks + chest, gentle streak with 1 grace day, reward every 1–2 min, "Coming up" panel, weekly market events | new player drives their first plough, sow and harvest by hand within 10 min, each starter job 2–3 min, on phone and PC; L1→L5 coherent; a 10–15 min daily visit always has something ready and 3 tasks to do |
 | M6 | Save system | IndexedDB provider, autosave, backups, catch-up, export/import, My Farms screen, migrations scaffold | close/reopen anytime; offline growth works |
-| M7 | Presence (solo-visible parts) | Profiles, farmers list, presence log, journal, field signs, traces tint, nameplates, keepsakes, notice board, gifts, thanks, replay player (with simulated second farmer via import) | "While you were away" works across export/import between two browsers |
-| M8 | Multiplayer | Trystero lobby/code, lockstep, state transfer, hashes/resync, mirrors, reconcile prompts, emotes, online presence (lights, avatars), Big Jobs | two phones farm together; guest continues solo later; reconcile on next meet |
+| M7 | Together while apart (amended v0.6, §1a.6) | Profiles, farmers list, "While you were away" summary including friends' actions, friend journal with **hand-offs** (plough → sow → harvest by different friends), **notes on fields**, **shared weekly farm goal** with per-friend contributions, traces tint, nameplates, keepsakes, notice board, gifts, thanks, **optional notifications**, replay player (simulated second farmer via import) | two browsers swapping saves see each other's work, hand-offs and goal contributions |
+| M8 | Multiplayer + weekly team jobs (amended v0.6, §1a.7) | Trystero lobby/code, lockstep, state transfer, hashes/resync, mirrors, reconcile prompts, emotes, online presence (lights, avatars); **team jobs** (giant field, big contract, seasonal event) playable only with ≥ 50% of members online (min 2), roles (combine, grain trailer, plough, truck), +10% reward per extra friend, exclusive rewards (rare machines, paint, trophies, big payouts), open for several days, prep by absent friends counts, "plan a farm night" vote + reminder | two to four phones finish a team job together; absent friend's prep is credited; all normal progress still reachable solo |
 | M9 | Livestock | Pens, animals models/animation, feeding/collecting/petting/naming, grass mowing/baling/silage, telehandler, bales | L6–L10 content |
 | M10 | Production | Mill, bakery, dairy, oil, sugar, spinnery, jam; pallets; auto-sell | L9–L16 content |
 | M11 | Workers & routines | Hiring, tasks, routines, catch-up integration | farm can be largely automated |
