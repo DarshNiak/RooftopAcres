@@ -4,6 +4,7 @@
 import { BRIDGES, MAP_SIZE, PONDS, inRiver } from '../data/map';
 import { BUILDINGS, FENCES, generateTrees } from '../data/scenery';
 import { MACHINES } from '../data/machines';
+import { contactNormal } from './physics';
 import type { GameState, Vec, Vehicle } from './state';
 
 type Shape =
@@ -100,4 +101,34 @@ export function machineHit(s: GameState, v: Vehicle, pos: Vec, dir: Vec): boolea
     }
   }
   return false;
+}
+
+/**
+ * Which way to push a machine whose body at (pos, dir) overlaps something: a unit normal
+ * pointing away from what it hit (scenery, water or another machine), or null if clear.
+ */
+export function machineContact(s: GameState, v: Vehicle, pos: Vec, dir: Vec, motion: Vec): Vec | null {
+  const me = bodyCircles(v.model, pos, dir);
+  const others = s.vehicles.filter(o => o.id !== v.id && o.id !== v.implement && o.attachedTo !== v.id
+    && (o.pos.x - pos.x) * (o.pos.x - pos.x) + (o.pos.y - pos.y) * (o.pos.y - pos.y) < 400)
+    .flatMap(o => bodyCircles(o.model, o.pos, o.dir));
+  const blocked = (x: number, y: number) => {
+    if (sceneryHit(x, y, 0.2)) return true;
+    for (const oc of others) { const ex = oc.x - x, ey = oc.y - y; if (ex * ex + ey * ey < oc.r * oc.r) return true; }
+    return false;
+  };
+  let nx = 0, ny = 0, any = false;
+  for (const c of me) {
+    let hit = sceneryHit(c.x, c.y, c.r);
+    if (!hit) for (const oc of others) { const ex = oc.x - c.x, ey = oc.y - c.y, rr = oc.r + c.r - 0.2; if (ex * ex + ey * ey < rr * rr) { hit = true; break; } }
+    if (!hit) continue;
+    any = true;
+    const n = contactNormal(c.x, c.y, c.r + 0.3, blocked);
+    if (n) { nx += n.x; ny += n.y; }
+  }
+  if (!any) return null;
+  const l = Math.sqrt(nx * nx + ny * ny);
+  if (l > 1e-9) return { x: nx / l, y: ny / l };
+  const ml = Math.sqrt(motion.x * motion.x + motion.y * motion.y);
+  return ml > 1e-9 ? { x: -motion.x / ml, y: -motion.y / ml } : { x: -dir.x, y: -dir.y };
 }

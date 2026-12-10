@@ -105,12 +105,12 @@ const PROJECT = {
   live: 'https://darshniak.github.io/RooftopAcres/',
   repo: 'https://github.com/DarshNiak/RooftopAcres',
   stats: [
-    { k: 'Milestones', v: '7 / 16', n: 'M0–M5 done · M6 next (saves & offline growth)' },
-    { k: 'Unit tests', v: '60 ✓', n: '10 files · sim, jobs, harvest, driving, economy, daily, deliveries' },
-    { k: 'Browser test', v: '3 ✓', n: 'iPhone portrait · landscape · desktop' },
-    { k: 'Game code', v: '8.2k', n: 'lines of TypeScript (+0.9k tests)' },
-    { k: 'Download size', v: '222 KB', n: 'gzipped JS + CSS incl. 3D engine · budget 400 KB' },
-    { k: 'Commits', v: '19', n: 'auto-deployed to GitHub Pages' },
+    { k: 'Milestones', v: '7 / 16', n: 'M0–M5 + M5.5 physics done · M6 next (saves & offline growth)' },
+    { k: 'Unit tests', v: '77 ✓', n: '13 files in ~1.5 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries' },
+    { k: 'Browser test', v: '3 ✓', n: 'phone portrait · landscape · desktop in parallel, ~25 s (was 17 min)' },
+    { k: 'Game code', v: '9.1k', n: 'lines of TypeScript (+1.3k tests)' },
+    { k: 'Download size', v: '232 KB', n: 'gzipped JS + CSS incl. 3D engine · budget 400 KB' },
+    { k: 'Commits', v: '21', n: 'auto-deployed to GitHub Pages' },
   ],
   phases: [
     { name: 'Core farming loop', note: 'plough → sow → grow → harvest → sell', ms: ['M0', 'M1', 'M2', 'M3'] },
@@ -200,6 +200,7 @@ const PROJECT = {
     { what: 'Plough Field 1 by hand (Old Rusty, 4 m plough)', got: '1–3 min', target: '2–3 min starter job', ok: true },
     { what: 'Ploughing coverage', got: '> 99 % (Perfect)', target: 'no gaps', ok: true },
     { what: 'Download size (gzipped)', got: '215 KB', target: '< 400 KB', ok: true },
+    { what: 'Hand-driving physics cost', got: '≈ 0.4 µs / tick', target: 'no frame-rate impact', ok: true },
     { what: 'Console errors in browser test', got: '0', target: '0', ok: true },
   ],
   decisions: [
@@ -207,6 +208,8 @@ const PROJECT = {
     { t: 'Tutorial says “Cultivate” first', d: 'No cultivator is owned at the start; suggest changing the step to “Plough”.' },
   ],
   extras: [
+    { t: 'M5.5 real physics (your request)', d: 'Hand driving now uses real masses, engine power and tyre grip: a full trailer is slow to get going and long to stop, a lowered plough pulls hard, loose ploughed soil drags, the tractor runs wide on slippery ground, crashes bounce and scrapes slide along walls, trailers jackknife up to the drawbar stop, and the body rides the bumps on springs. Hired drivers are unchanged.' },
+    { t: 'Fast tests', d: 'Game rules tested in Vitest with step() (thousands of ticks in milliseconds); slim browser smoke test in ?test mode, 3 viewports in parallel.' },
     { t: 'M5.1A polish (your requests)', d: 'Auto drive from Level 1 · cruise control · hide HUD (phone) / hide controls (laptop) · game-style wheel, pedals, buttons and speed gauge · detailed machines with a model per tool · lighter driving camera.' },
     { t: 'Accounts & careers', d: 'Username + 4-digit PIN, many careers, owner invites by username (PRD amendment §18.2a).' },
     { t: 'Ploughed as its own state', d: 'Ploughed and cultivated are both ready to sow; the PRD mixed the two.' },
@@ -217,6 +220,9 @@ const PROJECT = {
     { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
   ],
   commits: [
+    ['2026-12-10', 'M5.5: real hand-driving physics (mass, power, grip, draft, collisions, suspension)'],
+    ['2026-12-10', 'Fast tests: sim rules in Vitest, slim parallel smoke test, ?test mode'],
+    ['2026-12-10', 'Dashboard: M5.1A stats'],
     ['2026-12-10', 'M5.1A: cruise control, hide-UI, new controls & machine models, smoother driving'],
     ['2026-12-10', 'Fix: hand-driven field work paints the field'],
     ['2026-12-10', 'M5: drive it yourself + economy + daily hooks'],

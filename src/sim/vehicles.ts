@@ -77,12 +77,21 @@ export function drive(s: GameState, v: Vehicle, dt: number): boolean {
 }
 
 /** Keep a trailed implement behind its tractor (simple articulation). */
+/** cos of the sharpest hitch angle (≈ 80°) and its sine. */
+const JACKKNIFE = 0.17, JACK_S = 0.9854440623; // sqrt(1 - 0.17²)
+
 export function pullImplement(s: GameState, tractor: Vehicle) {
   const impl = byId(s, tractor.implement);
   if (!impl) return;
   const tl = MACHINES[tractor.model].length, il = MACHINES[impl.model].length;
   const hitch = { x: tractor.pos.x - tractor.dir.x * tl / 2, y: tractor.pos.y - tractor.dir.y * tl / 2 };
-  const d = norm({ x: hitch.x - impl.pos.x, y: hitch.y - impl.pos.y });
+  let d = norm({ x: hitch.x - impl.pos.x, y: hitch.y - impl.pos.y });
+  // hand driving: the drawbar stops it folding into the tractor (jackknife) past ~80°
+  const c = d.x * tractor.dir.x + d.y * tractor.dir.y;
+  if (tractor.drive && c < JACKKNIFE) {
+    const side = -d.x * tractor.dir.y + d.y * tractor.dir.x >= 0 ? 1 : -1;
+    d = { x: tractor.dir.x * JACKKNIFE - tractor.dir.y * side * JACK_S, y: tractor.dir.y * JACKKNIFE + tractor.dir.x * side * JACK_S };
+  }
   impl.dir = d;
   impl.pos = { x: hitch.x - d.x * (il / 2 + 0.4), y: hitch.y - d.y * (il / 2 + 0.4) };
   impl.speed = tractor.speed;

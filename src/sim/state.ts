@@ -47,6 +47,8 @@ export interface Vehicle {
   drive?: { by: FarmerId; steer: number; throttle: number };
   /** actual front-wheel steer -1..1 (follows the wheel) */
   steerA?: number;
+  /** hand driving physics (M5.5): sideways slip, m/s (+ = to the left of the heading) */
+  slip?: number;
   /** powered tools (seeder, harvester header…) switched on */
   on?: boolean;
   /** seeder: crop to sow when driving by hand */

@@ -64,6 +64,7 @@ export class Juice {
         const v = veh(e.vehicle);
         if (!v) break;
         sfx('thunk', { ...this.place(v.pos.x, v.pos.y), gap: 0.25 });
+        this.world.kick(v.id, e.strength);
         if (v.drive?.by === this.me) haptic(Math.min(60, 15 + e.strength * 8));
         for (let i = 0; i < 5; i++) this.fx.spawn('dust', v.pos.x + v.dir.x * 2, v.pos.y + v.dir.y * 2, 0.5, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vz: 1, c: '#A88660' });
         break;

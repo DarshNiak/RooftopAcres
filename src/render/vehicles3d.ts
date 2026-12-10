@@ -21,6 +21,15 @@ const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1
 const poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFE2A0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
 const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 
+/** Suspension spring (ω ≈ 9 rad/s) and damping (ζ ≈ 0.3): settles in about a second, with a little bounce. */
+const K = 80, C = 5.4;
+/** Ground relief under the tyres, −1..1, on a 1–4 m scale (scaled by the surface's roughness). */
+function bump(x: number, y: number): number {
+  return Math.sin(x * 1.9 + Math.sin(y * 0.6) * 2) * Math.sin(y * 1.6 + x * 0.35) * 0.7 + Math.sin((x - y) * 3.1) * 0.3;
+}
+/** Roughness (m of relief) by what the tyres are on. */
+export const ROUGH = { road: 0.003, grass: 0.02, soil: 0.028, loose: 0.05 } as const;
+
 interface Template {
   body: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
   lamps: BufferGeometry | null; beacons: BufferGeometry | null;
@@ -152,7 +161,7 @@ export class VehicleObj {
   private steerers: Object3D[] = [];
   /** body rock (§1a.2): pitch on accelerating / braking, roll in turns */
   private body = new Group();
-  private pitch = 0; private roll = 0; private steerShown = 0;
+  private pitch = 0; private roll = 0; private heave = 0; private pitchV = 0; private rollV = 0; private heaveV = 0; private steerShown = 0;
   private lastSpd = 0; private acc = 0; private lastYaw: number | null = null; private yawRate = 0;
   private tool: Group | null = null;
   readonly pipe: Group | null = null;
@@ -219,7 +228,7 @@ export class VehicleObj {
   }
 
   /** Place for this frame. */
-  update(v: Vehicle, pos: { x: number; y: number }, dir: { x: number; y: number }, dt: number, night: number, silo: { x: number; y: number }) {
+  update(v: Vehicle, pos: { x: number; y: number }, dir: { x: number; y: number }, dt: number, night: number, silo: { x: number; y: number }, rough = 0) {
     this.root.position.set(pos.x, 0, pos.y);
     this.root.rotation.y = Math.atan2(-dir.y, dir.x);
     // wheels roll with distance travelled
@@ -228,12 +237,12 @@ export class VehicleObj {
       const sgn = (pos.x - this.last.x) * dir.x + (pos.y - this.last.y) * dir.y >= 0 ? 1 : -1;
       if (d < 20) for (const w of this.wheels) w.o.rotation.z -= sgn * d / Math.max(0.2, w.r);
     }
-    // body rock + steering wheels from how the machine actually moves
+    // how the machine actually moves: speed, acceleration, yaw rate
     if (this.last && dt > 0.001) {
       const dx = pos.x - this.last.x, dy = pos.y - this.last.y;
       const spd = (dx * dir.x + dy * dir.y) / dt;
       if (Math.abs(spd) < 40) {
-        this.acc += ((spd - this.lastSpd) / dt - this.acc) * Math.min(1, dt * 6);
+        this.acc += ((spd - this.lastSpd) / dt - this.acc) * Math.min(1, dt * 10);
         this.lastSpd = spd;
       }
       const yaw = Math.atan2(-dir.y, dir.x);
@@ -246,14 +255,28 @@ export class VehicleObj {
     }
     this.last = { x: pos.x, y: pos.y };
     const cl = (x: number, m: number) => Math.max(-m, Math.min(m, x));
-    const k = Math.min(1, dt * 7);
-    this.pitch += (cl(this.acc * 0.014, 0.05) - this.pitch) * k;
-    this.roll += (cl(this.lastSpd * this.yawRate * 0.012, 0.045) - this.roll) * k;
-    const rough = v.mode === 'working' ? Math.sin(performance.now() * 0.023 + this.root.id) * 0.006 * Math.min(1, Math.abs(this.lastSpd) / 3) : 0;
-    this.body.rotation.z = this.pitch + rough;
+    // suspension (M5.5): the body is a sprung mass on its tyres. It follows the ground under
+    // the front/rear and left/right wheels, leans back when pulling away, nods forward on
+    // braking, rolls out of turns, and bounces back with a little overshoot.
+    const wb = this.t.length * 0.55, tr = Math.max(1.2, this.t.width * 0.8);
+    const fx = pos.x + dir.x * wb / 2, fy = pos.y + dir.y * wb / 2, bx = pos.x - dir.x * wb / 2, by = pos.y - dir.y * wb / 2;
+    const sx = -dir.y * tr / 2, sy = dir.x * tr / 2;
+    const gPitch = (bump(fx, fy) - bump(bx, by)) * rough / wb;
+    const gRoll = (bump(pos.x + sx, pos.y + sy) - bump(pos.x - sx, pos.y - sy)) * rough / tr;
+    const gHeave = (bump(fx, fy) + bump(bx, by)) * 0.5 * rough;
+    const tPitch = gPitch + cl(this.acc * 0.01, 0.045);
+    const tRoll = gRoll + cl(this.lastSpd * this.yawRate * 0.01, 0.045);
+    for (let left = Math.min(dt, 0.1); left > 1e-4; left -= 1 / 60) {
+      const h = Math.min(left, 1 / 60);
+      this.pitchV += (K * (tPitch - this.pitch) - C * this.pitchV) * h; this.pitch += this.pitchV * h;
+      this.rollV += (K * (tRoll - this.roll) - C * this.rollV) * h; this.roll += this.rollV * h;
+      this.heaveV += (K * (gHeave - this.heave) - C * this.heaveV) * h; this.heave += this.heaveV * h;
+    }
+    this.body.rotation.z = this.pitch;
     this.body.rotation.x = this.roll;
+    this.root.position.y = gHeave; // the whole machine rides the ground…
+    this.body.position.y = this.heave - gHeave; // …and the body lags on its springs
     // steering: the driver's wheel when hand driving, otherwise from the turn rate
-    const wb = this.t.length * 0.55;
     const est = Math.abs(this.lastSpd) > 0.4 ? Math.atan(wb * this.yawRate / this.lastSpd) : this.steerShown;
     const want = v.drive ? (v.steerA ?? 0) * -0.6 : cl(est, 0.6);
     this.steerShown += (want - this.steerShown) * Math.min(1, dt * 10);
@@ -283,6 +306,14 @@ export class VehicleObj {
     const on = v.mode !== 'parked' ? night : night * 0.0;
     for (const l of this.lamps) (l.material as MeshStandardMaterial).emissiveIntensity = 0.2 + on * 3;
     if (this.pool) { this.pool.visible = on > 0.05; poolMat.opacity = 0.5; }
+  }
+
+  /** A knock (collision): the body jolts and bounces back on its springs. */
+  kick(strength: number) {
+    const k = Math.min(1, strength / 8);
+    this.pitchV += (this.lastSpd >= 0 ? 1 : -1) * k * 0.9;
+    this.rollV += (this.root.id % 2 ? 1 : -1) * k * 0.35;
+    this.heaveV += k * 0.6;
   }
 
   /** World position of the harvester pipe tip. */

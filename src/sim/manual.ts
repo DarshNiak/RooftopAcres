@@ -1,6 +1,7 @@
-// Hand driving (§1a.2 / §7.4a): light, arcade physics driven by player input
-// commands — weight and momentum, car-like steering, trailed implements that
-// swing on the hitch, soft collisions — plus field work done by hand.
+// Hand driving (§1a.2 / §7.4a) driven by player input commands, with real but light
+// physics (M5.5, physics.ts): mass, engine power, grip and rolling resistance by surface,
+// tool draft, grip-limited turning, collisions that bounce and slide, trailed implements
+// that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
 import { CROPS, type CropId } from '../data/crops';
 import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind, type ToolType } from '../data/machines';
@@ -11,7 +12,8 @@ import { book } from './economy';
 import { dailyProgress } from './daily';
 import { completeOp, gridSize, markRect, opAllowed } from './fields';
 import { rotSmall, dot } from './fixed';
-import { machineHit } from './collide';
+import { machineContact, machineHit } from './collide';
+import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, SILO_SPOT } from './jobs';
 import { store } from './market';
 import { addXp, fieldOpXp } from './progression';
@@ -27,7 +29,7 @@ export const HAND_DONE = 0.97;
 export const HAND_PERFECT_SWEEP = 1.35;
 /** Hand driving with a tool down may go this much faster than the hired driver. */
 const HAND_WORK_SPEED = 1.2;
-const REVERSE_MAX = 3.2, BRAKE = 7, DRAG = 1.4, TOOL_DRAG = 3.5;
+const REVERSE_MAX = 3.2;
 
 const TOOL_OP: Partial<Record<ToolType, OpKind>> = { plough: 'plough', cultivator: 'cultivate', seeder: 'sow', harvester: 'harvest' };
 /** Tools that need power (PTO / header drive) switched on to work. */
@@ -205,61 +207,55 @@ function approach(v: number, target: number, step: number): number {
   return v < target ? (v + step > target ? target : v + step) : (v - step < target ? target : v - step);
 }
 
-/** Load factor: heavier with an implement, more with it in the ground or grain on board. */
-function load(s: GameState, v: Vehicle): number {
-  let l = 1;
-  const i = byId(s, v.implement);
-  if (i) l += MACHINES[i.model].length * 0.08 + (i.lowered ? 0.35 : 0);
-  if (v.tank && MACHINES[v.model].tank && MACHINES[v.model].tank! < 1e8) l += (v.tank.litres / MACHINES[v.model].tank!) * 0.4;
-  return l;
-}
-
 /** Advance every hand-driven machine by dt simulated seconds. */
 export function tickManual(s: GameState, dt: number) {
   for (const v of s.vehicles) {
     if (!v.drive) continue;
     const d = MACHINES[v.model];
     const thr = v.drive.throttle / 100;
-    const ld = load(s, v);
     // steering follows the wheel with a little lag (power steering)
     v.steerA = approach(v.steerA ?? 0, v.drive.steer / 100, dt * 3.2);
 
-    // speed: momentum, brakes, reverse
+    // speed: real mass, engine power, grip, rolling resistance and tool draft (physics.ts)
     const top = topSpeed(s, v);
-    const accel = (d.kind === 'harvester' ? 1.7 : 2.6) / ld;
+    const rig = rigOf(s, v);
+    const surf = surfaceAt(s, v.pos.x, v.pos.y);
     let sp = v.speed;
-    if (thr > 0.02) {
-      if (sp < -0.2) sp = approach(sp, 0, BRAKE * dt);
-      else if (sp < top * thr) sp = approach(sp, top * thr, accel * thr * dt);
-      else sp = approach(sp, top * thr, DRAG * dt);
-    } else if (thr < -0.02) {
-      if (sp > 0.2) sp = approach(sp, 0, BRAKE * -thr * dt);
-      else sp = approach(sp, -REVERSE_MAX * -thr, accel * 0.6 * dt);
-    } else {
-      sp = approach(sp, 0, (toolOf(s, v)?.lowered ? TOOL_DRAG : DRAG) * dt);
-    }
-    if (sp > top) sp = approach(sp, top, 2.5 * dt); // tool lowered at speed: the soil slows you
-    v.speed = sp;
+    if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
+    else if (thr < -0.02) sp = sp > 0.2 ? longitudinal(sp, 0, -thr, rig, surf, dt) : longitudinal(sp, -REVERSE_MAX * -thr, 0, rig, surf, dt);
+    else sp = longitudinal(sp, 0, 0, rig, surf, dt);
 
-    // car-like turning: curvature from the steer angle, wider at speed
+    // car-like turning (bicycle model) with grip-limited curvature: runs wide when it can't hold the line
     const r = turnRadius(v.model);
-    const sp2 = sp * sp;
-    const kMax = 1 / (r > sp2 / 3.4 ? r : sp2 / 3.4);
-    const ang = sp * dt * (v.steerA ?? 0) * kMax;
+    const lat = lateral(sp, v.slip ?? 0, (v.steerA ?? 0) / r, surf, dt);
+    const ang = lat.ang;
     const dir = ang !== 0 ? rotSmall(v.dir, ang) : v.dir;
-    const pos = { x: v.pos.x + dir.x * sp * dt, y: v.pos.y + dir.y * sp * dt };
-    if (sp !== 0 && machineHit(s, v, pos, dir)) {
-      // soft stop: bounce back a little, never damage
-      if (sp > 1.2 || sp < -1.2) {
-        emit({ k: 'bump', vehicle: v.id, strength: sp < 0 ? -sp : sp });
+    let slip = lat.slip;
+    // velocity = along the heading + sideways slip (side = heading turned a quarter clockwise on screen)
+    let vx = dir.x * sp - dir.y * slip, vy = dir.y * sp + dir.x * slip;
+    const pos = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+    const moving = vx * vx + vy * vy > 1e-6;
+    const n = moving && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
+    if (n) {
+      // bounce off the head-on part, slide along the rest (scrape); bumps count the head-on speed only
+      const b = bounce(vx, vy, n);
+      if (b.impact > 1.2) {
+        emit({ k: 'bump', vehicle: v.id, strength: b.impact });
         const tr = byId(s, v.implement);
         if (tr?.trip) tr.trip.bumps++;
       }
-      v.speed = -sp * 0.2;
-      if (!machineHit(s, v, v.pos, dir)) v.dir = dir;
-    } else {
+      vx = b.vx; vy = b.vy;
+      const slid = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+      if (!machineHit(s, v, slid, dir)) { v.pos = slid; v.dir = dir; }
+      else if (!machineHit(s, v, v.pos, dir)) v.dir = dir;
+      else { vx = 0; vy = 0; }
+      sp = vx * v.dir.x + vy * v.dir.y;
+      slip = -vx * v.dir.y + vy * v.dir.x;
+    } else if (moving) {
       v.pos = pos; v.dir = dir;
-    }
+    } else v.dir = dir;
+    v.speed = sp;
+    v.slip = slip > 0.01 || slip < -0.01 ? slip : 0;
     pullImplement(s, v);
 
     // harvester stops by the silo with grain on board → pipe out, unload (§1a.2, §8.1)

@@ -22,7 +22,8 @@ import { Terrain } from './terrain';
 import { Fields3D } from './fields3d';
 import { Props3D } from './props3d';
 import { Particles3D, type ExtraPoint } from './particles3d';
-import { VehicleObj, selectionRing } from './vehicles3d';
+import { ROUGH, VehicleObj, selectionRing } from './vehicles3d';
+import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
 import { TEST_MODE } from '../config';
 
@@ -75,6 +76,17 @@ export class WorldRenderer {
   private props: Props3D;
   private particles: Particles3D;
   private vobjs = new Map<number, VehicleObj>();
+  /** per machine: where its ground roughness was last looked up (refreshed every couple of metres) */
+  private rough = new Map<number, { x: number; y: number; r: number }>();
+  private roughAt(s: GameState, id: number, x: number, y: number): number {
+    const c = this.rough.get(id);
+    if (c && (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) < 4) return c.r;
+    const r = ROUGH[surfaceAt(s, x, y).kind];
+    this.rough.set(id, { x, y, r });
+    return r;
+  }
+  /** A machine hit something (bump event): jolt its body on the springs. */
+  kick(id: number, strength: number) { this.vobjs.get(id)?.kick(strength); this.dirty = true; }
   private ring = selectionRing();
   /** full-screen multiply quad for the time-of-day grade */
   private grade = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
@@ -260,7 +272,7 @@ export class WorldRenderer {
       let o = this.vobjs.get(v.id);
       if (!o || o.model !== v.model) { if (o) this.scene.remove(o.root); o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root); }
       const p = this.pose(v);
-      o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP);
+      o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP, this.roughAt(s, v.id, p.pos.x, p.pos.y));
       // grain stream from the pipe into the silo (§23 Unload)
       if (v.kind === 'harvester' && v.mode === 'unloading' && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
         const col = new Color(GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);

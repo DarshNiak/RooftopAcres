@@ -66,6 +66,13 @@ steering wheel, metal pedals, round buttons, a speed gauge), more detailed machi
 beacons, mirrors, a spinning header reel) with a proper model for every tool and trailer, and a lighter driving
 camera (less grass and fewer crop layers drawn up close) for a steadier frame rate.
 
+**M5.5 real physics** (hand driving): machines have real mass, engine power and tyre grip. A full trailer is slow
+to get going and takes longer to stop, a lowered plough pulls hard (more horsepower helps), loose ploughed soil drags
+more than the road, the tractor runs wide when you turn too fast for the ground, crashes bounce back and scrapes slide
+along walls (only the head-on part counts as a bump), trailers jackknife when reversing up to the drawbar stop, and
+the body rides the ground's bumps on springs, nods when you brake and jolts on a knock. It all stays deterministic
+(`src/sim/physics.ts`, + − × ÷ √ only) and costs well under a microsecond per tick; hired drivers are unchanged.
+
 Next: M6 save system and offline catch-up (crops grow while you are away).
 
 ## Develop
