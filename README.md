@@ -66,14 +66,20 @@ steering wheel, metal pedals, round buttons, a speed gauge), more detailed machi
 beacons, mirrors, a spinning header reel) with a proper model for every tool and trailer, and a lighter driving
 camera (less grass and fewer crop layers drawn up close) for a steadier frame rate.
 
-**M5.5 real physics** (hand driving): machines have real mass, engine power and tyre grip. A full trailer is slow
-to get going and takes longer to stop, a lowered plough pulls hard (more horsepower helps), loose ploughed soil drags
-more than the road, the tractor runs wide when you turn too fast for the ground, crashes bounce back and scrapes slide
-along walls (only the head-on part counts as a bump), trailers jackknife when reversing up to the drawbar stop, and
-the body rides the ground's bumps on springs, nods when you brake and jolts on a knock. It all stays deterministic
-(`src/sim/physics.ts`, + − × ÷ √ only) and costs well under a microsecond per tick; hired drivers are unchanged.
-
-Next: M6 save system and offline catch-up (crops grow while you are away).
+Milestone **M5.5 (real physics + fast tests)**:
+- **Real hand-driving physics**: machines have real mass, engine power and tyre grip. A full trailer is slow to get
+  going and takes longer to stop (farm trailer brakes are weak, so the load pushes you on), a lowered plough pulls
+  hard (more horsepower helps), and loose ploughed soil drags more than the road.
+- **Grip and collisions**: the tractor runs wide when you turn too fast for the ground. Crashes bounce back, grazes
+  scrape and slide along walls, and only the head-on part of a hit counts as a delivery bump.
+- **Trailers** jackknife when reversing on full lock, up to an ~80° drawbar stop.
+- **Suspension** on every machine: the body rides the ground's bumps on springs (barely on the road, clearly on
+  ploughed soil), nods when you brake, leans in turns and jolts on a crash.
+- **Cruise control fix**: it used to settle about 2 km/h below the set speed; now it holds it.
+- **Fast tests**: game rules are unit-tested through `step()` (77 tests in about 1.3 s) and the browser test is
+  UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
+- Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
+  drivers are unchanged.
 
 ## Develop
 ```bash
