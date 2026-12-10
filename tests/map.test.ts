@@ -44,17 +44,17 @@ describe('Willowbrook Valley map', () => {
 
 describe('new farm & clock', () => {
   it('creates a standard farm per §9.1', () => {
-    const s = createFarm({ farmId: 'x', name: 'Test' });
+    const s = createFarm({ farmId: 'x', name: 'Test', owner: 'me' });
     expect(s.money).toBe(6000); expect(s.loan).toBe(10000);
     expect(s.fields.filter(f => f.owned).map(f => f.num)).toEqual([1, 2]);
     expect(s.clock).toEqual({ day: 1, minute: 360 });
   });
   it('1 game day = 12 real minutes = 7200 ticks', () => {
-    const s = createFarm({ farmId: 'x', name: 'Test' });
+    const s = createFarm({ farmId: 'x', name: 'Test', owner: 'me' });
     for (let i = 0; i < 7200; i++) step(s);
     expect(s.clock).toEqual({ day: 2, minute: 360 });
   });
   it('is deterministic: same seed → same farm', () => {
-    expect(JSON.stringify(createFarm({ farmId: 'a', name: 'n', seed: 5 }))).toBe(JSON.stringify(createFarm({ farmId: 'a', name: 'n', seed: 5 })));
+    expect(JSON.stringify(createFarm({ farmId: 'a', name: 'n', owner: 'me', seed: 5 }))).toBe(JSON.stringify(createFarm({ farmId: 'a', name: 'n', owner: 'me', seed: 5 })));
   });
 });

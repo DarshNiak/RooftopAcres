@@ -707,6 +707,14 @@ Weekly (every 7 real days) the journal awards playful titles based on personal s
 - Each online farmer controls their own vehicles/jobs; any farmer can use any farm machine not currently in use by another (lock icon "Vortex is using this").
 - Host-only settings: time speed, pause, kick, farm settings.
 
+### 18.2a Accounts & careers (amendment, v0.1)
+Replaces the anonymous device profile below as the identity:
+- **Login** on start: **username** (3–16 letters/numbers/_, case-insensitive, unique per player) + **4-digit PIN**. Low security by design: it only separates careers and identifies farmers. Accounts live on the device (localStorage, PIN stored as a salted SHA-256 hash). A new username creates the account. Staying logged in is the default; if a career was open last time the game opens straight into it, otherwise the **Careers** menu.
+- **Careers** (= farms): a player can have any number. The creator is the **owner** 👑. The owner adds/removes other farmers **by exact username** (in game: ☰ → Farmers). Only the owner and those usernames can see, open and (from M8) join that career. Careers menu: My careers (owned + member of), New career, Join a friend (code, M8), Log out.
+- In game ☰ menu: Back to the farm, Farmers, **Home — switch career**, Controls, About, **Log out**.
+- Join check (M8): the host only admits a peer whose username is owner/member; the first time a member joins, the host stores their PIN hash and requires it on later joins (trust on first use).
+- `GameState.owner` + `GameState.members` (usernames); `FarmerId` = username (lower case).
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).

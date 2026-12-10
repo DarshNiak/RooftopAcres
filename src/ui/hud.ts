@@ -4,12 +4,19 @@ import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { fmt } from '../render/world';
+import { avatar, membersHtml } from './menu';
+import type { Command } from '../sim/commands';
 
 export interface HudActions {
   recenter(): void;
   rotate(dir: 1 | -1): void;
   zoom(f: number): void;
   closeCard(): void;
+  /** Leave this career for the careers screen. */
+  home(): void;
+  logout(): void;
+  /** Queue a command; resolves with an error message or null. */
+  command(c: Command): Promise<string | null>;
 }
 
 const STATE_TEXT: Record<Field['state'], string> = {
@@ -34,14 +41,16 @@ export class Hud {
   private toasts = h('div', 'toasts');
   private menu = h('div', 'sheet-backdrop');
 
-  constructor(private state: () => GameState, private act: HudActions) {
+  private strip = h('div', 'presence');
+
+  constructor(private state: () => GameState, private me: string, private act: HudActions) {
     const top = h('div', 'topbar');
     const menuBtn = this.btn('☰', 'icon-btn', () => this.openMenu());
     menuBtn.setAttribute('aria-label', 'Menu');
     top.append(menuBtn, this.money, this.level, this.clock);
 
-    const strip = h('div', 'presence');
-    strip.append(h('span', 'avatar', '<b style="background:#E6194B">Y</b>You'));
+    const strip = this.strip;
+    strip.append(h('span', 'farmers'));
     const tools = h('span', 'tools');
     tools.append(this.btn('📖', 'icon-btn', () => this.toast('Journal arrives with Presence (M7)')),
       this.btn('📷', 'icon-btn', () => this.toast('Photos arrive with the Album (M13)')));
@@ -67,6 +76,7 @@ export class Hud {
     this.root.append(top, strip, cam, this.card, tabs, this.toasts, this.menu);
     this.menu.addEventListener('click', e => { if (e.target === this.menu) this.menu.classList.remove('open'); });
     this.update();
+    this.updateFarmers();
   }
 
   private btn(html: string, cls: string, fn: () => void) {
@@ -74,6 +84,15 @@ export class Hud {
     b.type = 'button';
     b.addEventListener('click', e => { e.stopPropagation(); fn(); });
     return b;
+  }
+
+  /** Farmers of this career in the presence strip (you first). */
+  updateFarmers() {
+    const s = this.state();
+    const all = [s.owner, ...s.members];
+    const list = [this.me, ...all.filter(f => f !== this.me)];
+    const box = this.strip.querySelector('.farmers')!;
+    box.innerHTML = list.slice(0, 4).map(f => avatar(f, f === this.me ? 'You' : f)).join('') + (list.length > 4 ? `<span class="avatar more">+${list.length - 4}</span>` : '');
   }
 
   update() {
@@ -124,25 +143,56 @@ export class Hud {
 
   private openMenu() {
     const s = this.state();
+    const owner = s.owner === this.me;
     this.menu.innerHTML = `
       <div class="sheet">
-        <h2>${GAME_NAME}</h2>
-        <p class="sub">${s.name} · Day ${s.clock.day}</p>
+        <h2>${s.name}</h2>
+        <p class="sub">Day ${s.clock.day} · ${owner ? '👑 Your farm' : 'Owner: ' + s.owner} · logged in as ${this.me}</p>
         <div class="menu-list">
+          <button data-k="close" class="primary">▶ Back to the farm</button>
+          <button data-k="members">👥 Farmers on this farm (${1 + s.members.length})</button>
+          <button data-k="home">🏠 Home — switch career</button>
           <button data-k="help">❓ Controls</button>
           <button data-k="about">ℹ️ About this build</button>
-          <button data-k="close" class="primary">Back to the farm</button>
+          <button data-k="logout">🚪 Log out</button>
         </div>
-        <p class="foot">A Game by RTE · v${VERSION}</p>
+        <p class="foot">${GAME_NAME} · A Game by RTE · v${VERSION}</p>
       </div>`;
-    this.menu.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.addEventListener('click', () => {
+    const back = '<button data-k2="back" class="primary">Back</button>';
+    this.menu.querySelectorAll<HTMLButtonElement>('[data-k]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.k;
+      const list = this.menu.querySelector('.menu-list')!;
       if (k === 'close') this.menu.classList.remove('open');
-      if (k === 'help') this.menu.querySelector('.menu-list')!.innerHTML = this.helpHtml() + '<button data-k2="back" class="primary">Back</button>';
-      if (k === 'about') this.menu.querySelector('.menu-list')!.innerHTML = `<p>${STUDIO}.<br>Milestone M0: the valley map, camera and app shell. Fields, machines and harvests arrive in the next milestones.</p><button data-k2="back" class="primary">Back</button>`;
+      if (k === 'home') this.act.home();
+      if (k === 'logout') this.act.logout();
+      if (k === 'members') { this.openMembers(); return; }
+      if (k === 'help') list.innerHTML = this.helpHtml() + back;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M0: the valley map, camera, accounts and careers. Fields, machines and harvests arrive in the next milestones.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');
+  }
+
+  private openMembers(err = '') {
+    const s = this.state();
+    const sheet = this.menu.querySelector('.sheet')!;
+    sheet.innerHTML = membersHtml(s.owner, s.members, this.me) + '<div class="menu-list"><button data-k2="back" class="primary">Back</button></div>';
+    const e = sheet.querySelector('.err'); if (e) e.textContent = err;
+    sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
+    sheet.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'removeMember', by: this.me, user: b.dataset.remove! });
+      this.updateFarmers(); this.openMembers(r ?? '');
+    }));
+    const form = sheet.querySelector('form');
+    form?.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const input = form.querySelector('input')!;
+      const user = input.value.trim().toLowerCase();
+      const r = await this.act.command({ type: 'addMember', by: this.me, user });
+      if (!r) this.toast(`${user} can now join this farm 🤝`);
+      this.updateFarmers(); this.openMembers(r ?? '');
+    });
+    (sheet.querySelector('form input') as HTMLInputElement | null)?.focus();
   }
 
   private helpHtml() {

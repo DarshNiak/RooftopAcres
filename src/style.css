@@ -93,3 +93,51 @@ body:not(.portrait) .cambtns { bottom: calc(12px + var(--safe-b)); }
   body:not(.portrait) .cambtns { flex-direction: row; }
 }
 @media (max-width: 380px) { .topbar { font-size: 13px; gap: 6px; } .level .bar { width: 28px; } }
+
+/* ---------------------------------------------------------------- menus: login / careers / members */
+.screen { position: fixed; inset: 0; overflow-y: auto; touch-action: pan-y; -webkit-user-select: text; user-select: text;
+  background: radial-gradient(ellipse at 50% 120%, #7CC45A 0 45%, transparent 46%), linear-gradient(#BFE6FB, #DDF1C9);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: calc(24px + var(--safe-t)) calc(14px + var(--safe-r)) calc(24px + var(--safe-b)) calc(14px + var(--safe-l)); }
+.panel-card { width: min(420px, 100%); margin: auto 0; background: var(--panel); border: 2px solid var(--outline); border-radius: 22px;
+  padding: 22px 20px; box-shadow: 0 8px 26px rgba(62, 47, 34, 0.25); animation: pop 240ms cubic-bezier(.2,1.4,.4,1); }
+.panel-card.wide { width: min(560px, 100%); }
+.panel-card h2 { margin: 6px 0 10px; }
+.logo { margin: 0; text-align: center; font-size: 34px; color: #fff; text-shadow: 0 3px 0 var(--outline), 0 6px 12px rgba(62,47,34,.3); }
+.panel-card > .sub { text-align: center; margin: 4px 0 14px; }
+.form { display: flex; flex-direction: column; gap: 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 14px; }
+.form input, .form select { font: inherit; font-size: 17px; min-height: 46px; padding: 0 12px; border-radius: 12px; border: 2px solid #CDB894;
+  background: #fff; color: var(--text); outline: none; }
+.form input:focus, .form select:focus { border-color: var(--green); }
+.form input.pin, .form input.code { letter-spacing: 0.5em; text-align: center; font-weight: 800; font-size: 22px; }
+.form.inline { flex-direction: row; } .form.inline input { flex: 1; min-width: 0; }
+.err { color: #C8463A; font-weight: 700; font-size: 14px; min-height: 1.2em; margin: 0; }
+.hint { font-size: 13px; opacity: 0.75; margin: 12px 0 0; }
+.note { background: #E7F5DD; border-radius: 10px; padding: 8px 12px; font-weight: 700; margin: 0 0 10px; }
+button.big { min-height: 52px; font-size: 17px; }
+button.ghost { background: transparent; border-color: transparent; }
+button.small { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.panel-card .actions { display: flex; gap: 10px; margin-top: 14px; }
+.panel-card .actions > * { flex: 1; }
+.row-head { display: flex; align-items: center; justify-content: space-between; }
+.known { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 12px; }
+.chip { min-height: 0; padding: 0; border: none; background: transparent; }
+.avatar { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; border-radius: 20px; padding: 3px 10px 3px 3px;
+  background: var(--panel); border: 2px solid var(--outline); }
+.avatar b, .farmers b { width: 24px; height: 24px; border-radius: 50%; color: #fff; display: inline-grid; place-items: center; font-size: 12px;
+  text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.avatar.more { padding: 3px 10px; }
+.presence .farmers { display: flex; gap: 4px; flex-wrap: wrap; }
+.careers { display: flex; flex-direction: column; gap: 10px; }
+.career { display: flex; align-items: center; gap: 12px; border: 2px solid #E2D2B2; border-radius: 16px; padding: 10px 12px; background: #FFFDF7; }
+.career-main { flex: 1; min-width: 0; }
+.career h3 { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.career .sub { margin: 2px 0 0; font-size: 12.5px; opacity: 0.75; }
+.career .farmers { display: flex; gap: 3px; margin-top: 6px; }
+.career .farmers b { width: 20px; height: 20px; font-size: 11px; }
+.empty { text-align: center; opacity: 0.7; padding: 16px 0; margin: 0; }
+.members { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.members li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.members .tag { font-size: 13px; font-weight: 700; }
+.sheet { max-height: 90vh; overflow-y: auto; }

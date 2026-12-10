@@ -1,10 +1,19 @@
-// M0 browser smoke test: boots the built game in phone portrait, phone landscape
-// and desktop, checks for console errors, taps a field, and saves screenshots.
-// Usage: npm run build && npx vite preview --port 4173 & node tests/e2e/smoke.cjs [outDir]
+// Browser smoke test (built game): login → new career → farm → members →
+// home → careers list → second user can't see it until added → logout.
+// Also screenshots phone portrait / landscape / desktop.
+// Usage: npm run build && (npx vite preview --port 4173 &) && node tests/e2e/smoke.cjs [outDir]
 const { chromium, devices } = require('playwright');
 const path = require('path');
 const URL = process.env.URL || 'http://localhost:4173/';
 const out = process.argv[2] || 'test-results';
+
+async function login(page, user, pin) {
+  await page.fill('input[name=user]', user);
+  await page.fill('input[name=pin]', pin);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.careers');
+}
+async function openMenu(page) { await page.click('.topbar .icon-btn'); await page.waitForSelector('.sheet'); }
 
 (async () => {
   const browser = await chromium.launch();
@@ -14,6 +23,7 @@ const out = process.argv[2] || 'test-results';
     { name: 'desktop', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 } },
   ];
   let failed = false;
+  const check = (ok, msg) => { if (!ok) { failed = true; console.log('  FAIL', msg); } };
   for (const r of runs) {
     const ctx = await browser.newContext(r.ctx);
     const page = await ctx.newPage();
@@ -21,21 +31,68 @@ const out = process.argv[2] || 'test-results';
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(URL);
-    await page.waitForTimeout(1600); // splash
+    await page.waitForTimeout(1500); // splash
+    await page.waitForSelector('input[name=user]');
+    await page.screenshot({ path: path.join(out, `${r.name}-login.png`) });
+
+    // owner signs up and starts a career
+    await login(page, 'Yumpri', '1234');
+    await page.click('[data-k=new]');
+    await page.fill('input[name=name]', 'Sunny Acres');
+    await page.click('button[type=submit]');
+    await page.waitForSelector('canvas.world');
+    await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(out, `${r.name}.png`) });
-    // tap the centre of Field 1
+
+    // tap Field 1
     const pt = await page.evaluate(() => { const w = window.ra.world; w.cam.x = 404; w.cam.y = 776; w.dirty = true; return w.cam.toScreen(404, 776); });
     await page.waitForTimeout(200);
     if (r.ctx.hasTouch) await page.touchscreen.tap(pt[0], pt[1]); else await page.mouse.click(pt[0], pt[1]);
     await page.waitForTimeout(400);
-    const cardOpen = await page.evaluate(() => document.querySelector('.card.open h2')?.textContent);
+    check(await page.evaluate(() => document.querySelector('.card.open h2')?.textContent) === 'Field 1', 'field card');
     await page.screenshot({ path: path.join(out, `${r.name}-card.png`) });
-    // zoomed-out valley view
-    await page.evaluate(() => { const w = window.ra.world; w.cam.x = 512; w.cam.y = 512; w.cam.zoom = 0.3; w.dirty = true; });
+    await page.click('.card .close');
+
+    // add a member
+    await openMenu(page);
+    await page.click('[data-k=members]');
+    await page.fill('.sheet input', 'Vortex');
+    await page.click('.sheet button[type=submit]');
+    await page.waitForTimeout(400);
+    check((await page.evaluate(() => window.ra.state.members)).join() === 'vortex', 'member added');
+    await page.screenshot({ path: path.join(out, `${r.name}-members.png`) });
+
+    // home → careers list shows the farm; reload re-opens the menu (no last farm)
+    await page.click('[data-k2=back]');
+    await page.click('[data-k=home]');
+    await page.waitForSelector('.career');
+    check((await page.textContent('.career h3')) === 'Sunny Acres', 'career listed');
+    await page.screenshot({ path: path.join(out, `${r.name}-careers.png`) });
+
+    // play again, then reload: logged in + last career → straight into the farm
+    await page.click('[data-play]');
+    await page.waitForSelector('canvas.world');
+    await page.reload();
+    await page.waitForSelector('canvas.world', { timeout: 5000 });
+    check(await page.evaluate(() => window.ra.state.name) === 'Sunny Acres', 'auto-open last career');
+
+    // log out → login screen; a stranger sees no careers; Vortex sees it
+    await openMenu(page);
+    await page.click('[data-k=logout]');
+    await page.waitForSelector('input[name=user]');
+    await login(page, 'Stranger', '1111');
+    check(await page.$('.career') === null, 'stranger sees nothing');
+    await page.click('[data-k=logout]');
+    await login(page, 'vortex', '2222');
+    check((await page.textContent('.career h3')) === 'Sunny Acres', 'member sees career');
+    await page.click('[data-k=logout]');
+    // wrong PIN for the owner
+    await page.fill('input[name=user]', 'yumpri'); await page.fill('input[name=pin]', '0000'); await page.click('button[type=submit]');
     await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(out, `${r.name}-valley.png`) });
-    console.log(r.name, 'card:', cardOpen, 'errors:', errors.length ? errors : 'none');
-    if (cardOpen !== 'Field 1' || errors.length) failed = true;
+    check((await page.textContent('.err')).includes('Wrong PIN'), 'wrong pin rejected');
+
+    console.log(r.name, 'errors:', errors.length ? errors : 'none');
+    if (errors.length) failed = true;
     await ctx.close();
   }
   await browser.close();

@@ -12,9 +12,15 @@ and on PC, and can be added to the home screen.
 - PC: drag or WASD / arrow keys to pan, mouse wheel or + / − to zoom, click a field, Esc to close.
 - ⟲ ⟳ rotate the view in 90° steps, ⌖ returns to the farmyard.
 
+## Accounts & careers
+On start you log in with a **username + 4-digit PIN** (created on first use, stored on this device). You can run any
+number of **careers** (farms). The creator is the owner and adds friends by their exact username (☰ → Farmers);
+only those usernames can open or join that farm. ☰ → Home switches career, ☰ → Log out switches user.
+
 ## Status
 Milestone **M0 (skeleton)**: the Willowbrook Valley map (26 fields, roads, river, farmyard, co-op, mill, town),
-iso camera with pan / zoom / rotate, HUD shell, PWA install and offline cache, deploy workflow.
+iso camera with pan / zoom / rotate, HUD shell, PWA install and offline cache, deploy workflow,
+login + careers + farm members, autosave of every career in the browser (IndexedDB).
 Next: M1 fields & coverage, M2 vehicles & auto-drive, M3 growth, harvest and selling.
 
 ## Develop
@@ -31,4 +37,4 @@ npm run e2e        # browser smoke test (needs `npx vite preview --port 4173` ru
 `npm ci` → `npm test` → `npm run build` → publishes `dist/` to the **`gh-pages`** branch.
 One-time setup: repository **Settings → Pages → Build and deployment → Deploy from a branch → `gh-pages` / `(root)`**.
 
-Saves live in your browser (IndexedDB) once the save system lands in M6.
+Saves live in your browser (IndexedDB), one per career, autosaved every 10 s.
