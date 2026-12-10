@@ -1,0 +1,73 @@
+// Field coverage grid (§7.1) and field state transitions (§5.1).
+import { CELL } from '../data/map';
+import { CROPS, type CropId } from '../data/crops';
+import type { Field, FieldStateName, GameState, Job, Vec } from './state';
+import { seasonOf } from './state';
+
+export function gridSize(f: Field): { cols: number; rows: number } {
+  return { cols: Math.round(f.rect.w / CELL), rows: Math.round(f.rect.h / CELL) };
+}
+
+/**
+ * Mark every cell whose centre lies inside the working rectangle centred at `c`,
+ * oriented along `dir`, `width` wide and `depth` deep. Returns newly covered cell indices.
+ */
+export function markRect(f: Field, job: Job, c: Vec, dir: Vec, width: number, depth: number): number[] {
+  const { cols, rows } = gridSize(f);
+  const hw = width / 2, hd = depth / 2;
+  const reach = Math.sqrt(hw * hw + hd * hd);
+  const c0 = Math.max(0, Math.floor((c.x - reach - f.rect.x) / CELL)), c1 = Math.min(cols - 1, Math.floor((c.x + reach - f.rect.x) / CELL));
+  const r0 = Math.max(0, Math.floor((c.y - reach - f.rect.y) / CELL)), r1 = Math.min(rows - 1, Math.floor((c.y + reach - f.rect.y) / CELL));
+  const out: number[] = [];
+  for (let r = r0; r <= r1; r++) {
+    for (let k = c0; k <= c1; k++) {
+      const idx = r * cols + k;
+      if (job.mask[idx]) continue;
+      const dx = f.rect.x + (k + 0.5) * CELL - c.x, dy = f.rect.y + (r + 0.5) * CELL - c.y;
+      const along = dx * dir.x + dy * dir.y, side = dx * -dir.y + dy * dir.x;
+      if (along >= -hd && along <= hd && side >= -hw && side <= hw) {
+        job.mask[idx] = 1;
+        job.covered++;
+        out.push(idx);
+      }
+    }
+  }
+  return out;
+}
+
+/** Which ops a field state allows. */
+export function opAllowed(f: Field, kind: Job['kind']): boolean {
+  switch (kind) {
+    case 'plough': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED' || f.state.startsWith('GRASS');
+    case 'cultivate': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
+    case 'sow': return f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
+  }
+}
+
+/** The state the field turns into when `kind` completes. */
+export function resultState(kind: Job['kind'], crop?: CropId): FieldStateName {
+  if (kind === 'plough') return 'PLOUGHED';
+  if (kind === 'cultivate') return 'CULTIVATED';
+  return crop === 'grass' ? 'GRASS_SHORT' : 'SOWN';
+}
+
+/** Apply the completed op to the field (§5.1). */
+export function completeOp(s: GameState, f: Field, job: Job) {
+  const perfect = job.covered / job.total >= 0.99;
+  const prev = f.state;
+  f.state = resultState(job.kind, job.crop);
+  f.lastWorkedBy = job.startedBy;
+  if (job.kind === 'plough' || job.kind === 'cultivate') {
+    f.crop = null; f.growth = 0; f.fertilised = false;
+    f.ploughed = job.kind === 'plough';
+    f.perfect = perfect;
+    f.sownBy = undefined; f.sownDay = undefined;
+    if (prev.startsWith('GRASS')) f.perfect = perfect;
+  } else {
+    f.crop = job.crop ?? 'wheat';
+    f.growth = 0;
+    f.sownBy = job.startedBy; f.sownDay = s.clock.day;
+    f.inSeason = CROPS[f.crop].bestSeason === seasonOf(s.clock.day);
+    f.perfect = f.perfect && perfect;
+  }
+}

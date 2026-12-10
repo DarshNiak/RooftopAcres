@@ -9,6 +9,9 @@ import { WorldRenderer } from './render/world';
 import { PointerInput } from './input/pointer';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { migrate } from './save/migrate';
+import { drainEvents } from './sim/events';
+import { MACHINES } from './data/machines';
 
 // ---- device detection (§3.2): body.touch / body.portrait drive the layout
 const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
@@ -43,7 +46,7 @@ const menu = new Menu(accounts, saves, {
     const blob = await saves.load(farmId);
     if (!me || !blob || !canAccess(blob.meta, me)) { void menu.careers('That career is not available for this user.'); return; }
     accounts.setLastFarm(farmId);
-    startGame(blob.state, blob.rev, me);
+    startGame(migrate(blob.state), blob.rev, me);
   },
   create: async (name, difficulty) => {
     const me = accounts.session()!.profileId;
@@ -60,7 +63,7 @@ async function boot() {
     // already logged in with a career open last time: go straight to the farm
     try {
       const blob = await saves.load(s.lastFarmId);
-      if (blob && canAccess(blob.meta, s.profileId)) { startGame(blob.state, blob.rev, s.profileId); return; }
+      if (blob && canAccess(blob.meta, s.profileId)) { startGame(migrate(blob.state), blob.rev, s.profileId); return; }
     } catch { /* fall through to the menu */ }
     accounts.setLastFarm(null);
   }
@@ -103,35 +106,68 @@ function startGame(initial: GameState, rev: number, me: string) {
   };
 
   const hud = new Hud(getState, me, {
-    recenter: () => { world.cam.x = HOME.x; world.cam.y = HOME.y; world.cam.zoom = HOME.zoom; world.dirty = true; },
+    recenter: () => { world.follow = null; world.cam.x = HOME.x; world.cam.y = HOME.y; world.cam.zoom = HOME.zoom; world.dirty = true; },
     rotate: dir => { world.cam.rotate(dir); world.dirty = true; },
     zoom: f => { world.cam.zoomAt(f, world.cam.W / 2, world.cam.H / 2); world.dirty = true; },
     closeCard: () => select(null),
     home: () => void leave(false),
     logout: () => void leave(true),
     command: c => new Promise(done => pending.push({ c, done })),
+    follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
   });
   app.append(hud.root);
 
   function select(num: number | null) {
     world.selectedField = num;
+    world.selectedVehicle = null;
     hud.showField(num == null ? null : state.fields.find(f => f.num === num) ?? null);
+    world.dirty = true;
+  }
+  function selectVehicle(id: number) {
+    world.selectedField = null;
+    world.selectedVehicle = id;
+    hud.showVehicle(state.vehicles.find(v => v.id === id) ?? null);
     world.dirty = true;
   }
 
   const input = new PointerInput(canvas, world.cam, {
     changed: () => { world.dirty = true; },
     tap: (sx, sy) => {
+      const vid = world.vehicleAt(sx, sy);
+      if (vid !== null) { selectVehicle(vid); return; }
       const [x, y] = world.cam.toWorld(sx, sy);
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
     },
     escape: () => select(null),
+    userMoved: () => { world.follow = null; },
   });
+
+  // ---- sim events → paint, toasts (§21.6 juice)
+  const handleEvents = () => {
+    for (const e of drainEvents()) {
+      if (e.k === 'cells') world.paintCells(e.fieldId, e.cells);
+      else if (e.k === 'jobStart') world.dirty = true;
+      else if (e.k === 'fieldDone') {
+        const f = state.fields.find(f => f.id === e.fieldId);
+        if (!f) continue;
+        world.invalidateFields(f.rect);
+        const who = e.by === me ? '' : ` by ${e.by}`;
+        hud.toast(`Field ${f.num} ${e.kind === 'plough' ? 'ploughed' : e.kind === 'cultivate' ? 'cultivated' : 'sown'}${who} ${e.perfect ? '✨ Perfect!' : '✅'}`);
+        hud.refresh(true);
+      } else if (e.k === 'jobDone') {
+        const t = state.vehicles.find(v => v.id === e.tractor);
+        if (t) hud.toast(`${MACHINES[t.model].name} parked at the field gate 🅿️`);
+        hud.refresh(true);
+        void save();
+      } else if (e.k === 'error' && e.by === me) hud.toast(e.text);
+    }
+  };
+
   window.addEventListener('resize', () => world.resize());
 
   // ---- loop: fixed 10 Hz sim, render only when something changed (§2 idle throttling)
-  let acc = 0, last = performance.now(), lastMinute = -1;
+  let acc = 0, last = performance.now(), lastMinute = -1, lastRefresh = 0;
   function frame(now: number) {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -139,11 +175,17 @@ function startGame(initial: GameState, rev: number, me: string) {
       acc += dt * 1000;
       while (acc >= TICK_MS) {
         const batch = pending.splice(0);
+        world.snapshot();
         const results = step(state, batch.map(p => p.c));
         batch.forEach((p, i) => p.done(results[i]));
         if (batch.length) void save();
         acc -= TICK_MS;
+        handleEvents();
       }
+      world.alpha = acc / TICK_MS;
+      if (state.jobs.length || world.animating) { world.dirty = true; }
+      world.updateFollow(dt);
+      if (now - lastRefresh > 250) { lastRefresh = now; hud.refresh(); }
       const minute = Math.floor(state.clock.minute);
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); }
       input.update(dt);
@@ -155,7 +197,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
 
   // handy in the console while developing
-  (window as any).ra = { get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save };
+  (window as any).ra = { get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

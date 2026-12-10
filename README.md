@@ -22,7 +22,14 @@ only those usernames can open or join that farm. ☰ → Home switches career, �
 Milestone **M0 (skeleton)**: the Willowbrook Valley map (26 fields, roads, river, farmyard, co-op, mill, town),
 iso camera with pan / zoom / rotate, HUD shell, PWA install and offline cache, deploy workflow,
 login + careers + farm members, autosave of every career in the browser (IndexedDB).
-Next: M1 fields & coverage, M2 vehicles & auto-drive, M3 growth, harvest and selling.
+
+Milestones **M1 + M2 (fields, machines & auto-drive)**: tap an owned field → Plough / Cultivate / Sow → a confirm
+sheet shows the machines, time and cost → **Go!** Old Rusty hitches the right tool in the farmyard, drives the roads
+(over the bridge), works the field in lanes with headland turns, paints the soil as it goes, then parks at the
+field gate. Job chips (top-left) show progress — tap to follow, ✕ to stop. Tap a tractor to see it. ✨ Perfect
+coverage is tracked per field.
+
+Next: M3 growth, harvest and selling.
 
 ## Develop
 ```bash

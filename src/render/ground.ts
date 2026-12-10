@@ -1,7 +1,7 @@
 // Ground chunks (§22.2/§22.3): the world is split into 64 × 64 m chunks that are
 // painted once into offscreen canvases (world space, `res` px per metre) and then
 // drawn with the iso matrix. Chunks are redrawn only when marked dirty.
-import { BRIDGES, MAP_SIZE, PASTURES, POIS, PONDS, RIVER, ROADS, type Rect, type Pt } from '../data/map';
+import { BRIDGES, CELL, MAP_SIZE, PASTURES, POIS, PONDS, RIVER, ROADS, type Rect, type Pt } from '../data/map';
 import { hash2 } from '../sim/rng';
 import { PAL } from './palette';
 import type { FieldView } from './world';
@@ -11,6 +11,39 @@ const N = MAP_SIZE / CHUNK;
 const PIXEL_BUDGET = 16_000_000; // ~64 MB of chunk canvases max
 
 interface Chunk { cv: HTMLCanvasElement; res: number; used: number }
+
+// ---- per-field state textures (FT px per metre), LRU-cached
+const FT = 6;
+const TEX_BUDGET = 8_000_000;
+const texCache = new Map<string, { cv: HTMLCanvasElement; used: number }>();
+let texPixels = 0, texClock = 0;
+function texKey(f: FieldView) { return `${f.num}|${f.state}|${f.cropGreen}|${f.cropRipe}`; }
+export function fieldTexture(f: FieldView): HTMLCanvasElement {
+  const key = texKey(f);
+  let t = texCache.get(key);
+  if (!t) {
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(f.rect.w * FT); cv.height = Math.round(f.rect.h * FT);
+    const g = cv.getContext('2d')!;
+    g.setTransform(FT, 0, 0, FT, -f.rect.x * FT, -f.rect.y * FT);
+    paintField(g, f, FT);
+    t = { cv, used: 0 };
+    texCache.set(key, t);
+    texPixels += cv.width * cv.height;
+    if (texPixels > TEX_BUDGET) {
+      for (const [k, v] of [...texCache].sort((a, b) => a[1].used - b[1].used)) {
+        if (texPixels <= TEX_BUDGET * 0.7 || k === key) continue;
+        texCache.delete(k); texPixels -= v.cv.width * v.cv.height;
+      }
+    }
+  }
+  t.used = ++texClock;
+  return t.cv;
+}
+function drawCell(g: CanvasRenderingContext2D, f: FieldView, tex: HTMLCanvasElement, i: number, cols: number) {
+  const cx = (i % cols) * CELL, cy = Math.floor(i / cols) * CELL;
+  g.drawImage(tex, cx * FT, cy * FT, CELL * FT, CELL * FT, f.rect.x + cx, f.rect.y + cy, CELL, CELL);
+}
 
 export class Ground {
   private cache = new Map<string, Chunk>();
@@ -23,6 +56,24 @@ export class Ground {
     if (devicePxPerMetre < 7) return 3;
     if (devicePxPerMetre < 14) return 6;
     return 12;
+  }
+
+  /** Paint newly covered cells straight into the cached chunks (no full repaint). */
+  paintCells(f: FieldView, cells: number[]) {
+    if (!f.pending) return;
+    const tex = fieldTexture(f.pending);
+    const cols = Math.round(f.rect.w / CELL);
+    for (const [key, c] of this.cache) {
+      const [cx, cy] = key.split(',').map(Number);
+      const ox = cx * CHUNK, oy = cy * CHUNK;
+      if (!overlaps(f.rect, { x: ox, y: oy, w: CHUNK, h: CHUNK })) continue;
+      const g = c.cv.getContext('2d')!;
+      g.setTransform(c.res, 0, 0, c.res, -ox * c.res, -oy * c.res);
+      g.save(); g.beginPath(); g.rect(ox, oy, CHUNK, CHUNK); g.clip();
+      for (const i of cells) drawCell(g, f, tex, i, cols);
+      g.restore();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
   }
 
   invalidate(r?: Rect) {
@@ -148,7 +199,19 @@ function paintChunk(g: CanvasRenderingContext2D, ox: number, oy: number, res: nu
   }
 
   // 3. fields
-  for (const f of fields) if (overlaps(f.rect, view, 3)) paintField(g, f, res);
+  for (const f of fields) {
+    if (!overlaps(f.rect, view, 3)) continue;
+    // hedge / fence border in the farm colour when owned
+    g.fillStyle = f.owned ? f.farmColour : PAL.hedge;
+    g.fillRect(f.rect.x - 1.4, f.rect.y - 1.4, f.rect.w + 2.8, f.rect.h + 2.8);
+    g.drawImage(fieldTexture(f), f.rect.x, f.rect.y, f.rect.w, f.rect.h);
+    // a job in progress: covered cells already show the new state (§7.1 "painting the field")
+    if (f.pending && f.mask) {
+      const tex = fieldTexture(f.pending);
+      const cols = Math.round(f.rect.w / CELL);
+      for (let i = 0; i < f.mask.length; i++) if (f.mask[i]) drawCell(g, f, tex, i, cols);
+    }
+  }
 
   // 4. ponds & river
   for (const p of PONDS) {
@@ -215,9 +278,6 @@ function paintField(g: CanvasRenderingContext2D, f: FieldView, res: number) {
   const { x, y, w, h } = f.rect;
   const alongX = w >= h;
   const st = f.state;
-  // hedge / fence border
-  g.fillStyle = f.owned ? f.farmColour : PAL.hedge;
-  g.fillRect(x - 1.4, y - 1.4, w + 2.8, h + 2.8);
   let base: string = PAL.stubble;
   if (st === 'CULTIVATED' || st === 'SOWN') base = PAL.cultivated;
   else if (st === 'PLOUGHED') base = PAL.ploughed;

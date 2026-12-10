@@ -6,6 +6,11 @@ import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { fmt } from '../render/world';
 import { avatar, membersHtml } from './menu';
 import type { Command } from '../sim/commands';
+import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
+import { planJob } from '../sim/jobs';
+import { opAllowed, resultState } from '../sim/fields';
+import type { Job, Vehicle } from '../sim/state';
+import type { CropId } from '../data/crops';
 
 export interface HudActions {
   recenter(): void;
@@ -17,6 +22,36 @@ export interface HudActions {
   logout(): void;
   /** Queue a command; resolves with an error message or null. */
   command(c: Command): Promise<string | null>;
+  /** Follow a vehicle with the camera (null = stop following). */
+  follow(vehicleId: number | null): void;
+}
+
+/** "~4m 58s" */
+export function eta(secs: number): string {
+  const t = Math.max(1, Math.round(secs));
+  return t < 60 ? `~${t}s` : `~${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s`;
+}
+
+const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱' };
+const SOW_CROPS: CropId[] = ['wheat', 'barley', 'oats', 'grass', 'canola'];
+
+/** Short status line of a job (§7.6). */
+export function jobStatus(s: GameState, j: Job): string {
+  const f = s.fields.find(f => f.id === j.fieldId);
+  const t = s.vehicles.find(v => v.id === j.tractor);
+  const i = s.vehicles.find(v => v.id === j.implement);
+  const tool = i ? MACHINES[i.model].name.replace(/ \d.*$/, '').toLowerCase() : 'tool';
+  switch (j.phase) {
+    case 'drop': return 'Dropping the old tool in the yard';
+    case 'hitch': return `${t ? MACHINES[t.model].name : 'Tractor'} is hitching the ${tool}`;
+    case 'route': return `Driving to Field ${f?.num ?? '?'}`;
+    case 'work': return `${OP_VERB[j.kind][0].toUpperCase() + OP_VERB[j.kind].slice(1)} · ${jobPct(j)}%`;
+    default: return 'Parking at the field gate';
+  }
+}
+export function jobPct(j: Job): number {
+  if (j.phase === 'exit' || j.phase === 'done') return 100;
+  return j.total ? Math.min(100, Math.floor((j.covered / j.total) * 100)) : 0;
 }
 
 const STATE_TEXT: Record<Field['state'], string> = {
@@ -42,6 +77,10 @@ export class Hud {
   private menu = h('div', 'sheet-backdrop');
 
   private strip = h('div', 'presence');
+  private chips = h('div', 'jobchips');
+  /** what the card shows: a field (in which mode) or a vehicle */
+  private subject: { k: 'field'; id: number; mode: 'info' | 'confirm' } | { k: 'vehicle'; id: number } | null = null;
+  private chipsKey = '';
 
   constructor(private state: () => GameState, private me: string, private act: HudActions) {
     const top = h('div', 'topbar');
@@ -73,7 +112,8 @@ export class Hud {
     }
 
     this.card.addEventListener('pointerdown', e => e.stopPropagation());
-    this.root.append(top, strip, cam, this.card, tabs, this.toasts, this.menu);
+    this.chips.addEventListener('pointerdown', e => e.stopPropagation());
+    this.root.append(top, strip, this.chips, cam, this.card, tabs, this.toasts, this.menu);
     this.menu.addEventListener('click', e => { if (e.target === this.menu) this.menu.classList.remove('open'); });
     this.update();
     this.updateFarmers();
@@ -105,16 +145,36 @@ export class Hud {
     this.clock.textContent = `☀ D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
+  get cardSubject() { return this.subject; }
+
   showField(f: Field | null) {
-    if (!f) { this.card.classList.remove('open'); return; }
+    if (!f) { this.subject = null; this.card.classList.remove('open'); return; }
+    this.subject = { k: 'field', id: f.id, mode: 'info' };
     const s = this.state();
     const ha = (f.rect.w * f.rect.h) / 10000;
     const locked = f.unlockLevel > s.progression.level;
     const crop = f.crop && f.crop !== 'grass' ? CROPS[f.crop].name : null;
     const soil = f.soil === 0 ? 'Average soil' : `Soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`;
-    let actions: string;
-    if (f.owned) {
-      actions = `<button class="primary" data-soon="Field work (cultivate, plough, sow) arrives in M1–M2">🚜 Work this field</button>`;
+    const job = s.jobs.find(j => j.fieldId === f.id);
+    let actions = '', extra = '';
+    if (job) {
+      extra = this.jobHtml(job);
+      actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
+    } else if (f.owned) {
+      let primaryDone = false;
+      const ops: OpKind[] = (['plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
+      for (const k of ops) {
+        const p = planJob(s, k, f.id, k === 'sow' ? 'wheat' : undefined);
+        // no machine for it: explain on tap; money problems show in the confirm sheet
+        const why = !p.ok && !p.tractor ? p.error ?? '' : '';
+        actions += `<button class="${!why && !primaryDone ? (primaryDone = true, 'primary') : why ? 'muted' : ''}" data-op="${k}" ${why ? `data-why="${why}"` : ''}>${OP_ICON[k]} ${OP_NAME[k]}${why ? ' <small>🔒</small>' : ''}</button>`;
+      }
+      if (f.state === 'SOWN' && f.sownBy) {
+        extra = `<p class="note">🌱 Sown with ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} by ${f.sownBy === this.me ? 'you' : f.sownBy}, Day ${f.sownDay}${f.perfect ? ' · ✨ Perfect' : ''}. Crops grow from M3.</p>`;
+      } else if (f.lastWorkedBy && (f.state === 'PLOUGHED' || f.state === 'CULTIVATED')) {
+        extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
+      }
+      if (!actions) actions = `<button disabled>Nothing to do here yet</button>`;
     } else if (locked) {
       actions = `<button disabled>🔒 Unlocks at Farm Level ${f.unlockLevel}</button>`;
     } else {
@@ -127,10 +187,124 @@ export class Hud {
         <button class="icon-btn close" aria-label="Close">✕</button>
       </div>
       <p class="state">${f.owned ? '🏡 Ours' : '🧑‍🌾 Neighbour’s field'} · ${STATE_TEXT[f.state]}${crop ? ' · ' + crop : ''}</p>
+      ${extra}
       <div class="actions">${actions}</div>`;
-    this.card.querySelector('.close')!.addEventListener('click', () => this.act.closeCard());
-    this.card.querySelectorAll<HTMLButtonElement>('[data-soon]').forEach(b => b.addEventListener('click', () => this.toast(b.dataset.soon!)));
+    this.wireCard();
+    this.card.querySelectorAll<HTMLButtonElement>('[data-op]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.why) { this.toast(b.dataset.why); return; }
+      this.confirmJob(f, b.dataset.op as OpKind);
+    }));
     this.card.classList.add('open');
+  }
+
+  /** Job confirm sheet (§7.3): machines, ETA, cost, result, Go. */
+  private confirmJob(f: Field, kind: OpKind, crop: CropId = 'wheat') {
+    this.subject = { k: 'field', id: f.id, mode: 'confirm' };
+    const s = this.state();
+    const p = planJob(s, kind, f.id, kind === 'sow' ? crop : undefined);
+    const tName = p.tractor ? MACHINES[p.tractor.model].name : '—';
+    const iName = p.implement ? MACHINES[p.implement.model].name : '—';
+    const res = STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
+    let crops = '';
+    if (kind === 'sow') {
+      crops = `<div class="chips">${SOW_CROPS.map(c => {
+        const d = CROPS[c], lock = d.unlock > s.progression.level;
+        return `<button class="chip ${c === crop ? 'on' : ''}" data-crop="${c}" ${lock ? 'disabled' : ''}><span class="dot" style="background:${d.colour}"></span>${d.name}${lock ? ` 🔒${d.unlock}` : ''}</button>`;
+      }).join('')}</div>`;
+    }
+    this.card.innerHTML = `
+      <div class="grip"></div>
+      <div class="card-head">
+        <div><h2>${OP_ICON[kind]} ${OP_NAME[kind]} Field ${f.num}</h2><p class="sub">${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha → ${res}${kind === 'sow' ? ' · ' + CROPS[crop].name : ''}</p></div>
+        <button class="icon-btn close" aria-label="Close">✕</button>
+      </div>
+      ${crops}
+      <dl class="plan">
+        <dt>🚜 Machines</dt><dd>${tName} + ${iName}</dd>
+        <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
+        <dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost ? ` <small>(seed ${fmt(p.seedCost)} + fuel ${fmt(p.runCost)})</small>` : ' <small>fuel & wear</small>'}</dd>
+      </dl>
+      ${p.ok ? '' : `<p class="err">${p.error}</p>`}
+      <div class="actions"><button data-back>Back</button><button class="primary" data-go ${p.ok ? '' : 'disabled'}>Go! 🚜</button></div>`;
+    this.wireCard();
+    this.card.querySelectorAll<HTMLButtonElement>('[data-crop]').forEach(b => b.addEventListener('click', () => this.confirmJob(f, kind, b.dataset.crop as CropId)));
+    this.card.querySelector('[data-back]')!.addEventListener('click', () => this.showField(f));
+    this.card.querySelector('[data-go]')!.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'startJob', by: this.me, kind, fieldId: f.id, crop: kind === 'sow' ? crop : undefined });
+      if (r) { this.toast(r); return; }
+      const st = this.state();
+      const job = st.jobs.find(j => j.fieldId === f.id);
+      this.toast(`${tName} is on it — ${OP_VERB[kind]} Field ${f.num} 🚜`);
+      this.act.closeCard();
+      if (job) this.act.follow(job.tractor);
+      this.refresh();
+    });
+  }
+
+  private jobHtml(j: Job): string {
+    const s = this.state();
+    const by = j.startedBy === this.me ? 'you' : j.startedBy;
+    return `<div class="jobprog" data-job="${j.id}"><p>${jobStatus(s, j)} <small>· started by ${by}</small></p><span class="bar"><span style="width:${jobPct(j)}%"></span></span></div>`;
+  }
+
+  /** Vehicle card (§7.2): what it is, what it's doing, who drove it last. */
+  showVehicle(v: Vehicle | null) {
+    if (!v) { this.subject = null; this.card.classList.remove('open'); return; }
+    this.subject = { k: 'vehicle', id: v.id };
+    const s = this.state();
+    const m = MACHINES[v.model];
+    const job = s.jobs.find(j => j.tractor === v.id || j.implement === v.id);
+    const other = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
+    const spec = m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
+    const status = job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : 'Parked';
+    const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
+    this.card.innerHTML = `
+      <div class="grip"></div>
+      <div class="card-head">
+        <div><h2>${m.name}</h2><p class="sub">${m.brand} · ${spec}</p></div>
+        <button class="icon-btn close" aria-label="Close">✕</button>
+      </div>
+      <p class="state">${job ? '🚜' : '🅿️'} ${status}${last}</p>
+      ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
+      ${job ? this.jobHtml(job) : ''}
+      <div class="actions"><button class="primary" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job ? `<button data-cancel="${job.id}">✋ Stop job</button>` : ''}</div>`;
+    this.wireCard();
+    this.card.classList.add('open');
+  }
+
+  private wireCard() {
+    this.card.querySelector('.close')?.addEventListener('click', () => this.act.closeCard());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-soon]').forEach(b => b.addEventListener('click', () => this.toast(b.dataset.soon!)));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.act.follow(Number(b.dataset.follow)); this.act.closeCard(); }));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-cancel]').forEach(b => b.addEventListener('click', () => void this.cancel(Number(b.dataset.cancel))));
+  }
+
+  private async cancel(jobId: number) {
+    const r = await this.act.command({ type: 'cancelJob', by: this.me, jobId });
+    this.toast(r ?? 'Job stopped — the tractor heads to the field gate');
+    this.refresh(true);
+  }
+
+  /** Called a few times a second: job chips + live parts of the card. */
+  refresh(force = false) {
+    const s = this.state();
+    const key = s.jobs.map(j => `${j.id}:${j.phase}:${jobPct(j)}`).join('|');
+    if (key !== this.chipsKey || force) {
+      this.chipsKey = key;
+      this.chips.innerHTML = s.jobs.map(j => {
+        const f = s.fields.find(f => f.id === j.fieldId);
+        return `<div class="jobchip" data-t="${j.tractor}"><b>${OP_ICON[j.kind]} ${OP_NAME[j.kind]} F${f?.num}</b><span>${j.phase === 'work' ? jobPct(j) + '%' : jobStatus(s, j).split(' ')[0].toLowerCase() + '…'}</span><span class="bar"><span style="width:${jobPct(j)}%"></span></span><button data-x="${j.id}" aria-label="Stop">✕</button></div>`;
+      }).join('');
+      this.chips.querySelectorAll<HTMLElement>('.jobchip').forEach(c => c.addEventListener('click', e => {
+        const x = (e.target as HTMLElement).closest('[data-x]') as HTMLElement | null;
+        if (x) void this.cancel(Number(x.dataset.x));
+        else this.act.follow(Number(c.dataset.t));
+      }));
+      // card
+      const sub = this.subject;
+      if (sub?.k === 'vehicle') this.showVehicle(s.vehicles.find(v => v.id === sub.id) ?? null);
+      else if (sub?.k === 'field' && sub.mode === 'info') this.showField(s.fields.find(f => f.id === sub.id) ?? null);
+    }
   }
 
   toast(text: string) {
@@ -167,7 +341,7 @@ export class Hud {
       if (k === 'logout') this.act.logout();
       if (k === 'members') { this.openMembers(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M0: the valley map, camera, accounts and careers. Fields, machines and harvests arrive in the next milestones.</p>${back}`;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M2: Old Rusty can plough, cultivate and sow your fields by tap. Crops growing and harvests arrive in M3.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');
@@ -198,7 +372,7 @@ export class Hud {
   private helpHtml() {
     const touch = document.body.classList.contains('touch');
     return touch
-      ? `<ul class="help"><li><b>Drag</b> to look around</li><li><b>Pinch</b> to zoom · <b>double-tap</b> to zoom in</li><li><b>Tap</b> a field to see it</li><li>⟲ ⟳ rotate the view · ⌖ back to the farmyard</li></ul>`
+      ? `<ul class="help"><li><b>Drag</b> to look around</li><li><b>Pinch</b> to zoom · <b>double-tap</b> to zoom in</li><li><b>Tap</b> a field to work it, or a tractor to see it</li><li>⟲ ⟳ rotate the view · ⌖ back to the farmyard</li></ul>`
       : `<ul class="help"><li><b>Drag</b> or <b>WASD / arrows</b> to pan</li><li><b>Mouse wheel</b> or <b>+ / −</b> to zoom</li><li><b>Click</b> a field to see it · <b>Esc</b> closes</li><li>⟲ ⟳ rotate the view · ⌖ back to the farmyard</li></ul>`;
   }
 }

@@ -51,6 +51,40 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     await page.waitForTimeout(400);
     check(await page.evaluate(() => document.querySelector('.card.open h2')?.textContent) === 'Field 1', 'field card');
     await page.screenshot({ path: path.join(out, `${r.name}-card.png`) });
+
+    // M2: plough F1 by tap → confirm sheet → Go → tractor drives, paints, finishes
+    await page.click('.card [data-op=plough]');
+    await page.waitForSelector('.card [data-go]');
+    check((await page.textContent('.card .plan')).includes('Old Rusty'), 'confirm sheet machines');
+    await page.screenshot({ path: path.join(out, `${r.name}-confirm.png`) });
+    await page.click('.card [data-go]');
+    await page.waitForTimeout(600);
+    check(await page.evaluate(() => window.ra.state.jobs.length) === 1, 'job started');
+    check(await page.$('.jobchip') !== null, 'job chip shown');
+    await page.evaluate(() => { const s = window.ra.state; for (let i = 0; i < 4000 && s.jobs[0]?.phase !== 'work'; i++) window.ra.step(); window.ra.step(600); });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(out, `${r.name}-ploughing.png`) });
+    await page.evaluate(() => { for (let i = 0; i < 6000 && window.ra.state.jobs.length; i++) window.ra.step(); });
+    await page.waitForTimeout(400);
+    check(await page.evaluate(() => window.ra.state.fields.find(f => f.num === 1).state) === 'PLOUGHED', 'F1 ploughed');
+    await page.screenshot({ path: path.join(out, `${r.name}-ploughed.png`) });
+    // sow wheat the same way
+    await page.evaluate(() => { const w = window.ra.world; w.follow = null; w.cam.x = 404; w.cam.y = 776; w.dirty = true; });
+    await page.waitForTimeout(200);
+    if (r.ctx.hasTouch) await page.touchscreen.tap(pt[0], pt[1]); else await page.mouse.click(pt[0], pt[1]);
+    await page.waitForSelector('.card.open [data-op=sow]');
+    await page.click('.card [data-op=sow]');
+    await page.click('.card [data-crop=barley]');
+    await page.click('.card [data-go]');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { for (let i = 0; i < 8000 && window.ra.state.jobs.length; i++) window.ra.step(); });
+    const f1 = await page.evaluate(() => window.ra.state.fields.find(f => f.num === 1));
+    check(f1.state === 'SOWN' && f1.crop === 'barley' && f1.sownBy === 'yumpri', 'F1 sown with barley');
+    await page.evaluate(() => { const w = window.ra.world; w.cam.x = 404; w.cam.y = 776; w.dirty = true; });
+    await page.waitForTimeout(200);
+    if (r.ctx.hasTouch) await page.touchscreen.tap(pt[0], pt[1]); else await page.mouse.click(pt[0], pt[1]);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, `${r.name}-sown.png`) });
     await page.click('.card .close');
 
     // add a member

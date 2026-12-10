@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 // §3.4 / §29.2: nothing non-deterministic may appear inside src/sim/.
-const BANNED = /Math\.(random|sin|cos|tan|atan2?|pow|exp|log)\b|Date\.now|performance\.now|new Date\(/;
+const BANNED = /Math\.(random|sin|cos|tan|atan2?|pow|exp|log|hypot|cbrt)\b|\*\*|Date\.now|performance\.now|new Date\(/;
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap(n => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : []; });

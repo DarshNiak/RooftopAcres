@@ -1,11 +1,16 @@
 // Commands (§28): the only way state changes. Invalid commands are ignored
 // (apply returns an error string the UI can toast).
 import type { FarmerId, GameState } from './state';
+import type { CropId } from '../data/crops';
+import type { OpKind } from '../data/machines';
+import { cancelJob, startJob } from './jobs';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
-  | { type: 'renameFarm'; by: FarmerId; name: string };
+  | { type: 'renameFarm'; by: FarmerId; name: string }
+  | { type: 'startJob'; by: FarmerId; kind: OpKind; fieldId: number; crop?: CropId; tractor?: number; implement?: number }
+  | { type: 'cancelJob'; by: FarmerId; jobId: number };
 
 export const USER_RE = /^[a-z0-9_]{3,16}$/;
 
@@ -34,5 +39,9 @@ export function apply(s: GameState, c: Command): string | null {
       s.name = n;
       return null;
     }
+    case 'startJob':
+      return startJob(s, c.by, c.kind, c.fieldId, c.crop, { tractor: c.tractor, implement: c.implement });
+    case 'cancelJob':
+      return cancelJob(s, c.by, c.jobId);
   }
 }

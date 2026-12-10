@@ -4,7 +4,7 @@ import { FIELDS, MAP_SEED, fieldPrice, type Rect } from '../data/map';
 import type { CropId } from '../data/crops';
 import { rand } from './rng';
 
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
 
 export type Id = number;
 export type FarmerId = string;
@@ -16,6 +16,33 @@ export interface Field {
   state: FieldStateName; crop: CropId | null; growth: number;
   fertilised: boolean; ploughed: boolean; perfect: boolean;
   sownBy?: FarmerId; sownDay?: number; lastWorkedBy?: FarmerId; inSeason: boolean;
+}
+
+/** A path point. s: speed class (0 road, 1 off-road, 2 work, 3 turn). low: implement lowered from here on. */
+export interface PathPt { x: number; y: number; s: 0 | 1 | 2 | 3; low?: 0 | 1 }
+export interface Vec { x: number; y: number }
+
+export interface Vehicle {
+  id: Id; model: string; kind: 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
+  pos: Vec; dir: Vec; speed: number;
+  mode: 'parked' | 'driving' | 'working';
+  path: PathPt[]; pathIdx: number;
+  /** tractor → its attached implement; implement → the tractor pulling it */
+  implement?: Id; attachedTo?: Id;
+  lowered: boolean;
+  /** where an implement lives in the farmyard */
+  home?: { x: number; y: number; dx: number; dy: number };
+  user?: FarmerId; lastDriver?: FarmerId; parkedTick: number;
+  dirt: number; boughtBy?: FarmerId; boughtDay?: number;
+}
+
+export interface Job {
+  id: Id; kind: 'plough' | 'cultivate' | 'sow'; fieldId: Id; crop?: CropId;
+  tractor: Id; implement: Id; by: FarmerId; startedBy: FarmerId;
+  phase: 'drop' | 'hitch' | 'route' | 'work' | 'exit' | 'done';
+  mask: number[]; covered: number; total: number; cost: number; startedTick: number;
+  /** planned working path (lanes + headland turns) */
+  work: PathPt[];
 }
 
 export type Difficulty = 'relaxed' | 'standard' | 'tough';
@@ -37,6 +64,8 @@ export interface GameState {
   money: number;
   loan: number;
   fields: Field[];
+  vehicles: Vehicle[];
+  jobs: Job[];
   progression: { xp: number; level: number };
 }
 
@@ -66,6 +95,8 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     money: START[difficulty].money,
     loan: START[difficulty].loan,
     fields: [],
+    vehicles: [],
+    jobs: [],
     progression: { xp: 0, level: 1 },
   };
   for (const d of FIELDS) {
@@ -79,7 +110,22 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
       fertilised: false, ploughed: false, perfect: false, inSeason: false,
     });
   }
+  addStartingMachines(s);
   return s;
+}
+
+/** Old Rusty in front of the shed, and the starter plough / seeder / trailer lined up in the yard. */
+export function addStartingMachines(s: GameState) {
+  const v = (model: string, kind: Vehicle['kind'], x: number, y: number, dx: number, dy: number, home = false): Vehicle => ({
+    id: s.nextId++, model, kind, pos: { x, y }, dir: { x: dx, y: dy }, speed: 0, mode: 'parked', path: [], pathIdx: 0,
+    lowered: false, parkedTick: 0, dirt: 0, boughtDay: 1, home: home ? { x, y, dx, dy } : undefined,
+  });
+  s.vehicles.push(
+    v('t_rusty', 'tractor', 500, 674, 1, 0),
+    v('p_small', 'implement', 530, 684, 1, 0, true),
+    v('s_small', 'implement', 530, 692, 1, 0, true),
+    v('tr_small', 'trailer', 528, 702, 1, 0, true),
+  );
 }
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;

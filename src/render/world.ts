@@ -2,7 +2,10 @@
 // Draws only when something changed ("idle throttling", §2).
 import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
-import type { Field, GameState } from '../sim/state';
+import type { Field, GameState, Vehicle } from '../sim/state';
+import { drawModel } from './models';
+import { colourFor } from '../account/profiles';
+import { resultState } from '../sim/fields';
 import { Camera } from './camera';
 import { Ground } from './ground';
 import { BUILDINGS, drawBuilding, drawTree, generateTrees, type Building, type Tree } from './objects';
@@ -11,16 +14,29 @@ import { PAL, shade } from './palette';
 export interface FieldView {
   num: number; rect: Rect; owned: boolean; state: Field['state'];
   farmColour: string; cropGreen: string; cropRipe: string; cropRipeDark: string;
+  /** while a job works the field: what covered cells look like, and which are covered */
+  pending?: FieldView; mask?: number[];
+}
+
+function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop']): FieldView {
+  const crop = cropId ? CROPS[cropId] : null;
+  return {
+    num: f.num, rect: f.rect, owned: f.owned, state, farmColour: s.flag.colour,
+    cropGreen: crop?.green ?? '#7DB84A', cropRipe: crop?.colour ?? '#E8C35A', cropRipeDark: shade(crop?.colour ?? '#E8C35A', -0.15),
+  };
 }
 
 export function fieldViews(s: GameState): FieldView[] {
-  return s.fields.map(f => {
-    const crop = f.crop ? CROPS[f.crop] : null;
-    return {
-      num: f.num, rect: f.rect, owned: f.owned, state: f.state, farmColour: s.flag.colour,
-      cropGreen: crop?.green ?? '#7DB84A', cropRipe: crop?.colour ?? '#E8C35A', cropRipeDark: shade(crop?.colour ?? '#E8C35A', -0.15),
-    };
-  });
+  return s.fields.map(f => fieldView(s, f));
+}
+export function fieldView(s: GameState, f: Field): FieldView {
+  const v = view(f, s, f.state, f.crop);
+  const job = s.jobs.find(j => j.fieldId === f.id && (j.phase === 'work' || j.phase === 'route'));
+  if (job && job.phase === 'work') {
+    v.pending = view(f, s, resultState(job.kind, job.crop), job.kind === 'sow' ? job.crop ?? null : null);
+    v.mask = job.mask;
+  }
+  return v;
 }
 
 type Drawable = { depth: number; tree?: Tree; building?: Building };
@@ -31,6 +47,12 @@ export class WorldRenderer {
   dpr = 1;
   dirty = true;
   selectedField: number | null = null;
+  selectedVehicle: number | null = null;
+  /** vehicle the camera follows (§20.1), until the user pans */
+  follow: number | null = null;
+  /** previous-tick poses for interpolation (§3.3) */
+  prevPose = new Map<number, { x: number; y: number; dx: number; dy: number }>();
+  alpha = 1;
   private ground: Ground;
   private trees = generateTrees();
   private sortedFor = -1;
@@ -51,6 +73,46 @@ export class WorldRenderer {
     this.dirty = true;
   }
   invalidateFields(r?: Rect) { this.ground.invalidate(r); this.dirty = true; }
+  paintCells(fieldId: number, cells: number[]) {
+    const s = this.state();
+    const f = s.fields.find(f => f.id === fieldId);
+    if (f) { this.ground.paintCells(fieldView(s, f), cells); this.dirty = true; }
+  }
+  /** Remember poses before a sim step so rendering can interpolate. */
+  snapshot() {
+    for (const v of this.state().vehicles) this.prevPose.set(v.id, { x: v.pos.x, y: v.pos.y, dx: v.dir.x, dy: v.dir.y });
+  }
+  /** Interpolated pose of a vehicle for drawing. */
+  pose(v: Vehicle): { pos: { x: number; y: number }; dir: { x: number; y: number } } {
+    const p = this.prevPose.get(v.id), a = this.alpha;
+    if (!p || v.mode === 'parked') return { pos: v.pos, dir: v.dir };
+    const dx = p.dx + (v.dir.x - p.dx) * a, dy = p.dy + (v.dir.y - p.dy) * a, l = Math.hypot(dx, dy) || 1;
+    return { pos: { x: p.x + (v.pos.x - p.x) * a, y: p.y + (v.pos.y - p.y) * a }, dir: { x: dx / l, y: dy / l } };
+  }
+  /** Anything moving that needs continuous redraw? */
+  get animating(): boolean {
+    return this.state().vehicles.some(v => v.mode !== 'parked') || this.follow !== null;
+  }
+  /** Move the camera toward the followed vehicle. */
+  updateFollow(dt: number) {
+    if (this.follow === null) return;
+    const v = this.state().vehicles.find(v => v.id === this.follow);
+    if (!v) { this.follow = null; return; }
+    const p = this.pose(v).pos, t = Math.min(1, dt * 4);
+    this.cam.x += (p.x - this.cam.x) * t; this.cam.y += (p.y - this.cam.y) * t;
+    this.dirty = true;
+  }
+  /** Vehicle under a screen point (CSS px), nearest first. */
+  vehicleAt(sx: number, sy: number): number | null {
+    let best: number | null = null, bd = Math.max(18, this.cam.k * 3);
+    for (const v of this.state().vehicles) {
+      const { pos } = this.pose(v);
+      const [x, y] = this.cam.toScreen(pos.x, pos.y, 1);
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < bd) { bd = d; best = v.id; }
+    }
+    return best;
+  }
 
   private sortDrawables() {
     if (this.sortedFor === this.cam.rot) return;
@@ -87,11 +149,28 @@ export class WorldRenderer {
       }
     }
 
-    // 3. objects, depth sorted, culled
+    // 3. objects + vehicles, depth sorted (vehicles merged into the static order), culled
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.sortDrawables();
     const vb = cam.viewBounds(30);
+    const st = this.state();
+    const vehicles = st.vehicles
+      .map(v => ({ v, ...this.pose(v) }))
+      .filter(o => o.pos.x > vb.x && o.pos.x < vb.x + vb.w && o.pos.y > vb.y && o.pos.y < vb.y + vb.h)
+      .map(o => ({ ...o, depth: cam.depth(o.pos.x, o.pos.y) }))
+      .sort((a, b) => a.depth - b.depth);
+    let vi = 0;
+    const drawVehicle = (o: (typeof vehicles)[number]) => {
+      const sel = o.v.id === this.selectedVehicle;
+      if (sel) {
+        const [x, y] = cam.toScreen(o.pos.x, o.pos.y);
+        ctx.strokeStyle = '#FFF7E6'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.ellipse(x, y, 3.4 * cam.k, 1.7 * cam.k, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      drawModel(ctx, cam, o.v.model, o.pos, o.dir, { lowered: o.v.lowered });
+    };
     for (const d of this.drawables) {
+      while (vi < vehicles.length && vehicles[vi].depth <= d.depth) drawVehicle(vehicles[vi++]);
       if (d.tree) {
         const t = d.tree;
         if (t.x < vb.x || t.x > vb.x + vb.w || t.y < vb.y || t.y > vb.y + vb.h) continue;
@@ -101,6 +180,19 @@ export class WorldRenderer {
         if (r.x + r.w < vb.x || r.x > vb.x + vb.w || r.y + r.h < vb.y || r.y > vb.y + vb.h) continue;
         drawBuilding(ctx, cam, d.building);
       }
+    }
+    while (vi < vehicles.length) drawVehicle(vehicles[vi++]);
+
+    // driver name tags (presence, §17): who is driving what
+    ctx.font = `700 ${Math.round(Math.max(10, Math.min(13, 8 + cam.zoom * 3)))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const o of vehicles) {
+      if (!o.v.user) continue;
+      const [x, y] = cam.toScreen(o.pos.x, o.pos.y, 4);
+      const w = ctx.measureText(o.v.user).width + 12;
+      ctx.fillStyle = colourFor(o.v.user);
+      ctx.beginPath(); ctx.roundRect(x - w / 2, y - 9, w, 18, 9); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(o.v.user, x, y + 0.5);
     }
 
     // 4. world-space UI: field labels and place names
