@@ -4,6 +4,7 @@ import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
 import { drawModel } from './models';
+import { Fx } from './fx';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
 import { SILO_TOP } from '../sim/jobs';
@@ -52,6 +53,7 @@ export class WorldRenderer {
   dirty = true;
   selectedField: number | null = null;
   selectedVehicle: number | null = null;
+  readonly fx = new Fx();
   /** vehicle the camera follows (§20.1), until the user pans */
   follow: number | null = null;
   /** previous-tick poses for interpolation (§3.3) */
@@ -95,7 +97,7 @@ export class WorldRenderer {
   }
   /** Anything moving that needs continuous redraw? */
   get animating(): boolean {
-    return this.state().vehicles.some(v => v.mode !== 'parked') || this.follow !== null;
+    return this.state().vehicles.some(v => v.mode !== 'parked') || this.follow !== null || this.fx.active;
   }
   /** Move the camera toward the followed vehicle. */
   updateFollow(dt: number) {
@@ -158,6 +160,7 @@ export class WorldRenderer {
 
     // 3. objects + vehicles, depth sorted (vehicles merged into the static order), culled
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.fx.drawWaves(ctx, cam, this.state().fields);
     this.sortDrawables();
     const vb = cam.viewBounds(30);
     const st = this.state();
@@ -203,10 +206,19 @@ export class WorldRenderer {
     }
 
     this.drawGrain(vehicles);
+    this.fx.draw(ctx, cam);
     // 4. time of day (§22.7): colour grade + headlights at night
     this.drawDaylight(vehicles);
-    // 5. world-space UI: field labels and place names
+    // 5. world-space UI: field labels and place names, floating numbers
     this.drawLabels();
+    this.fx.drawText(ctx, cam);
+  }
+
+  /** Ripening grain in view: wind waves keep moving (rendered at a lower rate). */
+  get ambientMotion(): boolean {
+    const v = this.cam.viewBounds(0);
+    return this.state().fields.some(f => (f.state === 'GROW3' || f.state === 'READY')
+      && f.rect.x < v.x + v.w && f.rect.x + f.rect.w > v.x && f.rect.y < v.y + v.h && f.rect.y + f.rect.h > v.y);
   }
 
   /** Grain streams from unloading harvesters into the silo, and tank gauges (§23 Unload). */

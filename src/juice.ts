@@ -1,0 +1,226 @@
+// Juice director (§23): turns sim events and per-frame vehicle state into particles,
+// floating numbers, sounds, engine loops, ambience and music context. Client-only.
+import { CROPS } from './data/crops';
+import { GOODS } from './data/goods';
+import { MACHINES } from './data/machines';
+import { POIS } from './data/map';
+import { settings } from './audio/core';
+import { sfx } from './audio/sfx';
+import { updateEngines, type EngineInput, type Layer } from './audio/engines';
+import { updateAmbience } from './audio/ambience';
+import { setMusicContext, setMusicMode } from './audio/music';
+import type { SimEvent } from './sim/events';
+import type { GameState } from './sim/state';
+import { fieldOpXp } from './sim/progression';
+import { YARD_GATE } from './sim/market';
+import type { WorldRenderer } from './render/world';
+import { fmt } from './render/world';
+import type { Hud } from './ui/hud';
+
+const CONFETTI = ['#F06B5A', '#F2B632', '#5BAA45', '#3E7FB8', '#E07B2A', '#FFF7E6'];
+
+export class Juice {
+  private emit = new Map<number, number>(); // per-vehicle emitter accumulators
+  private gullT = new Map<number, number>();
+  private sparkT = 0;
+  private plinkQueue: { at: number; n: number }[] = [];
+
+  constructor(private world: WorldRenderer, private hud: Hud, private state: () => GameState, private me: string) {
+    setMusicMode('game');
+  }
+
+  private get fx() { return this.world.fx; }
+  private reduce() { return settings.reduceMotion; }
+
+  /** Positional gain & pan for a world point (§24.1): fades over ~80 m from the view centre. */
+  private place(x: number, y: number): { gain: number; pan: number } {
+    const cam = this.world.cam;
+    const d = Math.hypot(x - cam.x, y - cam.y);
+    const radius = 50 + 40 / Math.max(0.3, cam.zoom);
+    const zoomF = Math.min(1, 0.45 + cam.zoom * 0.5);
+    const [sx] = cam.toScreen(x, y);
+    return { gain: Math.max(0, 1 - d / radius) * zoomF, pan: (sx / Math.max(1, cam.W)) * 1.6 - 0.8 };
+  }
+
+  onEvent(e: SimEvent) {
+    const s = this.state();
+    const field = (id: number) => s.fields.find(f => f.id === id);
+    const veh = (id: number) => s.vehicles.find(v => v.id === id);
+    switch (e.k) {
+      case 'jobStart': {
+        const t = veh(e.tractor);
+        if (!t) break;
+        const pl = this.place(t.pos.x, t.pos.y);
+        if (t.model === 'h_contract') sfx('horn', { ...pl, gain: Math.max(0.3, pl.gain) });
+        else sfx('cough', pl);
+        // exhaust puff on start
+        for (let i = 0; i < 6; i++) this.fx.spawn('puff', t.pos.x + t.dir.x * 0.6, t.pos.y + t.dir.y * 0.6, 2.4, { vx: (Math.random() - 0.5), vy: (Math.random() - 0.5), vz: 1.5 + Math.random(), delay: i * 0.12 });
+        break;
+      }
+      case 'hitch': { const t = veh(e.tractor); if (t) sfx('clank', this.place(t.pos.x, t.pos.y)); break; }
+      case 'lower': {
+        const v = veh(e.vehicle);
+        if (!v) break;
+        const pl = this.place(v.pos.x, v.pos.y);
+        if (!e.down) { sfx('thunk', { ...pl, gap: 0.5 }); break; }
+        const tool = MACHINES[v.model].tool;
+        sfx(tool === 'seeder' ? 'hopper' : tool === 'harvester' ? 'whoosh' : 'clank', { ...pl, gap: 0.5 });
+        break;
+      }
+      case 'fieldDone': {
+        const f = field(e.fieldId);
+        if (!f) break;
+        const r = f.rect, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        this.fx.glow(r, e.perfect ? '#FFE48A' : '#FFF7E6');
+        sfx('chime');
+        if (e.kind !== 'harvest') {
+          const xp = fieldOpXp(r.w * r.h, e.perfect);
+          this.fx.floatText(cx, cy, `+${xp} XP`, { colour: '#3E7A2F' });
+          // "fresh soil" sparkle sweep across the field
+          this.fx.sparkleRect(r, this.reduce() ? 8 : e.perfect ? 40 : 20, 1.2);
+          if (e.perfect) setTimeout(() => sfx('sparkle'), 300);
+        }
+        break;
+      }
+      case 'stage': {
+        const f = field(e.fieldId);
+        if (!f) break;
+        if (e.state === 'GROW1') {
+          // sprouts pop row by row: a wave of rising plinks (§23 Sow)
+          this.fx.sparkleRect(f.rect, this.reduce() ? 6 : 24, 1.8);
+          const pl = this.place(f.rect.x + f.rect.w / 2, f.rect.y + f.rect.h / 2);
+          if (pl.gain > 0.05) for (let i = 0; i < 6; i++) this.plinkQueue.push({ at: performance.now() + i * 260, n: i * 2 });
+        }
+        if (e.state === 'READY') { this.fx.sparkleRect(f.rect, 30, 1); sfx('sparkle'); }
+        break;
+      }
+      case 'harvested': {
+        const f = field(e.fieldId);
+        if (!f) break;
+        const r = f.rect, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        const name = GOODS[e.good]?.name.toLowerCase() ?? CROPS[e.good].name;
+        this.fx.floatText(cx, cy, t => `🌾 ${fmt(Math.round(e.litres * t))} L ${name}`, { big: true, max: 2.8, z: 4 });
+        if (e.perfect) { this.fx.floatText(cx, cy, 'Perfect Yield ✨', { z: 1, max: 2.4, colour: '#B07A10' }); this.fx.sparkleRect(r, 40, 1); sfx('sparkle'); }
+        this.fx.glow(r, '#FFE48A');
+        sfx('chime');
+        break;
+      }
+      case 'full': {
+        const v = veh(e.vehicle);
+        if (v) { sfx('full', this.place(v.pos.x, v.pos.y)); this.fx.floatText(v.pos.x, v.pos.y, 'Full!', { z: 7, colour: '#C0392B' }); }
+        break;
+      }
+      case 'stored': sfx('pour_stop', this.place(516, 741)); break;
+      case 'truck': {
+        sfx('horn', { ...this.place(YARD_GATE.x, YARD_GATE.y), gap: 0.3 });
+        break;
+      }
+      case 'sold': {
+        const town = POIS.find(p => p.id === 'town')!.rect;
+        const [sx, sy] = this.world.cam.toScreen(town.x + 110, town.y);
+        const onScreen = sx > 0 && sy > 0 && sx < this.world.cam.W && sy < this.world.cam.H;
+        this.hud.flyCoins(onScreen ? sx : this.world.cam.W / 2, onScreen ? sy : this.world.cam.H * 0.6, Math.min(14, 4 + Math.floor(e.coins / 300)));
+        sfx('kaching');
+        const per1000 = (e.coins / e.litres) * 1000 / 0.95;
+        if (per1000 >= GOODS[e.good].base * 1.1) setTimeout(() => this.hud.toast('📈 Great price!'), 500);
+        break;
+      }
+      case 'overflow': sfx('coin'); break;
+      case 'levelUp': {
+        sfx('level_up');
+        this.hud.levelUp(e.level);
+        const cam = this.world.cam;
+        if (!this.reduce()) for (let i = 0; i < 90; i++) {
+          this.fx.spawn('confetti', cam.x + (Math.random() - 0.5) * 60 / cam.zoom, cam.y + (Math.random() - 0.5) * 60 / cam.zoom, 25 + Math.random() * 15,
+            { c: CONFETTI[i % CONFETTI.length], vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, delay: Math.random() * 0.4 });
+        }
+        break;
+      }
+      case 'error': if (e.by === this.me) sfx('error'); break;
+    }
+  }
+
+  /** Called every animation frame. */
+  update(dt: number) {
+    const s = this.state();
+    const fx = this.fx;
+    fx.cap = this.reduce() ? 400 : (matchMedia('(pointer: coarse)').matches ? 1500 : 4000);
+    const engines: EngineInput[] = [];
+    const now = performance.now();
+    while (this.plinkQueue.length && this.plinkQueue[0].at <= now) sfx('plink', { n: this.plinkQueue.shift()!.n, gain: 0.8 });
+
+    for (const v of s.vehicles) {
+      const def = MACHINES[v.model];
+      const running = v.mode !== 'parked' && v.kind !== 'implement' && v.kind !== 'trailer';
+      if (!running) continue;
+      const pose = this.world.pose(v);
+      const pl = this.place(pose.pos.x, pose.pos.y);
+      const impl = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : undefined;
+      const tool = impl ? MACHINES[impl.model].tool : def.tool;
+      const working = v.kind === 'harvester' ? v.lowered : !!impl?.lowered;
+      let layer: Layer = null;
+      if (v.mode === 'unloading') layer = 'pour';
+      else if (working) layer = tool === 'plough' ? 'plough' : tool === 'cultivator' ? 'cultivator' : tool === 'seeder' ? 'seeder' : tool === 'harvester' ? 'harvester' : null;
+      const max = (def.roadSpeed ?? 7);
+      engines.push({ id: v.id, model: v.model, size: def.length, throttle: Math.min(1, v.speed / max + (working ? 0.25 : 0)), working,
+        layer, gain: pl.gain, pan: pl.pan, running: true });
+
+      // emitters (rate-limited per vehicle)
+      let acc = (this.emit.get(v.id) ?? 0) + dt;
+      const rate = this.reduce() ? 0.12 : 0.04;
+      while (acc > rate) {
+        acc -= rate;
+        // exhaust: grey puffs, bigger under load
+        if (Math.random() < (working ? 0.5 : 0.25)) {
+          const ex = pose.pos.x + pose.dir.x * def.length * 0.3, ey = pose.pos.y + pose.dir.y * def.length * 0.3;
+          fx.spawn('smoke', ex, ey, v.kind === 'harvester' ? 4.3 : 2.5, { vx: -pose.dir.x * 0.5, vy: -pose.dir.y * 0.5, vz: 1, size: working ? 0.7 : 0.45 });
+        }
+        if (!working) continue;
+        const src = v.kind === 'harvester' ? { x: pose.pos.x - pose.dir.x * def.length * 0.5, y: pose.pos.y - pose.dir.y * def.length * 0.5 } : impl ? this.world.pose(impl).pos : pose.pos;
+        const side = (Math.random() - 0.5) * (MACHINES[impl?.model ?? v.model].width ?? 3);
+        const sx = src.x - pose.dir.y * side, sy = src.y + pose.dir.x * side;
+        if (tool === 'plough' || tool === 'cultivator') fx.spawn('dust', sx, sy, 0.3, { vx: -pose.dir.x * 0.6 + (Math.random() - 0.5), vy: -pose.dir.y * 0.6 + (Math.random() - 0.5), vz: 0.8, c: tool === 'plough' ? '#8B6440' : '#A88660' });
+        else if (tool === 'seeder') fx.spawn('seed', sx, sy, 0.9, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vz: 1.5 });
+        else if (tool === 'harvester') {
+          fx.spawn('chaff', sx, sy, 2.2, { vx: -pose.dir.x * 3 + (Math.random() - 0.5) * 2, vy: -pose.dir.y * 3 + (Math.random() - 0.5) * 2, vz: 1.5 + Math.random() });
+          if (Math.random() < 0.4) fx.spawn('dust', sx, sy, 1, { c: '#D9C58E', vz: 1 });
+        }
+      }
+      this.emit.set(v.id, acc);
+
+      // gulls follow the plough (§23 Plough)
+      if (working && tool === 'plough' && impl && !this.reduce()) {
+        let g = (this.gullT.get(v.id) ?? 0) - dt;
+        if (g <= 0) {
+          g = 2.5 + Math.random() * 3;
+          const ip = this.world.pose(impl).pos;
+          const bx = ip.x - pose.dir.x * (3 + Math.random() * 5), by = ip.y - pose.dir.y * (3 + Math.random() * 5);
+          fx.gull(bx + (Math.random() - 0.5) * 20, by + (Math.random() - 0.5) * 20, bx + (Math.random() - 0.5) * 2, by + (Math.random() - 0.5) * 2);
+          if (Math.random() < 0.35) sfx('gull', { ...pl, gap: 2 });
+        }
+        this.gullT.set(v.id, g);
+      }
+    }
+    updateEngines(engines);
+
+    // ripe fields twinkle now and then (§22.6 READY)
+    this.sparkT -= dt;
+    if (this.sparkT <= 0) {
+      this.sparkT = 1.2;
+      const view = this.world.cam.viewBounds(0);
+      for (const f of s.fields) {
+        if (f.state !== 'READY' || !f.owned) continue;
+        const r = f.rect;
+        if (r.x > view.x + view.w || r.x + r.w < view.x || r.y > view.y + view.h || r.y + r.h < view.y) continue;
+        fx.sparkleRect(r, 3);
+      }
+    }
+    fx.update(dt);
+
+    // ambience + music context
+    const minute = s.clock.minute;
+    updateAmbience(minute, true);
+    const night = minute < 330 || minute > 1200;
+    setMusicContext(Math.floor(((s.clock.day - 1) % 24) / 6), night, s.jobs.length > 0);
+  }
+}

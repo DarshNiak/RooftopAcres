@@ -195,3 +195,33 @@ body.portrait .market .sheet { width: 100%; border-radius: 20px 20px 0 0; paddin
 
 .market .good .lock { font-style: normal; font-weight: 500; font-size: 12px; opacity: 0.7; }
 body:not(.portrait) .toasts { left: calc(50% - 150px); }
+
+/* ---------------------------------------------------------------- M4 juice (§23) */
+button { transition: transform 260ms cubic-bezier(.34,1.8,.5,1), background-color 150ms; }
+button:active { transform: scale(0.92); transition-duration: 60ms; }
+.money.rolling { color: #B07A12; }
+.money.bump, .level.bump { animation: bump 320ms cubic-bezier(.34,1.8,.5,1); }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+i.coin.flycoin { position: fixed; z-index: 60; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
+  transition: transform 620ms cubic-bezier(.55,-0.25,.7,.9), opacity 620ms; box-shadow: 0 2px 4px rgba(0,0,0,.25); }
+/* a light shine sweeps across progress bars */
+.jobchip .bar span, .jobprog .bar span, .level .bar span { position: relative; overflow: hidden; }
+.jobchip .bar span::after, .jobprog .bar span::after, .level .bar span::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.55) 50%, transparent 70%); transform: translateX(-100%);
+  animation: shine 2.6s ease-in-out infinite; }
+@keyframes shine { 0%, 55% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.levelup { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; pointer-events: none; }
+.levelup .ring { position: absolute; width: 60px; height: 60px; border-radius: 50%; border: 8px solid #F2B632;
+  box-shadow: 0 0 30px #F2B632; animation: ring 1.2s ease-out forwards; }
+@keyframes ring { from { transform: scale(0.2); opacity: 1; } to { transform: scale(9); opacity: 0; } }
+.levelup .banner { background: linear-gradient(#FFE08A, #F2B632); color: #5B3A0A; font-weight: 900; font-size: 26px; padding: 14px 26px;
+  border-radius: 18px; border: 3px solid #B07A12; box-shadow: 0 6px 20px rgba(0,0,0,.25); animation: banner 2.6s cubic-bezier(.34,1.8,.5,1) forwards; }
+@keyframes banner { 0% { transform: scale(0.3); opacity: 0; } 15% { transform: scale(1); opacity: 1; } 80% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.9) translateY(-30px); opacity: 0; } }
+body.shake #app { animation: shake 380ms; }
+@keyframes shake { 0%,100% { transform: none; } 20% { transform: translate(-4px, 2px); } 40% { transform: translate(4px, -2px); } 60% { transform: translate(-3px, -1px); } 80% { transform: translate(2px, 1px); } }
+.settings { display: grid; gap: 10px; margin: 6px 0 14px; }
+.set-row { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 10px; font-weight: 700; }
+.set-row input[type=range] { width: 100%; accent-color: var(--green); }
+.set-row.toggle { grid-template-columns: 1fr auto; }
+.set-row.toggle input { width: 22px; height: 22px; accent-color: var(--green); }
+body.reduce-motion *, body.reduce-motion *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }

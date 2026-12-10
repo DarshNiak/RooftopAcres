@@ -11,6 +11,8 @@ import { expectedYield, planJob } from '../sim/jobs';
 import { daysToReady } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
+import { applySettings, settings } from '../audio/core';
+import { sfx } from '../audio/sfx';
 import { opAllowed, resultState } from '../sim/fields';
 import type { Job, Vehicle } from '../sim/state';
 import type { CropId } from '../data/crops';
@@ -89,6 +91,8 @@ export class Hud {
   /** what the card shows: a field (in which mode) or a vehicle */
   private subject: { k: 'field'; id: number; mode: 'info' | 'confirm' } | { k: 'vehicle'; id: number } | null = null;
   private chipsKey = '';
+  private shownMoney: number | null = null;
+  private moneyAnim = 0;
 
   constructor(private state: () => GameState, private me: string, private act: HudActions) {
     const top = h('div', 'topbar');
@@ -145,7 +149,7 @@ export class Hud {
 
   update() {
     const s = this.state();
-    this.money.innerHTML = `<i class="coin"></i>${fmt(s.money)}`;
+    this.rollMoney(s.money);
     const need = xpToNext(s.progression.level);
     this.level.title = `${s.progression.xp} / ${need} XP`;
     this.level.innerHTML = `⭐ Lv ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
@@ -156,7 +160,13 @@ export class Hud {
 
   get cardSubject() { return this.subject; }
 
+  private cardSound(open: boolean) {
+    const was = this.card.classList.contains('open');
+    if (open !== was) sfx(open ? 'open_card' : 'close_card');
+  }
+
   showField(f: Field | null) {
+    this.cardSound(!!f);
     if (!f) { this.subject = null; this.card.classList.remove('open'); return; }
     this.subject = { k: 'field', id: f.id, mode: 'info' };
     const s = this.state();
@@ -276,6 +286,7 @@ export class Hud {
 
   /** Vehicle card (§7.2): what it is, what it's doing, who drove it last. */
   showVehicle(v: Vehicle | null) {
+    this.cardSound(!!v);
     if (!v) { this.subject = null; this.card.classList.remove('open'); return; }
     this.subject = { k: 'vehicle', id: v.id };
     const s = this.state();
@@ -338,6 +349,50 @@ export class Hud {
     }
   }
 
+  /** Money counter rolls to the new value (§23 Sell: "counter rolls with ka-ching"). */
+  private rollMoney(target: number) {
+    if (this.shownMoney === null || settings.reduceMotion) { this.shownMoney = target; this.money.innerHTML = `<i class="coin"></i>${fmt(target)}`; return; }
+    if (target === this.shownMoney) return;
+    const from = this.shownMoney, t0 = performance.now(), dur = Math.min(1200, 500 + Math.abs(target - from) / 4);
+    cancelAnimationFrame(this.moneyAnim);
+    const stepFn = (now: number) => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - (1 - p) * (1 - p) * (1 - p);
+      const v = Math.round(from + (target - from) * e);
+      this.money.innerHTML = `<i class="coin"></i>${fmt(v)}`;
+      this.money.classList.toggle('rolling', p < 1);
+      if (p < 1) this.moneyAnim = requestAnimationFrame(stepFn); else this.shownMoney = target;
+    };
+    this.shownMoney = target;
+    this.moneyAnim = requestAnimationFrame(stepFn);
+  }
+
+  /** Coins fly from a screen point into the wallet. */
+  flyCoins(x: number, y: number, n: number) {
+    const tgt = this.money.getBoundingClientRect();
+    const tx = tgt.left + 14, ty = tgt.top + tgt.height / 2;
+    for (let i = 0; i < n; i++) {
+      const c = h('i', 'coin flycoin');
+      const ox = (Math.random() - 0.5) * 60, oy = (Math.random() - 0.5) * 40;
+      c.style.left = `${x + ox}px`; c.style.top = `${y + oy}px`;
+      this.root.append(c);
+      const delay = i * 55;
+      setTimeout(() => {
+        c.style.transform = `translate(${tx - x - ox}px, ${ty - y - oy}px) scale(0.7)`;
+        c.style.opacity = '0.9';
+      }, 30 + delay);
+      setTimeout(() => { c.remove(); if (i % 3 === 0) sfx('coin', { gap: 0.03 }); this.money.classList.remove('bump'); void this.money.offsetWidth; this.money.classList.add('bump'); }, 30 + delay + 650);
+    }
+  }
+
+  /** Level-up: golden ring burst + banner (§23 Level up). */
+  levelUp(level: number) {
+    const o = h('div', 'levelup', `<div class="ring"></div><div class="banner">⭐ Farm Level ${level}!</div>`);
+    this.root.append(o);
+    if (!settings.reduceMotion) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 400); }
+    setTimeout(() => o.remove(), 2600);
+    this.level.classList.remove('bump'); void this.level.offsetWidth; this.level.classList.add('bump');
+  }
+
   toast(text: string) {
     const t = h('div', 'toast', text);
     this.toasts.append(t);
@@ -363,6 +418,7 @@ export class Hud {
         <div class="menu-list">
           <button data-k="close" class="primary">▶ Back to the farm</button>
           <button data-k="members">👥 Farmers on this farm (${1 + s.members.length})</button>
+          <button data-k="settings">⚙️ Sound & settings</button>
           <button data-k="home">🏠 Home — switch career</button>
           <button data-k="help">❓ Controls</button>
           <button data-k="about">ℹ️ About this build</button>
@@ -378,11 +434,35 @@ export class Hud {
       if (k === 'home') this.act.home();
       if (k === 'logout') this.act.logout();
       if (k === 'members') { this.openMembers(); return; }
+      if (k === 'settings') { this.openSettings(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M3: plough, sow, watch it grow, harvest with Bill’s Harvest Co. (or your own harvester), fill the silo and sell through Valley Freight on the Market tab.</p>${back}`;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Milestone M4: everything you do now sounds and sparkles — engines, gulls behind the plough, grain streams, coins flying to the wallet, music and birdsong. Sound levels are in ⚙️ Sound & settings.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');
+  }
+
+  /** Sound & settings (§26, the parts that exist so far). */
+  private openSettings() {
+    const sheet = this.menu.querySelector('.sheet')!;
+    const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
+      `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion', label: string) =>
+      `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
+    sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
+      <div class="settings">
+        ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
+        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}
+      </div>
+      <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
+    sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('input', () => {
+      settings[i.dataset.vol as 'music'] = Number(i.value) / 100; applySettings();
+    }));
+    sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('change', () => sfx(i.dataset.vol === 'music' ? 'chime' : 'coin')));
+    sheet.querySelectorAll<HTMLInputElement>('[data-tog]').forEach(i => i.addEventListener('change', () => {
+      settings[i.dataset.tog as 'muted'] = i.checked; applySettings();
+    }));
+    sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
   }
 
   private openMembers(err = '') {

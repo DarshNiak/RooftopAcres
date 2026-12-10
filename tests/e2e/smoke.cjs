@@ -62,10 +62,12 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     check(await page.evaluate(() => window.ra.state.jobs.length) === 1, 'job started');
     check(await page.$('.jobchip') !== null, 'job chip shown');
     await page.evaluate(() => { const s = window.ra.state; for (let i = 0; i < 4000 && s.jobs[0]?.phase !== 'work'; i++) window.ra.step(); window.ra.step(600); });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(900);
+    check(await page.evaluate(() => window.ra.world.fx.ps.length) > 5, 'plough particles (dust/gulls)');
     await page.screenshot({ path: path.join(out, `${r.name}-ploughing.png`) });
     await page.evaluate(() => { for (let i = 0; i < 6000 && window.ra.state.jobs.length; i++) window.ra.step(); });
     await page.waitForTimeout(400);
+    check(await page.evaluate(() => window.ra.world.fx.floaters.length) > 0, 'field-done floater');
     check(await page.evaluate(() => window.ra.state.fields.find(f => f.num === 1).state) === 'PLOUGHED', 'F1 ploughed');
     await page.screenshot({ path: path.join(out, `${r.name}-ploughed.png`) });
     // sow wheat the same way
@@ -122,12 +124,31 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     check(await page.evaluate(() => window.ra.state.trucks.length) === 1, 'freight truck');
     await page.click('.market .close');
     await page.evaluate(() => { for (let i = 0; i < 1000 && window.ra.state.trucks.length; i++) window.ra.step(); });
+    await page.waitForTimeout(250);
+    check(await page.$('.flycoin') !== null, 'coins fly to wallet');
+    await page.screenshot({ path: path.join(out, `${r.name}-sold.png`) });
     const gain = await page.evaluate(m => window.ra.state.money - m, money0);
     check(gain > 1500, 'coins from the sale ' + gain);
     // night look
     await page.evaluate(() => { const w = window.ra.world; window.ra.state.clock.minute = 22 * 60; w.cam.x = 520; w.cam.y = 720; w.dirty = true; });
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, `${r.name}-night.png`) });
+
+    // sound & settings sheet
+    await openMenu(page);
+    await page.click('[data-k=settings]');
+    await page.waitForSelector('.settings input[type=range]');
+    await page.screenshot({ path: path.join(out, `${r.name}-settings.png`) });
+    await page.click('[data-tog=reduceMotion]');
+    check(await page.evaluate(() => document.body.classList.contains('reduce-motion')), 'reduce motion toggles');
+    await page.click('[data-tog=reduceMotion]');
+    await page.click('[data-k2=back]');
+    await page.click('[data-k=close]');
+    // level-up burst
+    await page.evaluate(() => window.ra.hud.levelUp(3));
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(out, `${r.name}-levelup.png`) });
+    await page.waitForTimeout(2400);
 
     // add a member
     await openMenu(page);

@@ -36,7 +36,14 @@ farmyard silo when its tank is full and pours the grain in. The **Market** tab s
 24-day chart; **Sell** loads a Valley Freight truck that drives to town and pays 95% on arrival. Day/night lighting,
 headlights, farm XP and levels. First harvest → coins takes about 7½ minutes.
 
-Next: M4 juice & audio.
+Milestone **M4 (juice & audio, pass 1)**: dust, chaff, seed and exhaust particles, gulls following the plough,
+wind waves over ripe crops, sparkles when crops sprout or ripen, floating "+XP" and harvest numbers, a rolling coin
+counter with coins flying into the wallet, a golden level-up burst, springy buttons with a tick and haptic. All
+sound is synthesised in the browser: engine loops (Old Rusty coughs and backfires) with implement layers, ~30
+effects, wind/birds/crickets/owl ambience and a generative seasonal soundtrack plus a menu theme. Levels and
+"reduce motion" live in ☰ → ⚙️ Sound & settings.
+
+Next: M5 economy & progression.
 
 ## Develop
 ```bash

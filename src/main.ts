@@ -14,6 +14,19 @@ import { drainEvents } from './sim/events';
 import { MACHINES } from './data/machines';
 import { GOODS } from './data/goods';
 import { fmt } from './render/world';
+import { haptic } from './audio/core';
+import { sfx } from './audio/sfx';
+import { setMusicMode } from './audio/music';
+import { stopEngines } from './audio/engines';
+import { Juice } from './juice';
+
+// ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
+document.addEventListener('pointerdown', e => {
+  const b = (e.target as Element | null)?.closest?.('button, .chip, [role=button]');
+  if (!b || (b as HTMLButtonElement).disabled) return;
+  sfx(b.closest('.tabs, nav') ? 'tab' : 'click');
+  haptic(8);
+}, { capture: true });
 
 // ---- device detection (§3.2): body.touch / body.portrait drive the layout
 const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
@@ -71,6 +84,7 @@ async function boot() {
   }
   app.append(menu.root);
   menu.show();
+  setMusicMode('menu');
 }
 
 // ---------------------------------------------------------------- game
@@ -103,6 +117,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   const leave = async (logout: boolean) => {
     clearInterval(saveTimer);
     await save();
+    stopEngines(); setMusicMode('off');
     if (logout) accounts.logout(); else accounts.setLastFarm(null);
     location.reload();
   };
@@ -114,10 +129,11 @@ function startGame(initial: GameState, rev: number, me: string) {
     closeCard: () => select(null),
     home: () => void leave(false),
     logout: () => void leave(true),
-    command: c => new Promise(done => pending.push({ c, done })),
+    command: c => new Promise(done => pending.push({ c, done: r => { if (r) { sfx('error'); haptic(30); } done(r); } })),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
   });
   app.append(hud.root);
+  const juice = new Juice(world, hud, getState, me);
 
   function select(num: number | null) {
     world.selectedField = num;
@@ -148,6 +164,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   // ---- sim events → paint, toasts (§21.6 juice)
   const handleEvents = () => {
     for (const e of drainEvents()) {
+      try { juice.onEvent(e); } catch (err) { console.warn('juice', err); }
       if (e.k === 'cells') world.paintCells(e.fieldId, e.cells);
       else if (e.k === 'jobStart') world.dirty = true;
       else if (e.k === 'fieldDone') {
@@ -177,7 +194,7 @@ function startGame(initial: GameState, rev: number, me: string) {
       else if (e.k === 'overflow') hud.toast(`Silo full — sold ${fmt(e.litres)} L extra for ${fmt(e.coins)} coins`);
       else if (e.k === 'sold') { hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
       else if (e.k === 'truck') hud.update();
-      else if (e.k === 'levelUp') { hud.toast(`⭐ Farm Level ${e.level}!`); hud.update(); }
+      else if (e.k === 'levelUp') hud.update();
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
     }
   };
@@ -185,7 +202,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   window.addEventListener('resize', () => world.resize());
 
   // ---- loop: fixed 10 Hz sim, render only when something changed (§2 idle throttling)
-  let acc = 0, last = performance.now(), lastMinute = -1, lastRefresh = 0;
+  let acc = 0, last = performance.now(), lastMinute = -1, lastRefresh = 0, lastAmbient = 0;
   function frame(now: number) {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -201,7 +218,10 @@ function startGame(initial: GameState, rev: number, me: string) {
         handleEvents();
       }
       world.alpha = acc / TICK_MS;
+      juice.update(dt);
       if (state.jobs.length || world.animating) { world.dirty = true; }
+      // wind over ripe crops / waves: keep it alive at ~20 fps when nothing else moves
+      else if (world.ambientMotion && now - lastAmbient > 50) { lastAmbient = now; world.dirty = true; }
       world.updateFollow(dt);
       if (now - lastRefresh > 250) { lastRefresh = now; hud.refresh(); }
       const minute = Math.floor(state.clock.minute);
@@ -215,7 +235,7 @@ function startGame(initial: GameState, rev: number, me: string) {
   document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
 
   // handy in the console while developing
-  (window as any).ra = { get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)
