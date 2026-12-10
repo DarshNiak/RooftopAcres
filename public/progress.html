@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooftop Acres — Project progress</title>
+<!--
+  Project progress dashboard. Open this file directly in a browser (no server needed),
+  or at <site>/progress.html once deployed. Update the PROJECT object below after each milestone.
+-->
+<style>
+  :root {
+    --bg: #F4ECDA; --panel: #FFF9EC; --line: #E3D3B4; --outline: #8A6A45; --text: #3E2F22; --muted: #7A6650;
+    --green: #4E9A3C; --green-soft: #E4F1DC; --amber: #C98A12; --amber-soft: #FBEFCF; --blue: #3E7FB8; --blue-soft: #E1EDF7;
+    --grey-soft: #EFE7D8; --red: #B9472F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 34px 0 12px; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .links a { display: inline-block; margin-left: 8px; padding: 7px 12px; border: 1.5px solid var(--outline); border-radius: 10px; background: var(--panel); text-decoration: none; color: var(--text); font-weight: 600; font-size: 14px; }
+  .panel { background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; }
+
+  /* headline */
+  .hero { display: grid; grid-template-columns: 1.2fr 2fr; gap: 16px; }
+  .overall { padding: 18px 20px; }
+  .overall .big { font-size: 46px; font-weight: 800; line-height: 1; }
+  .overall .big small { font-size: 18px; color: var(--muted); font-weight: 600; }
+  .overall p { margin: 8px 0 14px; color: var(--muted); }
+  .segments { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; }
+  .segments span { height: 14px; border-radius: 3px; background: var(--grey-soft); }
+  .segments span.done { background: var(--green); }
+  .segments span.next { background: repeating-linear-gradient(45deg, var(--amber-soft), var(--amber-soft) 4px, #F3DC9F 4px, #F3DC9F 8px); border: 1px solid var(--amber); }
+  .seglabels { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; font-size: 10px; color: var(--muted); text-align: center; margin-top: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tile { padding: 12px 14px; }
+  .tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+  .tile .v { font-size: 24px; font-weight: 800; margin-top: 2px; }
+  .tile .n { font-size: 12.5px; color: var(--muted); }
+
+  /* phases + milestones */
+  .phase { margin-top: 18px; }
+  .phase-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+  .phase-head h3 { margin: 0; font-size: 15px; }
+  .phase-head .p { font-size: 12.5px; color: var(--muted); }
+  .ms { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; margin-bottom: 8px; }
+  .ms .id { font-weight: 800; font-size: 20px; color: var(--muted); }
+  .ms.done .id { color: var(--green); }
+  .ms.next .id { color: var(--amber); }
+  .ms h4 { margin: 0; font-size: 16px; }
+  .ms .one { margin: 3px 0 0; }
+  .ms details { margin-top: 8px; font-size: 13.5px; }
+  .ms summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .ms ul { margin: 6px 0 0; padding-left: 18px; }
+  .ms li { margin: 2px 0; }
+  .ms .when { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .ms .when b { color: var(--text); }
+  .chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .chip.done { background: var(--green-soft); color: var(--green); }
+  .chip.next { background: var(--amber-soft); color: var(--amber); }
+  .chip.planned { background: var(--grey-soft); color: var(--muted); }
+  .ms.planned { opacity: 0.88; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+  .ok { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 700; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .list { padding: 6px 4px; }
+  .list .item { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .list .item:last-child { border-bottom: none; }
+  .list .item b { display: block; }
+  .list .item span { color: var(--muted); font-size: 13.5px; }
+  code { font-size: 12.5px; background: var(--grey-soft); padding: 1px 5px; border-radius: 5px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 820px) {
+    .hero, .two { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .ms { grid-template-columns: 1fr; gap: 6px; }
+    .links a { margin: 6px 8px 0 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+// ---------------------------------------------------------------------------
+// PROJECT DATA — the only part to edit when progress changes.
+// status: 'done' | 'next' | 'planned'
+// ---------------------------------------------------------------------------
+const PROJECT = {
+  name: 'Rooftop Acres',
+  version: '0.3.0-m3',
+  updated: '2026-12-10',
+  live: 'https://darshniak.github.io/RooftopAcres/',
+  repo: 'https://github.com/DarshNiak/RooftopAcres',
+  stats: [
+    { k: 'Milestones', v: '4 / 15', n: 'M0–M3 done · M4 next' },
+    { k: 'Unit tests', v: '39 ✓', n: '6 files · sim, map, jobs, harvest, accounts' },
+    { k: 'Browser test', v: '3 ✓', n: 'iPhone portrait · landscape · desktop' },
+    { k: 'Game code', v: '4.2k', n: 'lines of TypeScript (+0.7k tests)' },
+    { k: 'Download size', v: '41 KB', n: 'gzipped JS + CSS · budget 400 KB' },
+    { k: 'Commits', v: '7', n: 'auto-deployed to GitHub Pages' },
+  ],
+  phases: [
+    { name: 'Core farming loop', note: 'plough → sow → grow → harvest → sell', ms: ['M0', 'M1', 'M2', 'M3'] },
+    { name: 'Feel & economy', note: 'make it satisfying, give money a purpose, never lose progress', ms: ['M4', 'M5', 'M6'] },
+    { name: 'Together', note: 'feel friends when they are away, then play live', ms: ['M7', 'M8'] },
+    { name: 'More farm', note: 'animals, products, helpers, late game', ms: ['M9', 'M10', 'M11', 'M12'] },
+    { name: 'Polish & release', note: 'story, music, seasons → 1.0', ms: ['M13', 'M14'] },
+  ],
+  milestones: [
+    { id: 'M0', name: 'Skeleton', status: 'done',
+      one: 'Project setup, the valley map, iso camera, phone/PC layouts, installable app, auto-deploy.',
+      when: 'Map visible & smooth on phone/PC, deployed',
+      got: ['Willowbrook Valley: 26 fields, roads, river & bridge, farmyard, co-op, mill, town', 'Pan / pinch / zoom / rotate on touch and mouse, keyboard on PC',
+        'Portrait + landscape HUD, PWA install + offline cache', 'GitHub Actions → gh-pages on every push',
+        'Extra (your request): username + 4-digit PIN login, multiple careers, owner adds farmers by username, Home / Log out'] },
+    { id: 'M1', name: 'Fields & coverage', status: 'done',
+      one: 'Field states, a 2 m coverage grid, and soil that changes colour as it is worked.',
+      when: 'Cells paint, states transition',
+      got: ['States: stubble, cultivated, ploughed, sown, growing ×3, ready, grass', 'Per-cell coverage painting behind the tool', '✨ Perfect coverage tracked per field'] },
+    { id: 'M2', name: 'Vehicles & auto-drive', status: 'done',
+      one: 'Old Rusty and his tools, road routing, lane planning, auto-drive jobs, confirm sheet, follow camera.',
+      when: 'Full plough → sow loop on F1 by tap',
+      got: ['Box-model tractor, plough, seeder, trailer', 'Road graph routing (over the bridge), boustrophedon lanes with headland turns, pure-pursuit steering',
+        'Jobs: hitch the right tool → drive → work → park at the gate', 'Confirm sheet (machines, time, cost), job chips, vehicle card, follow camera'] },
+    { id: 'M3', name: 'Growth, harvest, storage, selling', status: 'done',
+      one: 'Crops grow, day/night, contractor + own harvester, grain into the silo, Valley Freight, Market screen.',
+      when: 'First harvest → coins in < 10 min',
+      got: ['Growth stages (wheat 3 game days ≈ 36 real min); starter wheat on F2 nearly ripe',
+        "Bill's Harvest Co. contractor (keeps 25%) and own-harvester jobs with silo trips", 'Grain stream into the 40 000 L silo, overflow auto-sold',
+        'Daily prices (random walk + seasons), 24-day chart, sell slider, Valley Freight truck', 'Farm XP & levels, day/night lighting with headlights'] },
+    { id: 'M4', name: 'Juice & audio, pass 1', status: 'next',
+      one: 'Particles, floating numbers, rolling counters, springy buttons, engine sounds, SFX, ambience, menu theme.',
+      when: 'Every M1–M3 action has its feedback (PRD §23)' },
+    { id: 'M5', name: 'Economy & progression', status: 'planned',
+      one: 'Shop for machines, buying fields, loans, upkeep, finance, level-up unlock cards, order board, Quick Jobs.',
+      when: 'Play from level 1 to 5 coherently' },
+    { id: 'M6', name: 'Save system', status: 'planned',
+      one: 'Backups, offline catch-up (the farm grows while you are away), export/import, My Farms, migrations.',
+      when: 'Close/reopen anytime; offline growth works' },
+    { id: 'M7', name: 'Presence', status: 'planned',
+      one: '"While you were away" replay, journal, field signs, work traces, nameplates, keepsakes, gifts & thanks.',
+      when: '"While you were away" works across two browsers' },
+    { id: 'M8', name: 'Multiplayer', status: 'planned',
+      one: 'Real-time co-op by join code: shared farm, sync checks, live avatars & emotes, Big Jobs together.',
+      when: 'Two phones farm together; guest continues solo later' },
+    { id: 'M9', name: 'Livestock', status: 'planned',
+      one: 'Pens and animals: feed, collect, pet, name; grass mowing, baling, silage; telehandler for bales.',
+      when: 'Level 6–10 content' },
+    { id: 'M10', name: 'Production', status: 'planned',
+      one: 'Mill, bakery, dairy, oil mill, sugar, spinnery, jam kitchen; pallets; auto-sell.',
+      when: 'Level 9–16 content' },
+    { id: 'M11', name: 'Workers & routines', status: 'planned',
+      one: 'Hire workers, assign tasks, set routines so the farm can largely run itself.',
+      when: 'Farm can be largely automated' },
+    { id: 'M12', name: 'Late-game content', status: 'planned',
+      one: 'Big machines, potatoes, beets, strawberries, farm shop, house upgrades, decorations, Farm Book, Valley Legend.',
+      when: 'Full career defined' },
+    { id: 'M13', name: 'Album, titles, credits, tutorial', status: 'planned',
+      one: 'Photo album, weekly fun titles, story intro, guided first 10 minutes with Grandpa Ike, credits.',
+      when: 'New-player experience polished' },
+    { id: 'M14', name: 'Music & polish', status: 'planned',
+      one: 'Generative music, snow & autumn, weather, performance pass, accessibility, balance tuning.',
+      when: 'Release 1.0' },
+  ],
+  measures: [
+    { what: 'First harvest → coins (new career)', got: '7.4 min', target: '< 10 min', ok: true },
+    { what: 'Coins from the first harvest', got: '+2 142', target: '≈ +2 000', ok: true },
+    { what: 'Wheat growth time', got: '36 real min', target: '3 game days = 36 min', ok: true },
+    { what: 'Valley Freight trip to town', got: '37 s', target: '20–40 s', ok: true },
+    { what: 'Plough Field 1 with Old Rusty', got: '4 m 45 s', target: '≈ 2 m 50 s', ok: false },
+    { what: 'Ploughing coverage', got: '> 99 % (Perfect)', target: 'no gaps', ok: true },
+    { what: 'Download size (gzipped)', got: '41 KB', target: '< 400 KB', ok: true },
+    { what: 'Console errors in browser test', got: '0', target: '0', ok: true },
+  ],
+  decisions: [
+    { t: 'Manual driving (joystick / WASD)', d: 'Designed in the PRD (§7.4) but not in any milestone. Fits naturally with M4.' },
+    { t: 'Ploughing feels slow?', d: 'F1 takes ~4¾ min vs the PRD estimate ~2¾. Can raise work speed or tune turns.' },
+    { t: 'M4 or M5 next?', d: 'M4 = sounds & effects. M5 = Shop & buying fields, which gives harvest money a use sooner.' },
+    { t: 'Tutorial says “Cultivate” first', d: 'No cultivator is owned at the start; suggest changing the step to “Plough”.' },
+  ],
+  extras: [
+    { t: 'Accounts & careers', d: 'Username + 4-digit PIN, many careers, owner invites by username (PRD amendment §18.2a).' },
+    { t: 'Ploughed as its own state', d: 'Ploughed and cultivated are both ready to sow; the PRD mixed the two.' },
+    { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
+  ],
+  commits: [
+    ['2026-12-10', 'M3: growth, harvest, silo, market and Valley Freight'],
+    ['2026-12-10', 'M1+M2: fields, machines and auto-drive jobs'],
+    ['2026-12-10', 'Login (username + 4-digit PIN), careers with owner/members, autosave'],
+    ['2026-12-10', 'M0 skeleton: valley map, iso camera, HUD shell, PWA, deploy workflow'],
+    ['2026-12-10', 'PRD uploaded'],
+  ],
+};
+
+// ---------------------------------------------------------------------------
+// rendering
+// ---------------------------------------------------------------------------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const P = PROJECT;
+const byId = Object.fromEntries(P.milestones.map(m => [m.id, m]));
+const done = P.milestones.filter(m => m.status === 'done').length;
+const pct = Math.round((done / P.milestones.length) * 100);
+const next = P.milestones.find(m => m.status === 'next');
+const label = { done: 'Done', next: 'Next up', planned: 'Planned' };
+
+const msHtml = m => `
+  <div class="ms panel ${m.status}">
+    <div class="id">${m.id}</div>
+    <div>
+      <h4>${esc(m.name)}</h4>
+      <p class="one">${esc(m.one)}</p>
+      <div class="when">Done when: <b>${esc(m.when)}</b></div>
+      ${m.got ? `<details><summary>What was delivered (${m.got.length})</summary><ul>${m.got.map(g => `<li>${esc(g)}</li>`).join('')}</ul></details>` : ''}
+    </div>
+    <div><span class="chip ${m.status}">${label[m.status]}</span></div>
+  </div>`;
+
+document.getElementById('app').innerHTML = `
+  <header>
+    <div>
+      <h1>🌾 ${esc(P.name)} — project progress</h1>
+      <p class="sub">Version ${esc(P.version)} · updated ${esc(P.updated)} · ${P.milestones.length} milestones from the PRD (§31)</p>
+    </div>
+    <div class="links"><a href="${P.live}">▶ Play the live game</a><a href="${P.repo}">Repository</a></div>
+  </header>
+
+  <section class="hero">
+    <div class="overall panel">
+      <div class="big">${pct}% <small>of milestones</small></div>
+      <p>${done} of ${P.milestones.length} done${next ? ` · next: <b>${next.id} ${esc(next.name)}</b>` : ''}</p>
+      <div class="segments">${P.milestones.map(m => `<span class="${m.status}" title="${m.id} ${esc(m.name)}"></span>`).join('')}</div>
+      <div class="seglabels">${P.milestones.map(m => `<span>${m.id.slice(1)}</span>`).join('')}</div>
+    </div>
+    <div class="tiles">${P.stats.map(s => `<div class="tile panel"><div class="k">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="n">${esc(s.n)}</div></div>`).join('')}</div>
+  </section>
+
+  <h2>Milestones</h2>
+  ${P.phases.map(ph => {
+    const list = ph.ms.map(id => byId[id]);
+    const d = list.filter(m => m.status === 'done').length;
+    return `<div class="phase">
+      <div class="phase-head"><h3>${esc(ph.name)}</h3><span class="p">${d}/${list.length} done · ${esc(ph.note)}</span></div>
+      ${list.map(msHtml).join('')}
+    </div>`;
+  }).join('')}
+
+  <h2>Measured vs. PRD targets</h2>
+  <div class="panel"><table>
+    <thead><tr><th>What</th><th>Now</th><th>PRD target</th><th></th></tr></thead>
+    <tbody>${P.measures.map(m => `<tr><td>${esc(m.what)}</td><td class="num">${esc(m.got)}</td><td class="num">${esc(m.target)}</td><td class="${m.ok ? 'ok' : 'warn'}">${m.ok ? '✓ on target' : '⚠ to tune'}</td></tr>`).join('')}</tbody>
+  </table></div>
+
+  <div class="two">
+    <div><h2>Open decisions</h2><div class="panel list">${P.decisions.map(x => `<div class="item"><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div>`).join('')}</div></div>
+    <div><h2>Changes vs. the PRD</h2><div class="panel list">${P.extras.map(x => `<div class="item"><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div>`).join('')}</div></div>
+  </div>
+
+  <h2>Recent commits</h2>
+  <div class="panel"><table><tbody>${P.commits.map(c => `<tr><td class="num">${esc(c[0])}</td><td>${esc(c[1])}</td></tr>`).join('')}</tbody></table></div>
+
+  <footer>Edit the <code>PROJECT</code> object at the top of <code>public/progress.html</code> to update this page. A Game by RTE.</footer>
+`;
+</script>
+</body>
+</html>

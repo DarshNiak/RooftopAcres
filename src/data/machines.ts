@@ -34,7 +34,7 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
   // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
   { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
-  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 16, price: 0, upkeep: 0, unlock: 1, length: 7.5, npc: true },
+  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, unlock: 1, length: 7.5, npc: true },
   { ...I('p_small', 'Plough 3 m', 'plough', 3, 60, 3.5, 0, 1, 'Ironoak', 2.8), sellFloor: 800 },
   I('p_mid', 'Plough 5 m', 'plough', 5, 120, 4.0, 18000, 6, 'Ironoak', 3.4),
   I('p_big', 'Plough 8 m', 'plough', 8, 200, 4.2, 42000, 11, 'Ironoak', 4.0),
