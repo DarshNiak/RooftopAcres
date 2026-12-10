@@ -100,7 +100,7 @@
 // ---------------------------------------------------------------------------
 const PROJECT = {
   name: 'Rooftop Acres',
-  version: '0.6.0',
+  version: '0.6.1',
   updated: '2026-12-10',
   live: 'https://darshniak.github.io/RooftopAcres/',
   repo: 'https://github.com/DarshNiak/RooftopAcres',
@@ -109,7 +109,7 @@ const PROJECT = {
     { k: 'Unit tests', v: '60 ✓', n: '10 files · sim, jobs, harvest, driving, economy, daily, deliveries' },
     { k: 'Browser test', v: '3 ✓', n: 'iPhone portrait · landscape · desktop' },
     { k: 'Game code', v: '8.2k', n: 'lines of TypeScript (+0.9k tests)' },
-    { k: 'Download size', v: '215 KB', n: 'gzipped JS + CSS incl. 3D engine · budget 400 KB' },
+    { k: 'Download size', v: '222 KB', n: 'gzipped JS + CSS incl. 3D engine · budget 400 KB' },
     { k: 'Commits', v: '15', n: 'auto-deployed to GitHub Pages' },
   ],
   phases: [
@@ -160,7 +160,7 @@ const PROJECT = {
       got: ['🎮 Drive from any vehicle card: chase camera, round steering wheel + gas/brake pedals on phone, WASD + keys on PC',
         'Light physics: momentum, turning circles, reverse, bumps off trees, fences, sheds, river and other machines',
         'Hitch / unhitch, raise / lower, equipment on/off, seed picker; work fields by hand (2–3 min starter jobs)',
-        'Hand-driven: +25% XP and easier Perfect; hired drivers (auto) from Level 2 with a wage, can carry on a job you left',
+        'Hand-driven: +25% XP and easier Perfect; hired drivers (auto) from the start with a wage, can carry on a job you left',
         'Shop (buy & sell machines), Land (buy fields), Finance (loan, upkeep, interest, 12-day chart), Level sheet with unlocks',
         'Orders: load a trailer at the silo, drive to Mill / Co-op / town; ⭐ driving score from bumps and a tip',
         'Daily: 3 tasks that pay out, a chest, gentle streak with a grace day, weekly market event, “Coming up” panel'] },
@@ -207,6 +207,7 @@ const PROJECT = {
     { t: 'Tutorial says “Cultivate” first', d: 'No cultivator is owned at the start; suggest changing the step to “Plough”.' },
   ],
   extras: [
+    { t: 'M5.1A polish (your requests)', d: 'Auto drive from Level 1 · cruise control · hide HUD (phone) / hide controls (laptop) · game-style wheel, pedals, buttons and speed gauge · detailed machines with a model per tool · lighter driving camera.' },
     { t: 'Accounts & careers', d: 'Username + 4-digit PIN, many careers, owner invites by username (PRD amendment §18.2a).' },
     { t: 'Ploughed as its own state', d: 'Ploughed and cultivated are both ready to sow; the PRD mixed the two.' },
     { t: 'Switched to real 3D (M4.5)', d: 'The PRD planned 2D iso art. The whole world is now three.js 3D; sim, HUD, audio and saves unchanged. Procedural models, no asset downloads.' },
@@ -216,6 +217,8 @@ const PROJECT = {
     { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
   ],
   commits: [
+    ['2026-12-10', 'M5.1A: cruise control, hide-UI, new controls & machine models, smoother driving'],
+    ['2026-12-10', 'Fix: hand-driven field work paints the field'],
     ['2026-12-10', 'M5: drive it yourself + economy + daily hooks'],
     ['2026-12-10', 'Plan: driving-first design direction (v0.6)'],
     ['2026-12-10', 'M4.5: 3D renderer (three.js)'],

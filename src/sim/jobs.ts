@@ -14,8 +14,8 @@ import { fieldGate, pathLength, route } from './nav';
 import type { Field, FarmerId, GameState, Job, PathPt, Vec, Vehicle } from './state';
 import { attach, byId, detach, drive, hitchPoint, pullImplement, trailOf } from './vehicles';
 
-/** Hired drivers (§1a.3): from Farm Level 2, paid per game hour of work. */
-export const DRIVER_LEVEL = 2;
+/** Hired drivers (§1a.3): available from the start (M5.1A), paid per 30 s of work. */
+export const DRIVER_LEVEL = 1;
 export const DRIVER_WAGE = 15;
 /** Wage for a job of `eta` real seconds at 1× (1 game hour = 30 real seconds). */
 export function driverWage(eta: number): number { return Math.max(1, Math.ceil(eta / 30)) * DRIVER_WAGE; }

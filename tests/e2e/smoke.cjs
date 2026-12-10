@@ -187,6 +187,15 @@ async function openMenu(page) { await page.click('.topbar .icon-btn'); await pag
     const x1 = await page.evaluate(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').pos);
     check(Math.hypot(x1.x - x0.x, x1.y - x0.y) > 0.5, 'tractor drives by hand');
     await page.screenshot({ path: path.join(out, `${r.name}-driving.png`) });
+    // M5.1A: cruise control holds speed with no pedal; the eye button hides HUD (phone) or controls (laptop)
+    await page.click('.pedals .cruise');
+    await page.waitForTimeout(2500);
+    check(await page.evaluate(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').speed) > 0.8, 'cruise control drives');
+    await page.click('.pedals .cruise');
+    await page.click('.dhide');
+    check(await page.evaluate(() => document.body.classList.contains('drive-clean') || document.body.classList.contains('drive-noctl')), 'hide UI while driving');
+    await page.screenshot({ path: path.join(out, `${r.name}-driving-clean.png`) });
+    await page.click('.dhide');
     await page.click('.dexit');
     await page.waitForTimeout(400);
     check(await page.evaluate(() => !document.body.classList.contains('driving') && !window.ra.state.vehicles.find(v => v.model === 't_rusty').drive), 'exit drive mode');

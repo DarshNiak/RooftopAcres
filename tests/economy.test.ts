@@ -88,6 +88,6 @@ describe('unlocks (§15.2)', () => {
   it('every early level has something to look forward to', () => {
     for (let l = 2; l <= 12; l++) expect(unlocksAt(l).length, `level ${l}`).toBeGreaterThan(0);
     expect(nextUnlock(1)!.level).toBe(2);
-    expect(unlocksAt(2).some(u => u.id === 'drivers')).toBe(true);
+    expect(unlocksAt(2).some(u => u.id === 'drivers')).toBe(false); // hired drivers from the start (M5.1A)
   });
 });

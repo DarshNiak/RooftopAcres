@@ -13,6 +13,17 @@ import { detailTexture, maxAniso, noiseTexture, patch } from './textures';
 
 const FT = 4; // texture px per metre
 const LAYERS = 14;
+/** Shell layers in draw order, spread out so any first n of them cover the full height evenly
+ *  (lets the chase camera draw fewer layers without the crop looking shorter). */
+const ORDER: number[] = (() => {
+  const out = [LAYERS - 1, 0];
+  while (out.length < LAYERS) {
+    let best = -1, bd = -1;
+    for (let i = 0; i < LAYERS; i++) if (!out.includes(i)) { const d = Math.min(...out.map(o => Math.abs(o - i))); if (d > bd) { bd = d; best = i; } }
+    out.push(best);
+  }
+  return out;
+})();
 
 // ---- state textures, shared between fields with the same look, LRU by pixels
 const texCache = new Map<string, { t: CanvasTexture; px: number; used: number; refs: number }>();
@@ -114,8 +125,8 @@ export class Fields3D {
     soil.receiveShadow = true;
     // ---- crop shells: LAYERS stacked quads; height and look come from uniforms
     const pos: number[] = [], lay: number[] = [], nrm: number[] = [], idx: number[] = [];
-    for (let i = 0; i < LAYERS; i++) {
-      const L = (i + 1) / LAYERS, k = i * 4;
+    for (let j = 0; j < LAYERS; j++) {
+      const L = (ORDER[j] + 1) / LAYERS, k = j * 4;
       pos.push(r.x, 0, r.y, r.x + r.w, 0, r.y, r.x + r.w, 0, r.y + r.h, r.x, 0, r.y + r.h);
       lay.push(L, L, L, L); nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
       idx.push(k, k + 2, k + 1, k, k + 3, k + 2);
@@ -125,6 +136,7 @@ export class Fields3D {
     sg.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
     sg.setAttribute('aLayer', new BufferAttribute(new Float32Array(lay), 1));
     sg.setIndex(idx);
+    sg.setDrawRange(0, this.layers * 6);
     sg.boundingSphere = new Sphere(new Vector3(r.x + r.w / 2, 0.5, r.y + r.h / 2), Math.hypot(r.w, r.h) / 2 + 2);
     const su = {
       uRect: rect, maskMap: { value: mask }, noiseMap: { value: noiseTexture() }, uTime: time, uFade: fade, uMaxH: { value: 0 }, uPend: { value: 0 },
@@ -213,4 +225,12 @@ export class Fields3D {
   }
 
   setTime(t: number, fadeDist: number) { time.value = t; fade.value = fadeDist; }
+  /** How many crop layers to draw (fewer = less overdraw when the camera is low over a field). */
+  setLayers(n: number) {
+    n = Math.max(4, Math.min(LAYERS, n));
+    if (n === this.layers) return;
+    this.layers = n;
+    for (const o of this.objs.values()) o.shell.geometry.setDrawRange(0, n * 6);
+  }
+  private layers = LAYERS;
 }

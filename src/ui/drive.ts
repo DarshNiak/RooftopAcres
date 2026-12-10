@@ -1,12 +1,13 @@
-// Hand-drive controls (§7.4a / §1a.2). Phone: a round steering wheel you rotate,
-// accelerate + brake pedals, and big buttons for hitch, raise/lower and equipment
-// on/off. PC: W/S (or ↑/↓) pedals, A/D (or ←/→) steer, Q hitch, E raise/lower,
-// R equipment, F exit, C camera.
+// Hand-drive controls (§7.4a / §1a.2, restyled in M5.1A). Phone: a steering wheel you
+// rotate, gas and brake pedals, round buttons for hitch, raise/lower, equipment on/off,
+// seed, load and deliver, cruise control, and an eye button that hides the farm HUD.
+// PC: W/S (or ↑/↓) pedals, A/D (or ←/→) steer, X cruise, Q hitch, E raise/lower,
+// R equipment, T seed, L load, G deliver, C camera, H hide the on-screen controls, F exit.
 import type { Command } from '../sim/commands';
 import type { GameState, Vehicle } from '../sim/state';
 import { MACHINES, OP_VERB } from '../data/machines';
 import { CROP_LIST, CROPS, type CropId } from '../data/crops';
-import { hitchable, needsPower, toolOf } from '../sim/manual';
+import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
 import { fmt } from '../render/world';
 import { DROP_NAME, dropAt, nearSilo, trailerOf } from '../sim/deliveries';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
@@ -22,21 +23,94 @@ const h = (tag: string, cls = '', html = '') => { const e = document.createEleme
 
 /** Full lock is this many degrees of wheel turn either way. */
 const LOCK = 160;
+/** The gauge reads 0…GAUGE km/h over a 240° sweep. */
+const GAUGE = 40;
+
+// line icons (24 × 24, drawn with currentColor)
+const svg = (d: string, extra = '') => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" ${extra}>${d}</svg>`;
+const ICON = {
+  hitch: svg('<path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/>'),
+  lower: svg('<path d="M12 3v11"/><path d="M7 9.5l5 5 5-5"/><path d="M4 20h16"/>'),
+  raise: svg('<path d="M12 20V9"/><path d="M7 13.5l5-5 5 5"/><path d="M4 4h16"/>'),
+  power: svg('<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>'),
+  seed: svg('<path d="M12 21v-8"/><path d="M12 13C12 8 8.5 5.5 4 5.5c0 4.5 3.5 7.5 8 7.5z"/><path d="M12 15c0-4 3-6.5 7.5-6.5 0 3.5-2.5 6.5-7.5 6.5z"/>'),
+  load: svg('<path d="M3.5 14h17l-1.5 6h-14z"/><path d="M12 3v8"/><path d="M8 7.5l4 4 4-4"/>'),
+  deliver: svg('<path d="M5 21V3.5"/><path d="M5 4h12l-2.5 4 2.5 4H5"/>'),
+  exit: svg('<path d="M13.5 4H6v16h7.5"/><path d="M10 12h10"/><path d="M17 9l3 3-3 3"/>'),
+  cam: svg('<rect x="3" y="7" width="12.5" height="10" rx="2.2"/><path d="M15.5 11l5-3v8l-5-3"/>'),
+  eye: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3.5 3.5l17 17"/>'),
+  cruise: svg('<path d="M4 16.5a8 8 0 1 1 16 0"/><path d="M12 16.5l4.2-5"/><circle cx="12" cy="16.5" r="1.3"/>'),
+  wheel: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 12h6M14.5 12h6M12 14.5v6"/>'),
+};
+
+/** Steering wheel: leather rim with grip notches, three spokes, a metal hub with the leaf badge. */
+function wheelSvg(): string {
+  const notches = Array.from({ length: 28 }, (_, i) => {
+    const a = (i / 28) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    return `<line x1="${(100 + c * 76).toFixed(1)}" y1="${(100 + s * 76).toFixed(1)}" x2="${(100 + c * 92).toFixed(1)}" y2="${(100 + s * 92).toFixed(1)}"/>`;
+  }).join('');
+  const spoke = (deg: number) => `<path transform="rotate(${deg} 100 100)" d="M88 100 L80 176 Q100 182 120 176 L112 100 Z"/>`;
+  return `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <radialGradient id="ra-rim" cx="50%" cy="35%" r="65%"><stop offset="0" stop-color="#6A615A"/><stop offset=".7" stop-color="#34302C"/><stop offset="1" stop-color="#1E1B18"/></radialGradient>
+      <linearGradient id="ra-hub" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F6F7"/><stop offset=".55" stop-color="#B9C0C6"/><stop offset="1" stop-color="#7C858C"/></linearGradient>
+      <linearGradient id="ra-spoke" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4C4540"/><stop offset="1" stop-color="#2A2622"/></linearGradient>
+    </defs>
+    <g class="rot">
+      <circle cx="100" cy="100" r="84" fill="none" stroke="#151210" stroke-width="27" opacity=".55" transform="translate(0 3)"/>
+      <g fill="url(#ra-spoke)" stroke="#1B1815" stroke-width="2">${spoke(0)}${spoke(122)}${spoke(238)}</g>
+      <circle cx="100" cy="100" r="84" fill="none" stroke="url(#ra-rim)" stroke-width="22"/>
+      <g stroke="rgba(0,0,0,.42)" stroke-width="2.2" stroke-linecap="round">${notches}</g>
+      <path d="M38 64 A76 76 0 0 1 162 64" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="4" stroke-linecap="round"/>
+      <rect x="93" y="7" width="14" height="18" rx="4" fill="#F2B632" stroke="#8A5A0A" stroke-width="2"/>
+      <circle cx="100" cy="100" r="31" fill="url(#ra-hub)" stroke="#2A2622" stroke-width="3"/>
+      <circle cx="100" cy="100" r="21" fill="#3E7A2F" stroke="#24461B" stroke-width="2"/>
+      <path d="M100 86c-8 6-10 15-4 22 2 2 5 3 8 2 6-8 4-17-4-24z" fill="#9BD77A"/><path d="M99 110c1-7 2-13 4-19" stroke="#24461B" stroke-width="1.6" fill="none"/>
+    </g>
+  </svg>`;
+}
+
+/** Round gauge: ticks every 5 km/h, a needle, the number in the middle. */
+function gaugeSvg(): string {
+  const tick = (k: number) => {
+    const a = (-210 + (k / GAUGE) * 240) * Math.PI / 180, big = k % 10 === 0;
+    const r0 = big ? 33 : 36, c = Math.cos(a), s = Math.sin(a);
+    return `<line x1="${(50 + c * r0).toFixed(1)}" y1="${(50 + s * r0).toFixed(1)}" x2="${(50 + c * 41).toFixed(1)}" y2="${(50 + s * 41).toFixed(1)}" stroke-width="${big ? 2.6 : 1.4}"/>`;
+  };
+  const ticks = Array.from({ length: GAUGE / 5 + 1 }, (_, i) => tick(i * 5)).join('');
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="50" r="47" fill="rgba(24,20,17,.78)" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
+    <path d="M${(50 + Math.cos(-210 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(-210 * Math.PI / 180) * 41).toFixed(1)} A41 41 0 1 1 ${(50 + Math.cos(30 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(30 * Math.PI / 180) * 41).toFixed(1)}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/>
+    <path class="arc" d="M${(50 + Math.cos(-210 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(-210 * Math.PI / 180) * 41).toFixed(1)} A41 41 0 1 1 ${(50 + Math.cos(30 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(30 * Math.PI / 180) * 41).toFixed(1)}" fill="none" stroke="#7CD657" stroke-width="6" stroke-linecap="round" pathLength="240" stroke-dasharray="0 240"/>
+    <g stroke="#FFF4DE" stroke-linecap="round">${ticks}</g>
+    <g class="needle"><path d="M50 50 L50 15" stroke="#F06B5A" stroke-width="3" stroke-linecap="round"/></g>
+    <circle cx="50" cy="50" r="5" fill="#F06B5A" stroke="#2A2622" stroke-width="1.5"/>
+  </svg><b>0</b><small>km/h</small><em></em>`;
+}
+
+/** Big round game button: icon + label. */
+const gbtn = (cls: string, icon: string, label: string) => h('button', `gbtn ${cls}`, `<span class="face">${icon}</span><small>${label}</small>`) as HTMLButtonElement;
+
+type HideMode = 'none' | 'hud' | 'controls';
 
 export class DriveUI {
   readonly root = h('div', 'drive');
-  private wheel = h('div', 'wheel', '<div class="rim"><i></i><b></b></div>');
-  private gas = h('button', 'pedal gas', '<span>▲</span>');
-  private brake = h('button', 'pedal brake', '<span>▼</span>');
-  private bHitch = h('button', 'dbtn', '🔗<small>Hitch</small>') as HTMLButtonElement;
-  private bLower = h('button', 'dbtn', '⬇<small>Lower</small>') as HTMLButtonElement;
-  private bPower = h('button', 'dbtn', '⚙<small>On</small>') as HTMLButtonElement;
-  private bSeed = h('button', 'dbtn seed', '🌱<small>Wheat</small>') as HTMLButtonElement;
-  private bLoad = h('button', 'dbtn', '📦<small>Load</small>') as HTMLButtonElement;
-  private bDeliver = h('button', 'dbtn', '🤝<small>Deliver</small>') as HTMLButtonElement;
-  private speedo = h('div', 'speedo');
+  private wheel = h('div', 'wheel', wheelSvg());
+  private gas = h('button', 'pedal gas', '<i class="led"></i><span>GAS</span>');
+  private brake = h('button', 'pedal brake', '<i class="led"></i><span>BRAKE</span>');
+  private bCruise = gbtn('cruise small', ICON.cruise, 'Cruise');
+  private bHitch = gbtn('', ICON.hitch, 'Hitch');
+  private bLower = gbtn('', ICON.lower, 'Lower');
+  private bPower = gbtn('', ICON.power, 'On');
+  private bSeed = gbtn('seed', ICON.seed, 'Wheat');
+  private bLoad = gbtn('', ICON.load, 'Load');
+  private bDeliver = gbtn('', ICON.deliver, 'Deliver');
+  private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
+  private speedo = h('div', 'speedo', gaugeSvg());
   private status = h('div', 'dstatus');
   private hint = h('div', 'dhint');
+  private mini = h('div', 'dmini', '<kbd>H</kbd> show controls · <kbd>X</kbd> cruise');
   private id = -1;
   // controls state
   private wheelDeg = 0;
@@ -45,22 +119,33 @@ export class DriveUI {
   private keys = new Set<string>();
   private keySteer = 0;
   private sent = { steer: 0, throttle: 0, at: 0 };
-  private lastHtml = '';
+  /** cruise control: target speed (m/s) or null; while you hold the gas it lets you drive, then holds the new speed */
+  private cruise: number | null = null;
+  private cruiseOverride = false;
+  private hide: HideMode = 'none';
+  // what the dash last showed (DOM writes only on change)
+  private lastHtml = ''; private lastKmh = -1; private lastCruise = '';
+  private wheelShown = '';
+  private get wheelRot() { return this.wheel.querySelector('.rot')!; }
 
   constructor(private state: () => GameState, private me: string, private act: DriveActions) {
     const top = h('div', 'dtop');
-    const exit = h('button', 'dexit', '🚪 Exit') as HTMLButtonElement;
+    const exit = h('button', 'gbtn top dexit', `<span class="face">${ICON.exit}</span><small>Exit</small>`) as HTMLButtonElement;
+    exit.setAttribute('aria-label', 'Exit');
     exit.addEventListener('click', () => act.exit());
-    const cam = h('button', 'icon-btn dcam', '🎥') as HTMLButtonElement;
+    const cam = h('button', 'gbtn top dcam', `<span class="face">${ICON.cam}</span>`) as HTMLButtonElement;
     cam.setAttribute('aria-label', 'Camera');
     cam.addEventListener('click', () => act.toggleCamera());
-    top.append(exit, this.status, cam);
+    this.bHide.setAttribute('aria-label', 'Hide controls');
+    this.bHide.addEventListener('click', () => this.toggleHide());
+    top.append(exit, this.status, this.bHide, cam);
     const tools = h('div', 'dtools');
     tools.append(this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
-    pedals.append(this.brake, this.gas);
-    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>C</kbd> camera · <kbd>F</kbd> exit');
-    this.root.append(top, keys, this.hint, this.speedo, this.wheel, tools, pedals);
+    pedals.append(this.bCruise, this.brake, this.gas);
+    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
+    this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
+    try { const m = localStorage.getItem('ra.driveHide') as HideMode | null; if (m === 'hud' || m === 'controls') this.hide = m; } catch { /* private mode */ }
     // nothing in the drive layer pans the map
     this.root.addEventListener('pointerdown', e => { if (e.target !== this.root) e.stopPropagation(); });
 
@@ -105,6 +190,7 @@ export class DriveUI {
     this.bSeed.addEventListener('click', () => this.doSeed());
     this.bLoad.addEventListener('click', () => this.doLoad());
     this.bDeliver.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id }); });
+    this.bCruise.addEventListener('click', () => this.toggleCruise());
 
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
@@ -118,14 +204,40 @@ export class DriveUI {
     this.id = id;
     this.wheelDeg = 0; this.keySteer = 0; this.gasOn = 0; this.brakeOn = 0; this.keys.clear();
     this.sent = { steer: 0, throttle: 0, at: 0 };
-    this.lastHtml = '';
+    this.cruise = null; this.cruiseOverride = false;
+    this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
     this.root.classList.add('open');
     document.body.classList.add('driving');
+    this.applyHide();
   }
   close() {
     this.id = -1;
     this.root.classList.remove('open');
-    document.body.classList.remove('driving');
+    document.body.classList.remove('driving', 'drive-clean', 'drive-noctl');
+  }
+
+  /** Phone: hide the farm HUD for a clear view. Laptop: hide the on-screen wheel, pedals and buttons (keys still work). */
+  private toggleHide() {
+    const touch = document.body.classList.contains('touch');
+    this.hide = this.hide !== 'none' ? 'none' : touch ? 'hud' : 'controls';
+    try { localStorage.setItem('ra.driveHide', this.hide); } catch { /* private mode */ }
+    this.applyHide();
+  }
+  private applyHide() {
+    const b = document.body.classList;
+    b.toggle('drive-clean', this.hide === 'hud');
+    b.toggle('drive-noctl', this.hide === 'controls');
+    this.bHide.querySelector('.face')!.innerHTML = this.hide === 'none' ? ICON.eye : ICON.eyeOff;
+    this.bHide.classList.toggle('on', this.hide !== 'none');
+  }
+  private toggleCruise() {
+    const v = this.v(); if (!v) return;
+    if (this.cruise !== null) { this.cruise = null; this.act.toast('Cruise off'); return; }
+    const top = topSpeed(this.state(), v);
+    // hold the speed you're doing, or pick a relaxed one from a standstill
+    this.cruise = Math.min(top, v.speed > 0.8 ? v.speed : top * 0.6);
+    this.cruiseOverride = false;
+    this.act.toast(`Cruise on · ${Math.round(this.cruise * 3.6)} km/h — steer and enjoy 🌾`);
   }
 
   private v(): Vehicle | undefined { return this.state().vehicles.find(v => v.id === this.id); }
@@ -177,6 +289,8 @@ export class DriveUI {
     else if (k === 'g') void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id });
     else if (k === 'f') this.act.exit();
     else if (k === 'c') this.act.toggleCamera();
+    else if (k === 'x') this.toggleCruise();
+    else if (k === 'h') this.toggleHide();
     else this.keys.add(k);
     if (k.startsWith('arrow') || k === ' ') e.preventDefault();
   };
@@ -196,10 +310,20 @@ export class DriveUI {
     else this.keySteer += (0 - this.keySteer) * Math.min(1, dt * 6);
     if (!this.grab) this.wheelDeg += (0 - this.wheelDeg) * Math.min(1, dt * 5);
     const steer = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
-    const shownDeg = steer * LOCK;
-    (this.wheel.firstElementChild as HTMLElement).style.transform = `rotate(${shownDeg.toFixed(1)}deg)`;
+    const shownDeg = (steer * LOCK).toFixed(1);
+    if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
     const gas = Math.max(this.gasOn, fwd ? 1 : 0), brk = Math.max(this.brakeOn, back ? 1 : 0);
-    const throttle = gas > 0 && brk === 0 ? gas : brk > 0 ? -brk : 0;
+    let throttle = gas > 0 && brk === 0 ? gas : brk > 0 ? -brk : 0;
+    // cruise control: brake cancels; gas drives you faster and the new speed is held when you let go
+    if (this.cruise !== null) {
+      if (brk > 0) { this.cruise = null; this.act.toast('Cruise off'); }
+      else if (gas > 0) this.cruiseOverride = true;
+      else {
+        if (this.cruiseOverride) { this.cruise = Math.max(1, Math.min(topSpeed(s, v), v.speed)); this.cruiseOverride = false; }
+        const err = this.cruise - v.speed;
+        throttle = err < -0.8 ? -0.15 : Math.max(0, Math.min(1, 0.25 + err * 0.6));
+      }
+    }
     this.gas.classList.toggle('down', gas > 0); this.brake.classList.toggle('down', brk > 0);
     const qs = Math.round(steer * 20) * 5, qt = Math.round(throttle * 20) * 5;
     const now = performance.now();
@@ -243,29 +367,46 @@ export class DriveUI {
     const status = job ? `${OP_VERB[job.kind][0].toUpperCase() + OP_VERB[job.kind].slice(1)} F${f?.num} · ${pct}%`
       : load ? `🛻 ${fmt(load.litres)} L ${GOODS[load.good!].name.toLowerCase()}${tr!.trip ? ` · ${'★'.repeat(tr!.trip.bumps === 0 ? 3 : tr!.trip.bumps <= 2 ? 2 : 1)}` : ''}`
       : `${m.name}${impl ? ' + ' + MACHINES[impl.model].name : ''}`;
-    const html = `${status}|${hint}|${kmh}|${tank | 0}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}`;
+    this.gauge(v, kmh);
+    const html = `${status}|${hint}|${tank | 0}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}`;
     if (html === this.lastHtml) return;
     this.lastHtml = html;
     this.status.innerHTML = `<b>${status}</b>${job ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}${tank >= 0 ? `<span class="bar tank"><span style="width:${tank}%"></span></span><small>${fmt(v.tank!.litres)} L</small>` : ''}`;
     this.hint.textContent = hint;
     this.hint.classList.toggle('show', !!hint);
-    this.speedo.innerHTML = `<b>${kmh}</b><small>km/h${v.speed < -0.1 ? ' · R' : ''}</small>`;
     // buttons
     this.bHitch.style.display = v.kind === 'tractor' ? '' : 'none';
-    this.bHitch.innerHTML = impl ? '🔗<small>Unhitch</small>' : '🔗<small>Hitch</small>';
+    this.label(this.bHitch, impl ? 'Unhitch' : 'Hitch');
     this.bHitch.classList.toggle('ready', !!near);
     this.bHitch.disabled = !impl && !near;
     this.bLower.style.display = t ? '' : 'none';
-    this.bLower.innerHTML = t?.lowered ? '⬆<small>Raise</small>' : '⬇<small>Lower</small>';
+    this.bLower.querySelector('.face')!.innerHTML = t?.lowered ? ICON.raise : ICON.lower;
+    this.label(this.bLower, t?.lowered ? 'Raise' : 'Lower');
     this.bLower.classList.toggle('on', !!t?.lowered);
     this.bPower.style.display = powered ? '' : 'none';
-    this.bPower.innerHTML = t?.on ? '⚙<small>On</small>' : '⚙<small>Off</small>';
+    this.label(this.bPower, t?.on ? 'On' : 'Off');
     this.bPower.classList.toggle('on', !!t?.on);
     this.bSeed.style.display = td?.tool === 'seeder' ? '' : 'none';
     this.bLoad.style.display = canLoad ? '' : 'none';
     this.bLoad.classList.toggle('ready', canLoad);
     this.bDeliver.style.display = load && atDrop ? '' : 'none';
     this.bDeliver.classList.toggle('ready', !!(load && atDrop));
-    this.bSeed.innerHTML = `🌱<small>${CROPS[t?.seed ?? 'wheat'].name}</small>`;
+    this.label(this.bSeed, CROPS[t?.seed ?? 'wheat'].name);
+  }
+  private label(b: HTMLElement, text: string) { b.querySelector('small')!.textContent = text; }
+
+  /** Needle, arc, number, reverse / cruise read-out: touched only when they change. */
+  private gauge(v: Vehicle, kmh: number) {
+    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 ? 'R' : '';
+    if (kmh === this.lastKmh && cr === this.lastCruise) return;
+    this.lastKmh = kmh; this.lastCruise = cr;
+    const f = Math.min(1, kmh / GAUGE);
+    this.speedo.querySelector('.needle')!.setAttribute('transform', `rotate(${(-120 + f * 240).toFixed(1)} 50 50)`);
+    this.speedo.querySelector('.arc')!.setAttribute('stroke-dasharray', `${(f * 240).toFixed(1)} 240`);
+    this.speedo.querySelector('b')!.textContent = String(kmh);
+    const em = this.speedo.querySelector('em')!;
+    em.textContent = this.cruise !== null ? `⏵ ${cr}` : cr;
+    em.className = this.cruise !== null ? 'cr' : cr ? 'rev' : '';
+    this.bCruise.classList.toggle('on', this.cruise !== null);
   }
 }

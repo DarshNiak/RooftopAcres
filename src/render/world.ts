@@ -15,7 +15,7 @@ import { GOODS, type GoodId } from '../data/goods';
 import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
 import { resultState } from '../sim/fields';
-import { Camera } from './camera';
+import { Camera, CHASE_FAR } from './camera';
 import { PAL, shade } from './palette';
 import { Sky } from './sky';
 import { Terrain } from './terrain';
@@ -228,10 +228,17 @@ export class WorldRenderer {
     this.renderer.toneMappingExposure = day.exposure;
     (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
     this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
-    this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700;
+    if (this.chase !== null) { this.sky.fog.near = 120; this.sky.fog.far = CHASE_FAR - 20; }
+    else { this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700; }
     this.terrain.update(t, day);
-    this.props.update(t, dt, day.night, cam.dist, cam.x, cam.y);
+    if (this.chase !== null) {
+      // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner
+      const p = cam.three.position, fx = cam.x - p.x, fy = cam.y - p.z, n = Math.hypot(fx, fy) || 1;
+      this.props.update(t, dt, day.night, cam.dist, cam.x + fx / n * 34, cam.y + fy / n * 34, 0.72);
+    } else this.props.update(t, dt, day.night, cam.dist, cam.x, cam.y);
     this.fields.setTime(t, Math.min(420, cam.dist * 1.6 + 80));
+    // low chase camera looks across the crop: fewer shell layers, far less overdraw
+    this.fields.setLayers(this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
 
     // vehicles

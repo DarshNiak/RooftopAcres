@@ -450,8 +450,11 @@ export class Props3D {
     scene.add(this.group);
   }
 
-  update(t: number, dt: number, night: number, camDist = 200, cx = 0, cy = 0) {
+  /** density < 1 draws fewer grass tufts (the chase camera sees them up close, so the full carpet is the costliest thing on screen) */
+  private carpetN = 0;
+  update(t: number, dt: number, night: number, camDist = 200, cx = 0, cy = 0, density = 1) {
     this.time.value = t;
+    if (this.carpet) { if (!this.carpetN) this.carpetN = this.carpet.count; this.carpet.count = Math.floor(this.carpetN * density); }
     this.carpetCentre.value.set(cx, cy);
     this.carpetOn.value = camDist < 330 ? 1 : 0;
     if (this.carpet) this.carpet.visible = camDist < 330;

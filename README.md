@@ -54,11 +54,17 @@ then 🎮 Drive: a chase camera follows you, and on a phone you turn a round ste
 pedals (on PC: WASD/arrows, Q hitch, E raise/lower, R equipment on/off, T seed, L load, G deliver, F exit).
 Light physics — momentum, turning circles, bumping into trees, fences and sheds. Hitch tools, lower them, switch
 them on and work the field yourself: starter jobs take 2–3 minutes, hand-driven work earns +25% XP and Perfect is
-easier. Hired drivers (the old auto-work) arrive at Farm Level 2 and charge a wage.
+easier. Hired drivers (the old auto-work) are there from the start and charge a wage.
 Also new: 🛒 Shop (tractors, tools, harvesters, trailers; sell back), 🗺️ Land (buy fields), 🏦 Finance (tap your
 coins: loan, upkeep, 12-day chart, money in/out), Level sheet with what each level unlocks, 📋 Orders — load a
 trailer at the silo and drive it to the Mill, Co-op or town (smooth trips earn ⭐⭐⭐ and a tip), and the 🏠 Farm
 tab with 3 daily tasks, a daily chest, a gentle streak (one grace day), a weekly market event and "Coming up".
+
+**M5.1A polish**: cruise control (🎛 button or `X`) holds your speed so you can just steer, an 👁 button hides the
+farm HUD on phones (or the on-screen wheel and pedals on a laptop, also `H`), new game-style controls (leather
+steering wheel, metal pedals, round buttons, a speed gauge), more detailed machines (treaded tyres, rims, mudguards,
+beacons, mirrors, a spinning header reel) with a proper model for every tool and trailer, and a lighter driving
+camera (less grass and fewer crop layers drawn up close) for a steadier frame rate.
 
 Next: M6 save system and offline catch-up (crops grow while you are away).
 

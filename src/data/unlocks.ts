@@ -7,7 +7,6 @@ import { FIELDS } from './map';
 export interface Unlock { kind: 'machine' | 'crop' | 'field' | 'feature'; id: string; name: string; icon: string }
 
 const FEATURES: Record<number, Unlock[]> = {
-  2: [{ kind: 'feature', id: 'drivers', name: 'Hired drivers', icon: '🧑‍🌾' }],
 };
 
 const ICON: Record<string, string> = { tractor: '🚜', harvester: '🌾', implement: '🛠️', trailer: '🛻', utility: '🚚' };

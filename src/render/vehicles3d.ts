@@ -7,45 +7,74 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MODELS, type Prim } from './models';
+import { modelOf, type Box, type Cyl } from './models';
 import { colored } from './props3d';
 import { glowTexture } from './textures';
 import type { Vehicle } from '../sim/state';
 
 const GLASS = '#A9D3E6';
-const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.08 });
+const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
 const glassMat = new MeshStandardMaterial({ color: '#8EC3DD', roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.82 });
 const tyreMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02 });
 const lampMat = new MeshStandardMaterial({ color: '#FFF4D6', emissive: '#FFE3A0', emissiveIntensity: 0.2, roughness: 0.3 });
+const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1E', emissiveIntensity: 0.15, roughness: 0.35 });
 const poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFE2A0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
 const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 
 interface Template {
   body: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
+  lamps: BufferGeometry | null; beacons: BufferGeometry | null;
+  reel: { geo: BufferGeometry; pivot: Vector3 } | null;
   pipe: { geo: BufferGeometry; pivot: Vector3 } | null;
   wheels: { geo: BufferGeometry; pos: Vector3; r: number; steer: boolean }[];
   length: number; width: number; motor: boolean;
 }
 const templates = new Map<string, Template>();
 
-function boxGeo(p: Extract<Prim, { t: 'box' }>, ox = 0, oy = 0, oz = 0) {
-  const r = Math.min(0.14, Math.min(p.l, p.w, p.h) * 0.3);
-  const g = r > 0.02 ? new RoundedBoxGeometry(p.l, p.h, p.w, 2, r) : new BoxGeometry(p.l, p.h, p.w);
+/** Box in model space (x forward, z up) → three space (x forward, y up, z lateral), tilted if asked. */
+function boxGeo(p: Box, ox = 0, oy = 0, oz = 0) {
+  const small = Math.min(p.l, p.w, p.h);
+  // only bigger panels get rounded edges: small detail parts stay cheap 12-triangle boxes
+  const g = small >= 0.15 ? new RoundedBoxGeometry(p.l, p.h, p.w, 2, Math.min(0.12, small * 0.3)) : new BoxGeometry(p.l, p.h, p.w);
+  if (p.a) g.rotateZ(p.a);
+  if (p.yw) g.rotateY(p.yw);
   g.translate(p.x - ox, p.z + p.h / 2 - oy, p.y - oz);
   return g;
+}
+function cylGeo(p: Cyl, ox = 0, oy = 0, oz = 0) {
+  const g = new CylinderGeometry(p.r, p.r, p.w, p.seg ?? 12);
+  if ((p.axis ?? 'y') === 'y') g.rotateX(Math.PI / 2); else if (p.axis === 'x') g.rotateZ(Math.PI / 2);
+  g.translate(p.x - ox, p.z - oy, p.y - oz);
+  return g;
+}
+/** Vertex colour with a soft top-to-bottom falloff: reads as ambient occlusion for free. */
+function paint(g: BufferGeometry, hex: string, lo: number, hi: number) {
+  const ng = colored(g, hex);
+  const pos = ng.attributes.position, col = ng.attributes.color;
+  const span = Math.max(0.3, hi - lo);
+  for (let i = 0; i < pos.count; i++) {
+    const f = 0.72 + 0.28 * Math.min(1, Math.max(0, (pos.getY(i) - lo) / span));
+    col.setXYZ(i, col.getX(i) * f, col.getY(i) * f, col.getZ(i) * f);
+  }
+  return ng;
 }
 
 function template(model: string): Template {
   const hit = templates.get(model);
   if (hit) return hit;
-  const prims = MODELS[model] ?? MODELS.tr_small;
+  const prims = modelOf(model);
   const body: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [];
-  let pipe: Template['pipe'] = null;
+  const lamps: BufferGeometry[] = [], beacons: BufferGeometry[] = [], reel: BufferGeometry[] = [];
+  let pipe: Template['pipe'] = null, reelPivot: Vector3 | null = null;
+  // the reel spins around its axle (the first reel part)
+  const axle = prims.find(p => p.reel && p.t === 'cyl') as Cyl | undefined;
+  if (axle) reelPivot = new Vector3(axle.x, axle.z, axle.y);
   // wheels: tyres and rims sharing a centre become one spinning wheel
   const wheelMap = new Map<string, { parts: BufferGeometry[]; pos: Vector3; r: number; z: number }>();
-  let minX = Infinity, maxX = -Infinity, maxW = 0;
+  let minX = Infinity, maxX = -Infinity, maxW = 0, top = 0;
+  for (const p of prims) top = Math.max(top, p.t === 'box' ? p.z + p.h : p.z + p.r);
   for (const p of prims) {
-    if (p.t === 'cyl') {
+    if (p.t === 'cyl' && !p.fixed) {
       const key = `${p.x.toFixed(2)}|${p.z.toFixed(2)}|${Math.sign(p.y)}`;
       let w = wheelMap.get(key);
       if (!w) { w = { parts: [], pos: new Vector3(p.x, p.z, Math.sign(p.y) * 0.0001), r: 0, z: p.y }; wheelMap.set(key, w); }
@@ -56,30 +85,45 @@ function template(model: string): Template {
       w.parts.push(colored(g, p.c));
       if (isTyre) {
         w.r = p.r; w.z = p.y;
-        // tread blocks
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * Math.PI * 2;
-          const tb = new BoxGeometry(p.r * 0.22, p.r * 0.12, p.w * 0.96);
-          tb.translate(0, p.r, 0); tb.rotateZ(a); tb.translate(0, 0, p.y);
-          w.parts.push(colored(tb, '#26221F'));
+        // chevron tread lugs
+        const n = p.r > 0.6 ? 16 : 12;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          for (const side of [-1, 1]) {
+            const tb = new BoxGeometry(p.r * 0.16, p.r * 0.1, p.w * 0.5);
+            tb.rotateY(side * 0.45);
+            tb.translate(0, p.r + p.r * 0.02, side * p.w * 0.24);
+            tb.rotateZ(a + side * 0.06); tb.translate(0, 0, p.y);
+            w.parts.push(colored(tb, '#211E1B'));
+          }
         }
       }
       minX = Math.min(minX, p.x - p.r); maxX = Math.max(maxX, p.x + p.r);
       continue;
     }
-    minX = Math.min(minX, p.x - p.l / 2); maxX = Math.max(maxX, p.x + p.l / 2); maxW = Math.max(maxW, p.w);
-    if (p.pipe) {
+    if (p.t === 'box') { minX = Math.min(minX, p.x - p.l / 2); maxX = Math.max(maxX, p.x + p.l / 2); maxW = Math.max(maxW, p.w); }
+    if (p.t === 'box' && p.pipe) {
       const pivot = new Vector3(p.x - p.l / 2, p.z + p.h / 2, p.y);
-      pipe = { geo: colored(boxGeo(p, pivot.x, pivot.y, pivot.z), p.c), pivot };
+      pipe = { geo: paint(boxGeo(p, pivot.x, pivot.y, pivot.z), p.c, -pivot.y, top - pivot.y), pivot };
       continue;
     }
+    if (p.reel && reelPivot) {
+      const g = p.t === 'box' ? boxGeo(p, reelPivot.x, reelPivot.y, reelPivot.z) : cylGeo(p, reelPivot.x, reelPivot.y, reelPivot.z);
+      reel.push(colored(g, p.c));
+      continue;
+    }
+    const g = p.t === 'box' ? boxGeo(p) : cylGeo(p);
+    if (p.lamp) { lamps.push(stripUv(g)); continue; }
+    if (p.beacon) { beacons.push(stripUv(g)); continue; }
     const isGlass = p.c === GLASS;
     const list = p.tool ? (isGlass ? toolGlass : tool) : (isGlass ? glass : body);
-    list.push(isGlass ? boxGeo(p) : colored(boxGeo(p), p.c));
+    list.push(isGlass ? stripUv(g) : paint(g, p.c, 0, top));
   }
-  const merge = (l: BufferGeometry[], col: boolean) => l.length ? mergeGeometries(col ? l : l.map(g => { const n = g.index ? g.toNonIndexed() : g; if (n.attributes.uv) n.deleteAttribute('uv'); return n; })) : null;
+  const merge = (l: BufferGeometry[]) => l.length ? mergeGeometries(l) : null;
   const t: Template = {
-    body: merge(body, true), glass: merge(glass, false), tool: merge(tool, true), toolGlass: merge(toolGlass, false), pipe,
+    body: merge(body), glass: merge(glass), tool: merge(tool), toolGlass: merge(toolGlass), lamps: merge(lamps), beacons: merge(beacons),
+    reel: reel.length && reelPivot ? { geo: mergeGeometries(reel), pivot: reelPivot } : null,
+    pipe,
     wheels: [...wheelMap.values()].map(w => {
       // centre each wheel on its own hub so it can spin and (front wheels) steer
       const g = mergeGeometries(w.parts);
@@ -95,6 +139,12 @@ function template(model: string): Template {
   templates.set(model, t);
   return t;
 }
+/** Plain geometry for single-colour materials: same attributes everywhere so they merge. */
+function stripUv(g: BufferGeometry) {
+  const n = g.index ? g.toNonIndexed() : g;
+  if (n.attributes.uv) n.deleteAttribute('uv');
+  return n;
+}
 
 export class VehicleObj {
   readonly root = new Group();
@@ -107,6 +157,8 @@ export class VehicleObj {
   private tool: Group | null = null;
   readonly pipe: Group | null = null;
   private pipeTip = new Object3D();
+  private reel: Group | null = null;
+  private beacon: Mesh | null = null;
   private pool: Mesh | null = null;
   private lamps: Mesh[] = [];
   private toolY = 0;
@@ -142,12 +194,24 @@ export class VehicleObj {
     const blob = new Mesh(new PlaneGeometry(t.length * 1.15, t.width * 1.5 + 0.8), blobMat);
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.05; blob.renderOrder = 1;
     this.root.add(blob);
+    if (t.reel) {
+      const g = new Group(); g.position.copy(t.reel.pivot);
+      const m = new Mesh(t.reel.geo, bodyMat); m.castShadow = true; g.add(m);
+      (this.tool ?? this.root).add(g); this.reel = g;
+    }
+    if (t.beacons) { this.beacon = new Mesh(t.beacons, beaconMat.clone()); this.body.add(this.beacon); }
+    if (t.lamps) {
+      const l = new Mesh(t.lamps, lampMat.clone());
+      this.body.add(l); this.lamps.push(l);
+    }
     if (t.motor) {
       const front = t.length / 2 - 0.2;
       const ly = model.startsWith('h_') ? 3.4 : model === 'npc_truck' ? 1.2 : 1.15, lz = model.startsWith('h_') ? 0.7 : 0.45;
-      const lg = mergeGeometries([-1, 1].map(s => new BoxGeometry(0.12, 0.22, 0.32).translate(front, ly, s * lz)));
-      const l = new Mesh(lg, lampMat.clone());
-      this.body.add(l); this.lamps.push(l);
+      if (!t.lamps) {
+        const lg = mergeGeometries([-1, 1].map(s => new BoxGeometry(0.12, 0.22, 0.32).translate(front, ly, s * lz)));
+        const l = new Mesh(lg, lampMat.clone());
+        this.body.add(l); this.lamps.push(l);
+      }
       const pool = new Mesh(new PlaneGeometry(11, 8), poolMat);
       pool.rotation.x = -Math.PI / 2; pool.position.set(front + 5.2, 0.12, 0); pool.renderOrder = 2;
       this.root.add(pool); this.pool = pool;
@@ -206,6 +270,14 @@ export class VehicleObj {
       const side = (silo.x - pos.x) * lx + (silo.y - pos.y) * ly >= 0 ? 1 : -1;
       this.pipe.rotation.y = -side * this.pipeOpen * Math.PI * 0.45;
       this.pipe.position.z = this.t.pipe!.pivot.z * (side > 0 || this.pipeOpen < 0.05 ? 1 : -1);
+    }
+    // header reel turns while the header is down and working
+    if (this.reel && (v.lowered || v.mode === 'working')) this.reel.rotation.z -= dt * 3.2;
+    // amber beacon flashes while the machine works or is hand-driven
+    if (this.beacon) {
+      const live = v.mode === 'working' || !!v.drive;
+      const m = this.beacon.material as MeshStandardMaterial;
+      m.emissiveIntensity = live ? (Math.sin(performance.now() * 0.012) > 0.2 ? 2.4 : 0.25) : 0.15;
     }
     // lamps and headlight pool
     const on = v.mode !== 'parked' ? night : night * 0.0;

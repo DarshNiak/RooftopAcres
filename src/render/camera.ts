@@ -14,6 +14,9 @@ const ray = new Raycaster();
 const ndc = new Vector2();
 const tmp = new Vector3();
 
+/** How far the chase camera draws (m); fog fades out before it. */
+export const CHASE_FAR = 430;
+
 export class Camera {
   x = 470; y = 730;
   zoom = 1;
@@ -65,7 +68,8 @@ export class Camera {
     const h = Math.cos(p) * d;
     c.position.set(this.x + Math.cos(az) * h, Math.sin(p) * d + (chase ? 1.5 : 0), this.y + Math.sin(az) * h);
     c.lookAt(this.x, chase ? 1.6 : 0, this.y);
-    c.near = Math.max(0.5, d * 0.02); c.far = d * 6 + 2500;
+    // the chase view looks along the ground: draw ~420 m (fogged out) so far chunks are culled
+    c.near = Math.max(0.5, d * 0.02); c.far = chase ? CHASE_FAR : d * 6 + 2500;
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
   }
