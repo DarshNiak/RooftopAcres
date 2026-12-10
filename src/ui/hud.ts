@@ -422,7 +422,7 @@ export class Hud {
       this.chipsKey = key;
       this.chips.innerHTML = s.jobs.map(j => {
         const f = s.fields.find(f => f.id === j.fieldId);
-        return `<div class="jobchip" data-t="${j.tractor}"><b>${OP_ICON[j.kind]} ${OP_NAME[j.kind]} F${f?.num}</b><span>${j.phase === 'work' ? jobPct(j) + '%' : jobStatus(s, j).split(' ')[0].toLowerCase() + '…'}</span><span class="bar"><span style="width:${jobPct(j)}%"></span></span><button data-x="${j.id}" aria-label="Stop">✕</button></div>`;
+        return `<div class="jobchip" data-t="${j.tractor}"><b>${OP_ICON[j.kind]} ${OP_NAME[j.kind]} F${f?.num}</b><span>${j.phase === 'work' || j.phase === 'manual' ? jobPct(j) + '%' : jobStatus(s, j).split(' ')[0].toLowerCase() + '…'}</span><span class="bar"><span style="width:${jobPct(j)}%"></span></span><button data-x="${j.id}" aria-label="Stop">✕</button></div>`;
       }).join('');
       this.chips.querySelectorAll<HTMLElement>('.jobchip').forEach(c => c.addEventListener('click', e => {
         const x = (e.target as HTMLElement).closest('[data-x]') as HTMLElement | null;

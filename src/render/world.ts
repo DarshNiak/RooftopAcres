@@ -42,7 +42,7 @@ function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop
 export function fieldView(s: GameState, f: Field): FieldView {
   const v = view(f, s, f.state, f.crop);
   // covered cells show the result while the job is on the field (incl. a harvester's silo trips)
-  const job = s.jobs.find(j => j.fieldId === f.id && !j.finished && (j.phase === 'work' || (j.covered > 0 && (j.phase === 'toSilo' || j.phase === 'unload' || j.phase === 'return'))));
+  const job = s.jobs.find(j => j.fieldId === f.id && !j.finished && (j.phase === 'work' || j.phase === 'manual' || (j.covered > 0 && (j.phase === 'toSilo' || j.phase === 'unload' || j.phase === 'return'))));
   if (job) {
     v.pending = view(f, s, resultState(job.kind, job.crop), job.kind === 'sow' ? job.crop ?? null : null);
     v.mask = job.mask;
