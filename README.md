@@ -65,6 +65,8 @@ farm HUD on phones (or the on-screen wheel and pedals on a laptop, also `H`), ne
 steering wheel, metal pedals, round buttons, a speed gauge), more detailed machines (treaded tyres, rims, mudguards,
 beacons, mirrors, a spinning header reel) with a proper model for every tool and trailer, and a lighter driving
 camera (less grass and fewer crop layers drawn up close) for a steadier frame rate.
+M5 fix: every tractor (Old Rusty included) now has its full set of mudguards on both sides — the left-side
+guards were missing from the model; Rusty's age shows only in its rust patches.
 
 Milestone **M5.5 (real physics + fast tests)**:
 - **Real hand-driving physics**: machines have real mass, engine power and tyre grip. A full trailer is slow to get

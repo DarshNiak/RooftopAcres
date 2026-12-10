@@ -98,9 +98,11 @@ function tractor(body: string, rim: string, trim: string, len: number, s = 1): P
       box(cx + 0.55 * s, k * 0.96 * s, 1.72 * s, 0.05, 0.1 * s, 0.24 * s, BLACK),
     ]),
     box(cx + 0.15 * s, 0.68 * s, 0.32 * s, 0.34 * s, 0.16 * s, 0.04, BLACK), box(cx + 0.15 * s, 0.68 * s, 0.56 * s, 0.34 * s, 0.16 * s, 0.04, BLACK),
-    // rear mudguards wrap the big wheels; small front guards
-    ...arc(xr, R, R + 0.12 * s, 0.97 * s, 0.54 * s, body, 0.35, 2.75, 5),
-    ...arc(xf, r, r + 0.1 * s, 0.8 * s, 0.36 * s, body, 0.7, 2.4, 3),
+    // rear mudguards wrap the big wheels; small front guards — on both sides
+    ...both(k => [
+      ...arc(xr, R, R + 0.12 * s, k * 0.97 * s, 0.54 * s, body, 0.35, 2.75, 5),
+      ...arc(xf, r, r + 0.1 * s, k * 0.8 * s, 0.36 * s, body, 0.7, 2.4, 3),
+    ]),
     // three-point linkage + top link at the back
     box(-L * 0.48, 0, 0.42 * s, 0.24 * s, 0.86 * s, 0.14 * s, BLACK),
     box(-L * 0.45, 0, 0.92 * s, 0.4 * s, 0.08 * s, 0.08 * s, DARK),
