@@ -169,6 +169,12 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M10 (production — optional)**: the 🏭 Plants tab lets you build a grain mill, bakery, dairy, oil mill, sugar
+mill or spinnery. Each takes crops from the silo and eggs / milk / wool from the pens and makes flour, bread, cakes,
+butter, cheese, oil, sugar or fabric, batch after batch, also while the game is closed. Choose recipes, upgrade for 2×
+speed, or turn on auto-sell. Plants cost daily upkeep. Not yet: jam kitchen, pallets, orders for made goods.
+Code: `src/data/production.ts`, `src/sim/production.ts`, `src/ui/production.ts`, `src/render/plants3d.ts`; save format v10.
+
 Milestone **M9 (animals — optional)**: the 🐾 Animals tab lets you build a chicken coop, sheep pasture, cow barn or
 pig sty on the fenced pastures, buy animals, feed them from the silo, collect eggs / wool / milk / pork every morning
 (also while the game is closed), sell them, pet an animal once a day and give it a name. Nothing dies or gets ill — unfed

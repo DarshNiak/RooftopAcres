@@ -6,6 +6,7 @@ import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relati
 import { Predictor } from './net/predict';
 import { inRect } from './data/map';
 import { penRect } from './data/animals';
+import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile } from './save/cloudsync';
 import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
@@ -596,6 +597,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       const [x, y] = world.cam.toWorld(sx, sy);
       // a built pen: tap it to look after the animals
       if (state.animals?.pens.some(p => inRect(x, y, penRect(p.animal)))) { hud.openPanel('animals'); return; }
+      // a built plant: tap it to see what it is making
+      if (state.production?.plants.some(p => inRect(x, y, PLANT_SPOTS[PLANTS[p.id].spot]))) { hud.openPanel('production'); return; }
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
     },

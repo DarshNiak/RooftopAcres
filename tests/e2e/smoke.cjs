@@ -103,6 +103,7 @@ async function run(browser, r) {
       ['.tabbar [data-tab=land]', '.panel [data-askf]', 'land'],
       ['.topbar .money', '.panel .fin-top', 'finance'],
       ['.tabbar [data-tab=animals]', '.panel .shopitem.pen', 'animals'],
+      ['.tabbar [data-tab=plants]', '.panel .shopitem.pen', 'plants'],
     ]) {
       await page.click(sel);
       check(await page.waitForSelector(inside, { timeout: 5000 }).then(() => true, () => false), `${name} sheet opens`);
@@ -136,6 +137,17 @@ async function run(browser, r) {
     await page.waitForSelector('.panel [data-act=collect]:not([disabled])');
     await page.click('.panel [data-act=collect]');
     check(await ok(() => window.ra.state.animals.stock.egg > 0), 'animals: eggs collected');
+    await page.click('.panel .close');
+    // ---- production (M10): build a mill, run a batch
+    await page.evaluate(() => { window.ra.state.money += 80000; window.ra.state.storage.wheat = 2000; });
+    await page.click('.tabbar [data-tab=plants]');
+    await page.click('.panel [data-act=ask]');
+    await page.click('.panel [data-act=build]');
+    check(await ok(() => window.ra.state.production?.plants[0]?.id === 'mill'), 'production: mill built');
+    check(await ok(() => !!window.ra.state.production.plants[0].cycle), 'production: batch started');
+    await page.evaluate(() => { window.ra.state.clock.minute = 100; for (let i = 0; i < 400; i++) window.ra.step(1); });
+    check(await ok(() => (window.ra.state.production.stock.flour ?? 0) > 0), 'production: flour made');
+    await shot('plants');
     await page.click('.panel .close');
     // buy a field from the Land sheet
     await page.evaluate(() => { window.ra.state.money += 50000; });

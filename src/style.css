@@ -111,7 +111,9 @@ body:not(.portrait) .card.open { transform: none; }
 body:not(.portrait) .cambtns { bottom: calc(12px + var(--safe-b)); }
 @media (max-height: 460px) {
   body:not(.portrait) .tabbar .tab span { display: none; }
-  body:not(.portrait) .tabbar .tab { min-width: 44px; }
+  body:not(.portrait) .tabbar { flex-wrap: wrap; max-height: calc(100vh - 140px - var(--safe-t) - var(--safe-b)); width: 104px; align-content: flex-start; }
+  body:not(.portrait) .tabbar .tab { min-width: 44px; padding: 2px 4px; }
+  body:not(.portrait) .presence, body:not(.portrait) .jobchips { left: calc(124px + var(--safe-l)); }
   body:not(.portrait) .cambtns { flex-direction: row; }
 }
 @media (max-width: 380px) { .topbar { font-size: 13px; gap: 6px; } .level .bar { width: 28px; } }
@@ -534,3 +536,5 @@ ul.shares small { display: block; opacity: 0.75; }
 .pen .penbtns button.on { background: var(--green, #5bb04a); color: #fff; }
 .pen .namerow { display: flex; gap: 6px; margin: 6px 0; }
 .pen .namerow input { flex: 1; min-height: 40px; border-radius: 10px; border: 2px solid var(--outline, #5a4a3a); padding: 0 10px; font-size: 15px; }
+.pen .bar { height: 8px; border-radius: 4px; background: #E6D6B8; overflow: hidden; margin: 4px 0 6px; }
+.pen .bar i { display: block; height: 100%; background: var(--green); border-radius: 4px; }

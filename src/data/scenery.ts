@@ -1,6 +1,7 @@
 // Scenery shared by the sim (collisions) and the renderer: seeded trees, buildings, fences.
 import { FIELDS, MAP_SEED, MAP_SIZE, PASTURES, PONDS, POIS, TILE, WINDMILL, inRect, inRiver, onRoad, type Rect } from './map';
 import { hash2 } from '../sim/rng';
+import { PLANT_SPOTS } from './production';
 
 // ------------------------------------------------------------------ trees
 export interface Tree { x: number; y: number; type: number; size: number }
@@ -8,7 +9,7 @@ export interface Tree { x: number; y: number; type: number; size: number }
 export function generateTrees(): Tree[] {
   const trees: Tree[] = [];
   const blocked: Rect[] = [
-    ...FIELDS.map(f => f.rect), ...POIS.map(p => p.rect), ...PASTURES.map(p => p.rect),
+    ...FIELDS.map(f => f.rect), ...POIS.map(p => p.rect), ...PASTURES.map(p => p.rect), ...PLANT_SPOTS,
     ...PONDS.map(p => ({ x: p.x - p.rx, y: p.y - p.ry, w: p.rx * 2, h: p.ry * 2 })),
   ];
   const nearField = (x: number, y: number) => FIELDS.some(f => inRect(x, y, f.rect, 7));
