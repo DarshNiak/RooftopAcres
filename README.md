@@ -169,6 +169,20 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+**Crop growth pace** (⚙️ Sound & settings, set by the farm's owner for everyone): Quick (wheat ≈ 36 min, the default),
+Relaxed (≈ 2.4 h), Slow (≈ 6 h) or Real time (≈ 12 h). A slower pace is real time: crops also grow through the
+time you are away (up to a week). `settings.growth` is optional in saves (missing = Quick), so no format bump.
+
+Milestone **M8.5 (farm in the cloud)** — *in progress, behind the Firestore rules (`firestore.rules`) being published*:
+- Signing in also signs you in online: username + PIN become a Firebase account (`<name>@rooftop-acres.farm`; the
+  password is derived from the PIN, which never leaves the phone). A new name that is already taken online is refused.
+- The phone running the farm uploads the save (gzipped, one Firestore document per farm) at most every 8 s and when
+  it leaves; `codes/<CODE>` points a farm code at its farm. Opening or logging in reconciles this phone and the
+  cloud: the newer copy wins; two copies that forked keep the one further along and back up the other (`replaced`).
+- Joining by code on a phone with no copy fetches the farm from the cloud (only for its farmers). Live play stays
+  peer-to-peer. Offline / `?local` / `?test` never touch the cloud. Code: `src/net/cloud.ts`, `src/save/cloudsync.ts`.
+  Live check: `LIVE_FIREBASE=1 npx vitest run tests/cloud.live.test.ts`.
+
 Milestone **M8 (play together live + weekly team jobs)**:
 - **🌐 Put the farm online** (the globe by the farmer chips): it gets a 5-letter code **for good**. Friends who are
   farmers on it open Rooftop Acres → 🤝 **Join a friend** → type the code, once; after that the farm opens online

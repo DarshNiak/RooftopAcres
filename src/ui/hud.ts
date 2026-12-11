@@ -9,7 +9,7 @@ import { avatar, membersHtml } from './menu';
 import type { Command } from '../sim/commands';
 import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
 import { expectedYield, pausedManual, planJob } from '../sim/jobs';
-import { daysToReady } from '../sim/growth';
+import { daysToReady, GROWTH_PACES, paceOf } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
 import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
@@ -688,6 +688,7 @@ export class Hud {
   /** Sound & settings (§26, the parts that exist so far). */
   private openSettings() {
     const sheet = this.menu.querySelector('.sheet')!;
+    const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
     const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify', label: string) =>
@@ -697,7 +698,15 @@ export class Hud {
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
         ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
       </div>
+      <h3>🌱 How fast crops grow</h3>
+      <p class="hint">${s.owner === this.me ? 'You decide for the whole farm. Crops already growing keep their progress.' : `Set by the farm’s owner (${s.owner}).`} Slower settings grow crops in real time, even while the game is closed.</p>
+      <div class="keeps">${GROWTH_PACES.map(p => `<button type="button" class="chip ${paceOf(s) === p.v ? 'on' : ''}" data-pace="${p.v}" ${s.owner === this.me ? '' : 'disabled'}>${p.name}<br><small>${p.note}</small></button>`).join('')}</div>
       <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
+    sheet.querySelectorAll<HTMLButtonElement>('[data-pace]').forEach(b => b.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'setGrowth', by: this.me, pace: Number(b.dataset.pace) });
+      if (r) this.toast(r); else this.toast('🌱 Crop growth changed');
+      this.openSettings();
+    }));
     sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('input', () => {
       settings[i.dataset.vol as 'music'] = Number(i.value) / 100; applySettings();
     }));

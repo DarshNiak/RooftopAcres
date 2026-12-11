@@ -7,7 +7,7 @@
 // Deterministic: the away time is the command's input, the rest is ordinary sim.
 import { dailyUpkeep, morningBills } from './economy';
 import { emit, simEvents } from './events';
-import { tickGrowth } from './growth';
+import { paceOf, tickGrowth } from './growth';
 import { record } from './presence';
 import { tickJobs } from './jobs';
 import { dailyMarket, tickTrucks } from './market';
@@ -63,6 +63,10 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
     tickTrucks(s, WORK_DT);
   }
   for (let i = mark; i < simEvents.length; i++) { const e = simEvents[i]; if (e.k === 'sold') sold += e.coins; }
+
+  // 1b. a slower growth pace is real time: crops also grow through the rest of the time away (up to a week),
+  //     which the calendar below (1 h away = 1 game day, max 3) alone would under-count
+  if (paceOf(s) < 1) tickGrowth(s, Math.max(0, Math.min(awayMs, 7 * 86_400_000) / 720_000 - days));
 
   // 2. the calendar: grow crops piece by piece so each crossed 06:00 (bills) and midnight (prices) happens in order.
   //    Integer tenths of a game minute keep the clock exact, as in step().

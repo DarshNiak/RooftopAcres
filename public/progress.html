@@ -100,7 +100,7 @@
 // ---------------------------------------------------------------------------
 const PROJECT = {
   name: 'Rooftop Acres',
-  version: '0.10.2',
+  version: '0.11.0',
   updated: '2026-12-11',
   live: 'https://darshniak.github.io/RooftopAcres/',
   repo: 'https://github.com/DarshNiak/RooftopAcres',
@@ -274,8 +274,6 @@ const PROJECT = {
   ],
   decisions: [
     { t: 'Real-phone frame rate', d: 'Please open the game with ?fps on your phone and share the number — the test browser has no GPU.' },
-    { t: 'Real-time crop growth? (M6)', d: 'Offline growth now works (1 h away = 1 game day, max 3). Crops still grow in game time while you play (wheat ≈ 36 min). The v0.6 plan mentioned 8–24 h real-time growth — keep it as it is, or slow crops down to real time?' },
-    { t: 'Reputation kept (M5.9) — OK?', d: 'I kept XP/level as a light ⭐ Reputation score instead of deleting it: it unlocks nothing and only adds up to +30% to daily-task and chest coins. Every reward already feeds it and saves store it, and it is a nice “how much we’ve done” number. Say the word and it goes away entirely.' },
   ],
   extras: [
     { t: 'Stopping a job never undoes work (your report)', d: 'Stop used to wipe a half-ploughed field. Now Stop while driving by hand just lifts the tool; Stop on a hired job parks the machine and keeps the work. A field with stopped work offers 🎮 Hop in and 🧑‍🌾 Auto-finish, which pays only the driver for what is left and skips lanes already done.' },
@@ -295,6 +293,8 @@ const PROJECT = {
     { t: 'M7 not built yet (small)', d: 'No field time-lapse repaint during the replay (machines drive, fields show today’s state) · field signs stay the 2D label rather than wooden 3D signs · no “still warm” parked machines or machine nameplates · notifications only while the game is open (no push server, the game has no backend).' },
     { t: 'The farm is the session, not the host (your report)', d: 'An online farm keeps its code for good. Opening it joins whoever is on it; if nobody is, your phone runs it (after catching up on the time it sat, like a server that kept going). When the farmer running it leaves, closes the game or pockets the phone, the next farmer takes it over on the same code without anyone being kicked; coming back just joins again. There is no server (the game is a static site), so a farmer who has never been on the farm can join only while someone is on it.' },
     { t: 'Friends drive on their own phone (your report)', d: 'On a friend’s farm your machine used to wait for the host every tick, so a slow connection made driving hang. Now the machine you drive runs on your phone and sends where it got to; the host plays those moves in smoothly and everyone’s farm stays identical. The soil you work shows under the tool at once. Tested over a simulated poor mobile link (0.15–0.45 s per message): no stalls for the driver, and smooth on the host’s screen too.' },
+    { t: 'Crop growth pace is a farm setting (your answer)', d: 'The farm’s owner picks how fast crops grow in ⚙️ settings: Quick (wheat ≈ 36 min, as before), Relaxed (≈ 2.4 h), Slow (≈ 6 h) or Real time (≈ 12 h) — slower paces keep growing while the game is closed. Changing it keeps the progress crops already have. ⭐ Reputation stays, as you decided.' },
+    { t: 'M8.5 farm in the cloud', d: 'Your login also signs you in online, and the phone running the farm keeps an online copy. Anyone who is a farmer on it can open it later, even with nobody online. If the cloud can’t be reached the game plays from the phone as before.' },
     { t: 'M8 limits', d: 'No TURN relay, so very strict networks (some offices, schools, mobile carriers) may not connect · no always-on server: the farm runs while any farmer has it open and catches up when the next one opens it · trophies are listed in the team sheet, not yet standing on the porch in 3D · no farmhouse lights for friends online, no paint colours yet.' },
     { t: 'Team jobs open Thursday–Sunday', d: 'The PRD example said Friday–Sunday; Thursday gives the group one more evening. Weeks follow real time (Monday start), like the weekly goal.' },
     { t: 'Gifts wait on the porch', d: 'The PRD said “at the gate”; gifts appear as small crates in front of the farmhouse next to the keepsakes, where everyone looks first.' },

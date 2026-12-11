@@ -11,6 +11,7 @@ import { deliver, loadTrailer } from './deliveries';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
+import { GROWTH_PACES } from './growth';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
@@ -20,6 +21,7 @@ export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
+  | { type: 'setGrowth'; by: FarmerId; pace: number }
   | { type: 'startJob'; by: FarmerId; kind: OpKind; fieldId: number; crop?: CropId; tractor?: number; implement?: number }
   | { type: 'cancelJob'; by: FarmerId; jobId: number }
   | { type: 'hireContractor'; by: FarmerId; fieldId: number }
@@ -83,6 +85,12 @@ export function apply(s: GameState, c: Command): string | null {
       const i = s.members.indexOf(c.user);
       if (i < 0) return 'Not a member';
       s.members.splice(i, 1);
+      return null;
+    }
+    case 'setGrowth': {
+      if (c.by !== s.owner) return 'Only the owner can change how fast crops grow';
+      if (!GROWTH_PACES.some(p => p.v === c.pace)) return 'Unknown growth pace';
+      s.settings.growth = c.pace; // crops already growing keep their progress; only the speed changes
       return null;
     }
     case 'renameFarm': {
