@@ -2,6 +2,7 @@
 // Not part of GameState and never saved: the sim only pushes, the client drains.
 import type { Id } from './state';
 import type { GoodId } from '../data/goods';
+import type { AwaySummary } from './catchup';
 
 export type SimEvent =
   | { k: 'cells'; fieldId: Id; cells: number[] }
@@ -33,7 +34,8 @@ export type SimEvent =
   | { k: 'chest'; by: string; coins: number; xp: number; streak: number }
   | { k: 'loaded'; vehicle: Id; good: GoodId; litres: number }
   | { k: 'delivered'; by: string; drop: string; good: GoodId; litres: number; coins: number; tip: number; stars: number; order?: string; xp: number }
-  | { k: 'hired'; by: string; wage: number };
+  | { k: 'hired'; by: string; wage: number }
+  | { k: 'away'; by: string; summary: AwaySummary };
 
 export const simEvents: SimEvent[] = [];
 export function emit(e: SimEvent) { simEvents.push(e); }

@@ -10,6 +10,7 @@ import { claimChest, newDay } from './daily';
 import { deliver, loadTrailer } from './deliveries';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
+import { catchUp } from './catchup';
 import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
@@ -35,6 +36,8 @@ export type Command =
   | { type: 'loan'; by: FarmerId; amount: number }
   // goals (§1b): pin something to work toward, or clear it
   | { type: 'setGoal'; by: FarmerId; goal: Goal | null }
+  // offline catch-up (§4.4): sent once when a saved farm is opened, with the real time it sat closed
+  | { type: 'catchUp'; by: FarmerId; awayMs: number }
   // daily hooks (§1a.5): date = local day number, week = local week number
   | { type: 'newDay'; by: FarmerId; date: number; week: number }
   | { type: 'claimChest'; by: FarmerId }
@@ -89,6 +92,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'buyField': return buyField(s, c.by, c.fieldId);
     case 'loan': return loan(s, c.by, c.amount);
     case 'setGoal': return setGoal(s, c.by, c.goal);
+    case 'catchUp': return catchUp(s, c.by, c.awayMs);
     case 'newDay': return newDay(s, c.by, c.date, c.week);
     case 'claimChest': return claimChest(s, c.by);
     case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);

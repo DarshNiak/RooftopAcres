@@ -61,9 +61,10 @@ describe('careers & members', () => {
   });
   it('a save blob is a deep copy with meta for the careers list', () => {
     const s = createFarm({ farmId: 'f', name: 'Farm', owner: 'yumpri' });
-    const b = makeBlob(s, 4, 'yumpri', 1000);
+    const b = makeBlob(s, { rev: 4 }, 'yumpri', 1000);
     s.money = 1;
     expect(b.rev).toBe(5);
+    expect(b.lineage).toEqual([[5, 'yumpri']]);
     expect(b.state.money).toBe(6000);
     expect(b.meta).toMatchObject({ farmId: 'f', name: 'Farm', owner: 'yumpri', members: [], day: 1, money: 6000, level: 1, savedBy: 'yumpri' });
     expect(JSON.parse(JSON.stringify(b.state))).toEqual(b.state);

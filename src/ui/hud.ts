@@ -20,6 +20,8 @@ import { sfx } from '../audio/sfx';
 import { opAllowed, resultState } from '../sim/fields';
 import type { Job, Vehicle } from '../sim/state';
 import type { CropId } from '../data/crops';
+import type { AwaySummary } from '../sim/catchup';
+import { ago, SLOT_NAME } from './files';
 
 export interface HudActions {
   recenter(): void;
@@ -40,6 +42,13 @@ export interface HudActions {
   /** Fly to a machine and open its card. */
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
+  /** saves & backups (§19, M6) */
+  saves: {
+    lastSaved(): number;
+    exportFarm(): Promise<void>;
+    backups(): Promise<{ slot: string; savedAt: number; day: number; money: number }[]>;
+    restore(slot: string): Promise<void>;
+  };
 }
 
 /** "~4m 58s" */
@@ -514,6 +523,59 @@ export class Hud {
     this.market.show(good);
   }
 
+  /** ☰ → Saves & backups: autosave status, export a .farm file, restore a backup (§19.3–19.4). */
+  private async openSaves() {
+    const list = this.menu.querySelector('.menu-list')!;
+    const render = (bks: { slot: string; savedAt: number; day: number; money: number }[]) => {
+      list.innerHTML = `
+        <p class="note">💾 Saved automatically in this browser every 10 seconds — last save ${ago(this.act.saves.lastSaved())}.</p>
+        <button data-s="export" class="primary">📤 Export save (.farm file)</button>
+        <p class="hint">Keep a copy safe, or send it to a farmer friend: they open it with 📥 Import on their My Farms screen.</p>
+        <h3>Backups</h3>
+        ${bks.length ? bks.map(b => `<div class="backup"><span>${SLOT_NAME[b.slot] ?? b.slot}<small>Day ${b.day} · <i class="coin"></i>${fmt(b.money)} · saved ${ago(b.savedAt)}</small></span><button data-restore="${b.slot}">Restore</button></div>`).join('') : '<p class="note">No backups yet — they appear as you play.</p>'}
+        <button data-k2="back" class="primary">Back</button>`;
+      list.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
+      list.querySelector('[data-s=export]')!.addEventListener('click', async () => {
+        try { await this.act.saves.exportFarm(); this.toast('📤 Farm exported'); } catch { this.toast('Could not export the farm'); }
+      });
+      list.querySelectorAll<HTMLButtonElement>('[data-restore]').forEach(b => b.addEventListener('click', async () => {
+        if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to restore'; return; }
+        b.disabled = true;
+        await this.act.saves.restore(b.dataset.restore!);
+      }));
+    };
+    render([]);
+    const marker = list.querySelector('[data-s=export]');
+    const bks = await this.act.saves.backups();
+    if (marker?.isConnected) render(bks); // still on this page (not Back already)
+  }
+
+  /** "While you were away" (§4.4 summary; the full replay with friends comes in M7). */
+  away(sum: AwaySummary) {
+    const s = this.state();
+    const hrs = sum.awayMs / 3_600_000;
+    const away = hrs < 1 ? `${Math.round(sum.awayMs / 60000)} minutes` : hrs < 48 ? `${Math.round(hrs)} hour${Math.round(hrs) === 1 ? '' : 's'}` : `${Math.round(hrs / 24)} days`;
+    const lines: string[] = [];
+    lines.push(`🌙 You were away ${away} — ${sum.days < 1 ? `${Math.round(sum.days * 24)} game hours` : `${sum.days.toFixed(sum.days % 1 ? 1 : 0)} game day${sum.days === 1 ? '' : 's'}`} passed${sum.capped ? ' (the farm naps at most 3 days)' : ''}`);
+    for (const j of sum.jobs) lines.push(`🚜 ${j.by === this.me ? 'Your' : `${j.by}’s`} ${OP_VERB[j.kind as OpKind] ?? j.kind} on Field ${j.field} ${j.done ? 'finished' : 'is still going'}`);
+    if (sum.ready.length) lines.push(`🌾 Field${sum.ready.length > 1 ? 's' : ''} ${sum.ready.join(', ')} ${sum.ready.length > 1 ? 'are' : 'is'} ready to harvest`);
+    const growing = s.fields.filter(f => f.owned && f.crop && f.growth < 1 && !sum.ready.includes(f.num)).length;
+    if (growing) lines.push(`🌱 ${growing} field${growing > 1 ? 's' : ''} grew on`);
+    if (sum.sold) lines.push(`🚚 Valley Freight paid <i class="coin"></i>${fmt(sum.sold)}`);
+    if (sum.upkeep || sum.interest) lines.push(`🧾 Upkeep (half while away) −${fmt(sum.upkeep)}${sum.interest ? ` · loan interest −${fmt(sum.interest)}` : ''}`);
+    for (const id of sum.milestones) { const m = MILESTONE[id]; if (m) lines.push(`${m.icon} Milestone: ${m.name}`); }
+    const o = h('div', 'sheet-backdrop open away');
+    o.innerHTML = `<div class="sheet"><h2>While you were away…</h2>
+      <ul class="upcoming">${lines.map((l, i) => `<li style="animation-delay:${i * 0.25}s">${l}</li>`).join('')}</ul>
+      <p class="awaytotal">${sum.coins >= 0 ? 'The farm earned' : 'The farm spent'} <b><i class="coin"></i>${fmt(Math.abs(sum.coins))}</b> while you were away</p>
+      <button class="primary big" data-k="ok">▶ Back to farming</button></div>`;
+    const close = () => o.remove();
+    o.addEventListener('click', e => { if (e.target === o) close(); });
+    o.addEventListener('pointerdown', e => e.stopPropagation());
+    o.querySelector('[data-k=ok]')!.addEventListener('click', close);
+    this.root.append(o);
+  }
+
   private openMenu() {
     const s = this.state();
     const owner = s.owner === this.me;
@@ -524,8 +586,9 @@ export class Hud {
         <div class="menu-list">
           <button data-k="close" class="primary">▶ Back to the farm</button>
           <button data-k="members">👥 Farmers on this farm (${1 + s.members.length})</button>
+          <button data-k="saves">💾 Saves & backups</button>
           <button data-k="settings">⚙️ Sound & settings</button>
-          <button data-k="home">🏠 Home — switch career</button>
+          <button data-k="home">🏠 My farms</button>
           <button data-k="help">❓ Controls</button>
           <button data-k="about">ℹ️ About this build</button>
           <button data-k="logout">🚪 Log out</button>
@@ -541,6 +604,7 @@ export class Hud {
       if (k === 'logout') this.act.logout();
       if (k === 'members') { this.openMembers(); return; }
       if (k === 'settings') { this.openSettings(); return; }
+      if (k === 'saves') { void this.openSaves(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
       if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p>${back}`;
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());

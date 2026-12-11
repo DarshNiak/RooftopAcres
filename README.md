@@ -13,10 +13,11 @@ and on PC, and can be added to the home screen.
 - PC: drag or WASD / arrow keys to pan, mouse wheel or + / − to zoom, click a field, Esc to close.
 - ⟲ ⟳ rotate the view in 90° steps, ⌖ returns to the farmyard.
 
-## Accounts & careers
+## Accounts & farms
 On start you log in with a **username + 4-digit PIN** (created on first use, stored on this device). You can run any
-number of **careers** (farms). The creator is the owner and adds friends by their exact username (☰ → Farmers);
-only those usernames can open or join that farm. ☰ → Home switches career, ☰ → Log out switches user.
+number of **farms** (careers) from **My farms**. The creator is the owner and adds friends by their exact username
+(☰ → Farmers); only those usernames can open or join that farm. ☰ → My farms switches farm, ☰ → Log out switches user.
+Farms are saved in this browser; export a `.farm` backup now and then (☰ → Saves & backups, or 📤 on My farms).
 
 ## Status
 Milestone **M0 (skeleton)**: the Willowbrook Valley map (26 fields, roads, river, farmyard, co-op, mill, town),
@@ -122,6 +123,26 @@ Milestone **M5.9 (player-driven progression)** — you choose what kind of farm 
 - **Starter guide only for the first ~10 minutes** (harvest F2 → sell → plough → sow), then you're free.
 - Saves move to format v5 (old careers migrate automatically, past "firsts" are recorded quietly).
 
+Milestone **M6 (save system)** — close the game any time; the farm carries on gently while you're away:
+- **Offline catch-up**: 1 real hour away = 1 game day, at most 3 game days, nothing under 2 minutes. Crops grow
+  through the days crossed (winter's slower growth included), hired drivers finish their running job in the real time
+  that passed, Valley Freight trucks arrive and pay, prices move each midnight and upkeep is charged at **half**.
+  Nothing decays or is lost. It takes about half a millisecond.
+- **"While you were away…"** card on opening: time away, game days passed, jobs finished, fields ready, truck money,
+  upkeep, the coin total and any milestones reached on the way — one calm card instead of a burst of toasts.
+- **Autosave** every 10 s, when the tab is hidden and when the page closes. Every save counts a revision and keeps
+  the last 20 `(revision, farmer)` pairs, so two copies of a farm can be told apart later.
+- **Rolling backups** per farm: start of this play session, within the last hour, start of the latest game day,
+  plus the copy replaced by an import or restore. A damaged save opens from the newest backup with a toast.
+  ☰ → **Saves & backups** (and 🗂️ on My farms) lists them with Restore; restoring keeps the current save as a backup.
+- **Export / import** a `.farm` file (gzip JSON). Phones offer the share sheet (WhatsApp, Drive, AirDrop…), PCs
+  download it. Import checks you're on the farm's list of farmers, then compares the copies: newer → continue from
+  the file, older → keep yours, separately moved on → you pick. The copy you don't pick is kept as a backup.
+- **My farms** (was "My careers"): ready fields per farm, 📤 Export, 🗂️ Backups, 🗑️ Delete (tap twice), 📥 Import,
+  "Saved in this browser. Export a backup now and then", and a one-time "Add to Home Screen" tip on iPhone/iPad.
+  The browser is asked to keep the farm's storage (`navigator.storage.persist()`) once you create a farm.
+- Saves stay format v6; the migrations scaffold (`src/save/migrate.ts`) upgrades any older save on open or import.
+
 ## Develop
 ```bash
 npm install
@@ -138,9 +159,12 @@ npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ 
   driving and cruise control (`src/ui/cruise.ts`, the same controller the drive UI uses), deliveries and
   star score, daily tasks and chest, hired drivers from the start, buying fields and machines, loans,
   and M5.9 progression (`tests/progression.test.ts`: no level locks, farm-value loans, goals and suggestions,
-  farm-shaped tasks and orders, milestones, the v4 → v5 save migration).
+  farm-shaped tasks and orders, milestones, the v4 → v5 save migration) and the M6 save system
+  (`tests/saves.test.ts`: catch-up cap, ripening, jobs, trucks, half upkeep, speed and determinism; revisions,
+  lineage and backups; opening a damaged save; restore; newer / older / forked copies; `.farm` files; imports).
 - **The browser smoke test** (`tests/e2e/smoke.cjs`) checks the UI only: login and careers, field card and
-  confirm sheet, every sheet (and no 🔒 level buttons in Shop/Land), pinning a goal and the goal pill, drive mode (wheel, pedals, cruise, hide, exit), reload restores the career,
+  confirm sheet, every sheet (and no 🔒 level buttons in Shop/Land), pinning a goal and the goal pill, drive mode (wheel, pedals, cruise, hide, exit), ☰ Saves & backups and
+  export, My farms import / storage note, a 5-hour absence shows the "While you were away" card, reload restores the career,
   no console errors. Game time is fast-forwarded with `window.ra.step(n)` instead of waited for.
 - **`?test` mode** (add `?test` to the URL): no shadows, grass carpet or crop shells, tiny resolution and at
   most ~2 rendered frames a second; the sim, HUD and input run normally. `SHOTS=1` saves screenshots.

@@ -1,7 +1,9 @@
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts } from './account/profiles';
-import { IndexedDbProvider, canAccess, makeBlob, type SaveProvider } from './save/store';
+import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
+import { Saver, encodeFarm, farmFileName, openFarm, restoreBackup } from './save/session';
+import { shareOrDownload } from './ui/files';
 import { createFarm, type GameState } from './sim/state';
 import { step } from './sim/tick';
 import type { Command } from './sim/commands';
@@ -9,7 +11,6 @@ import { WorldRenderer } from './render/world';
 import { PointerInput } from './input/pointer';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
-import { migrate } from './save/migrate';
 import { drainEvents } from './sim/events';
 import { MACHINES } from './data/machines';
 import { GOODS } from './data/goods';
@@ -52,35 +53,43 @@ if (!TEST_MODE && localStorage.getItem('ra.splashDay') !== today) {
 
 const app = document.getElementById('app')!;
 const accounts = new Accounts();
-const saves: SaveProvider = new IndexedDbProvider();
+// IndexedDB where the browser allows it; otherwise (private mode, blocked storage) play from memory
+const saves: SaveProvider = typeof indexedDB !== 'undefined' ? new IndexedDbProvider() : new MemoryProvider();
 const randomHex = (bytes: number) => [...crypto.getRandomValues(new Uint8Array(bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 // ---------------------------------------------------------------- menus
 const menu = new Menu(accounts, saves, {
   play: async farmId => {
     const me = accounts.session()?.profileId;
-    const blob = await saves.load(farmId);
-    if (!me || !blob || !canAccess(blob.meta, me)) { void menu.careers('That career is not available for this user.'); return; }
-    accounts.setLastFarm(farmId);
-    startGame(migrate(blob.state), blob.rev, me);
+    if (!me || !(await openGame(farmId, me))) void menu.careers('That farm could not be opened on this device.');
   },
   create: async (name, difficulty) => {
     const me = accounts.session()!.profileId;
     const state = createFarm({ farmId: randomHex(16), name, owner: me, difficulty });
-    await saves.save(state.farmId, makeBlob(state, 0, me, Date.now()));
+    const blob = makeBlob(state, { rev: 0 }, me, Date.now());
+    await saves.save(state.farmId, blob);
     accounts.setLastFarm(state.farmId);
-    startGame(state, 1, me);
+    // ask the browser to keep our saves (less risk of eviction, §19.4)
+    void navigator.storage?.persist?.().catch(() => false);
+    startGame(state, blob, me, [], { fresh: true });
   },
 });
+
+/** Open a saved farm (falling back to a backup if the save is damaged) and start playing. */
+async function openGame(farmId: string, me: string): Promise<boolean> {
+  const opened = await openFarm(saves, farmId).catch(() => null);
+  if (!opened || !canAccess(opened.state, me)) return false;
+  const bks = await saves.backups(farmId).catch(() => [] as BackupRec[]);
+  accounts.setLastFarm(farmId);
+  startGame(opened.state, opened.blob, me, bks, { restored: opened.restored });
+  return true;
+}
 
 async function boot() {
   const s = accounts.session();
   if (s?.lastFarmId) {
     // already logged in with a career open last time: go straight to the farm
-    try {
-      const blob = await saves.load(s.lastFarmId);
-      if (blob && canAccess(blob.meta, s.profileId)) { startGame(migrate(blob.state), blob.rev, s.profileId); return; }
-    } catch { /* fall through to the menu */ }
+    try { if (await openGame(s.lastFarmId, s.profileId)) return; } catch { /* fall through to the menu */ }
     accounts.setLastFarm(null);
   }
   app.append(menu.root);
@@ -89,7 +98,7 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- game
-function startGame(initial: GameState, rev: number, me: string) {
+function startGame(initial: GameState, from: SaveBlob, me: string, backups: BackupRec[], opts: { fresh?: boolean; restored?: string } = {}) {
   menu.root.remove();
   let state = initial;
   // nobody is still sitting in a cab from a previous visit
@@ -106,20 +115,21 @@ function startGame(initial: GameState, rev: number, me: string) {
   const HOME = narrow ? { x: 392, y: 772, zoom: 0.5 } : { x: 470, y: 745, zoom: 0.7 };
   world.cam.x = HOME.x; world.cam.y = HOME.y; world.cam.zoom = HOME.zoom;
 
-  // ---- saving: every 10 s, when hidden, and before leaving
-  let saving: Promise<void> = Promise.resolve();
+  // ---- saving (§19.4): every 10 s, when hidden, before leaving; rolling backups; nothing after a restore
+  let saveErrShown = false, stopped = false, lastSaved = from.wallClockSavedAt;
+  const saver = new Saver(saves, state.farmId, me, from, backups, () => { if (!saveErrShown) { saveErrShown = true; hud.toast('Could not save in this browser'); } });
+  if (!opts.fresh) void saver.sessionBackup(from);
   const save = () => {
-    const blob = makeBlob(state, rev, me, Date.now());
-    rev = blob.rev;
-    saving = saving.then(() => saves.save(state.farmId, blob)).catch(() => hud.toast('Could not save in this browser'));
-    return saving;
+    if (stopped) return saver.flush();
+    lastSaved = Date.now();
+    return saver.save(state, lastSaved);
   };
   const saveTimer = setInterval(save, 10_000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void save(); });
   window.addEventListener('pagehide', () => void save());
+  const stopSaving = async () => { clearInterval(saveTimer); await save(); stopped = true; await saver.flush(); };
   const leave = async (logout: boolean) => {
-    clearInterval(saveTimer);
-    await save();
+    await stopSaving();
     stopEngines(); setMusicMode('off');
     if (logout) accounts.logout(); else accounts.setLastFarm(null);
     location.reload();
@@ -132,6 +142,22 @@ function startGame(initial: GameState, rev: number, me: string) {
     closeCard: () => select(null),
     home: () => void leave(false),
     logout: () => void leave(true),
+    saves: {
+      lastSaved: () => lastSaved,
+      exportFarm: async () => {
+        await save();
+        const blob = makeBlob(state, saver, me, Date.now());
+        await shareOrDownload(await encodeFarm(blob), farmFileName(blob));
+      },
+      backups: async () => (await saves.backups(state.farmId).catch(() => [] as BackupRec[]))
+        .map(b => ({ slot: b.slot, savedAt: b.blob.wallClockSavedAt, day: b.blob.state?.clock?.day ?? 0, money: b.blob.state?.money ?? 0 })),
+      restore: async slot => {
+        await stopSaving();
+        const err = await restoreBackup(saves, state.farmId, slot as BackupRec['slot'], Date.now());
+        if (err) { hud.toast(err); return; }
+        location.reload();
+      },
+    },
     command: c => new Promise(done => pending.push({ c, done: r => { if (r) { sfx('error'); haptic(30); } done(r); } })),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
@@ -157,6 +183,12 @@ function startGame(initial: GameState, rev: number, me: string) {
   });
   app.append(hud.root);
   const command = (c: Command) => new Promise<string | null>(done => pending.push({ c, done }));
+  // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
+  if (!opts.fresh) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
+  if (opts.restored) {
+    setTimeout(() => hud.toast('💾 The last save was damaged — your farm was restored from its latest backup'), 1200);
+    void save();
+  }
 
   // ---- hand driving (§1a.2): chase camera + wheel/pedals; exit drops back to the farm view
   /** zoom of the top-down view while driving (kept between camera switches) */
@@ -258,6 +290,7 @@ function startGame(initial: GameState, rev: number, me: string) {
       else if (e.k === 'sold') { hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
       else if (e.k === 'truck') hud.update();
       else if (e.k === 'reputation' || e.k === 'goal') hud.update();
+      else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) hud.away(e.summary); void save(); }
       else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
       else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active) hud.openPanel('farm'); }, 900); }
@@ -318,7 +351,14 @@ function startGame(initial: GameState, rev: number, me: string) {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
+  // a phone that kept the game in the background for a while catches up on return, like a reopen (§4.4)
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    last = performance.now(); acc = 0;
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && !stopped) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
+    hiddenAt = 0;
+  });
 
   // handy in the console while developing
   (window as any).ra = { me, command, drive, enterDrive, exitDrive, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };

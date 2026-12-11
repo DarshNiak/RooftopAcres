@@ -98,10 +98,11 @@ export function dailyUpkeep(s: GameState): { machines: number; fields: number } 
 /** Interest charged at each season start: 2% of the loan (§9.4; doubled in M5.9 so a bad buy on credit stings a little). */
 export function seasonInterest(s: GameState): number { return Math.round(s.loan * 0.02); }
 
-/** 06:00 every game day: upkeep; on the first day of a season also interest. */
-export function morningBills(s: GameState) {
+/** 06:00 every game day: upkeep; on the first day of a season also interest.
+ *  `upkeepShare` < 1 while nobody plays (offline catch-up charges half, §9.5). */
+export function morningBills(s: GameState, upkeepShare = 1) {
   const u = dailyUpkeep(s);
-  const total = u.machines + u.fields;
+  const total = Math.round((u.machines + u.fields) * upkeepShare);
   s.money -= total;
   book(s, 'upkeep', -total);
   let interest = 0;

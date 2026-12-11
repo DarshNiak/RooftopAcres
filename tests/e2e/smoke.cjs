@@ -211,7 +211,23 @@ async function run(browser, r) {
     await page.evaluate(() => window.ra.hud.milestone('first_harvest', 300));
     check(await page.$('.levelup') !== null, 'milestone banner');
 
-    // ---- members, careers list, reload restores the career
+    // ---- ☰ Saves & backups (§19.4): status, export, backups list
+    await openMenu();
+    await page.click('[data-k=saves]');
+    await page.waitForSelector('.backup');
+    check((await page.textContent('.menu-list')).includes('Saved automatically'), 'saves sheet: autosave status');
+    check((await page.$$('.backup')).length >= 1, 'saves sheet: session backup listed');
+    await shot('saves');
+    if (!touch) {
+      const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+      await page.click('[data-s=export]');
+      const d = await dl;
+      check(!!d && /\.farm$/.test(d.suggestedFilename()), 'export downloads a .farm file');
+    }
+    await page.click('[data-k2=back]');
+    await page.click('[data-k=close]');
+
+    // ---- members, My Farms list, reload restores the career
     await openMenu();
     await page.click('[data-k=members]');
     await page.fill('.sheet input', 'Vortex');
@@ -221,9 +237,26 @@ async function run(browser, r) {
     await page.click('[data-k=home]');
     await page.waitForSelector('.career');
     check(await page.textContent('.career h3') === 'Sunny Acres', 'career listed');
+    check(await page.$('[data-k=import]') !== null, 'My Farms: import button');
+    check((await page.textContent('.store-note')).includes('Export a backup now and then'), 'My Farms: storage note');
     await shot('careers');
+    // pretend the farm sat closed for 5 hours (§4.4): wind its save time back, then open it
+    const day0 = await page.evaluate(() => new Promise((res, rej) => {
+      const r = indexedDB.open('rooftop-acres');
+      r.onsuccess = () => {
+        const st = r.result.transaction('farms', 'readwrite').objectStore('farms');
+        const g = st.getAll();
+        g.onsuccess = () => { const b = g.result[0]; b.wallClockSavedAt -= 5 * 3600000; st.put(b).onsuccess = () => res(b.state.clock.day); };
+      };
+      r.onerror = () => rej(r.error);
+    }));
     await page.click('[data-play]');
     await page.waitForSelector('canvas.world');
+    check(await page.waitForSelector('.away', { timeout: 5000 }).then(() => true, () => false), 'while-you-were-away card');
+    check(await page.evaluate(() => window.ra.state.clock.day) === day0 + 3, 'catch-up: 3 game days passed (capped)');
+    if (SHOTS) await page.waitForTimeout(2000);
+    await shot('away');
+    await page.click('.away [data-k=ok]');
     await page.reload();
     await page.waitForSelector('canvas.world');
     check(await page.evaluate(() => window.ra.state.name) === 'Sunny Acres', 'reload restores the career');
@@ -244,7 +277,7 @@ async function run(browser, r) {
     await page.waitForSelector('.err');
     check((await page.textContent('.err')).includes('Wrong PIN'), 'wrong PIN rejected');
   } catch (e) {
-    fails.push('crashed: ' + String(e).split('\n')[0]);
+    fails.push('crashed: ' + String(e).split('\n')[0] + ' @ ' + ((e.stack || '').match(/smoke\.cjs:\d+/) || [''])[0]);
     fs.mkdirSync(out, { recursive: true });
     await page.screenshot({ path: path.join(out, `${r.name}-crash.png`) }).catch(() => {});
   }

@@ -1,8 +1,10 @@
-// Out-of-game screens: Login (username + 4-digit PIN) and Careers
-// (my careers, new career, join a friend). Also the shared Members dialog.
+// Out-of-game screens: Login (username + 4-digit PIN) and My Farms
+// (play, export / import / back up / delete, new farm, join a friend). Also the shared Members dialog.
 import { GAME_NAME, VERSION } from '../config';
 import { Accounts, PIN_RE, USERNAME_RE, colourFor, type Profile } from '../account/profiles';
-import { canAccess, type FarmMeta, type SaveProvider } from '../save/store';
+import { BACKUP_SLOTS, canAccess, type FarmMeta, type SaveProvider } from '../save/store';
+import { applyImport, decodeFarm, encodeFarm, farmFileName, planImport, restoreBackup, type ImportPlan } from '../save/session';
+import { SLOT_NAME, pickFarmFile, shareOrDownload } from './files';
 import type { Difficulty } from '../sim/state';
 import { fmt } from '../render/world';
 
@@ -14,13 +16,10 @@ export interface MenuHooks {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-const ago = (t: number) => {
-  const m = Math.round((Date.now() - t) / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
-};
+import { ago } from './files';
+const IOS_TIP_KEY = 'ra.iosTip';
+const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 export const avatar = (id: string, label = id) => `<span class="avatar"><b style="background:${colourFor(id)}">${esc(id[0]?.toUpperCase() ?? '?')}</b>${esc(label)}</span>`;
 
 export class Menu {
@@ -83,16 +82,27 @@ export class Menu {
           <div>${avatar(me.id, me.name)}</div>
           <button type="button" class="ghost" data-k="logout">🚪 Log out</button>
         </div>
-        <h2>My careers</h2>
+        <h2>My farms</h2>
         ${note ? `<p class="note">${esc(note)}</p>` : ''}
         <div class="careers">
-          ${mine.length ? mine.map(m => this.careerCard(m, me)).join('') : `<p class="empty">No careers yet. Start a new farm, or join a friend's.</p>`}
+          ${mine.length ? mine.map(m => this.careerCard(m, me)).join('') : `<p class="empty">No farms yet. Start a new farm, or join a friend's.</p>`}
         </div>
         <div class="actions">
-          <button type="button" class="primary big" data-k="new">🌱 New career</button>
+          <button type="button" class="primary big" data-k="new">🌱 New farm</button>
           <button type="button" class="big" data-k="join">🤝 Join a friend</button>
         </div>
+        <div class="actions"><button type="button" data-k="import">📥 Import a farm file</button></div>
+        <p class="store-note">💾 Saved in this browser. Export a backup now and then.</p>
+        ${isIos() && !standalone() && mine.length && !localStorage.getItem(IOS_TIP_KEY) ? `<p class="ios-tip">📲 <span>Add to Home Screen to keep your farm safe — Safari may clear sites you haven't opened for a while.</span><button type="button" data-k="tip">OK</button></p>` : ''}
       </div>`;
+    this.root.querySelector('[data-k=tip]')?.addEventListener('click', e => { localStorage.setItem(IOS_TIP_KEY, '1'); (e.currentTarget as HTMLElement).parentElement!.remove(); });
+    this.root.querySelector('[data-k=import]')!.addEventListener('click', () => void this.importFile(me));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-export]').forEach(b => b.addEventListener('click', () => void this.exportFarm(b.dataset.export!)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-backups]').forEach(b => b.addEventListener('click', () => void this.backups(b.dataset.backups!)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach(b => b.addEventListener('click', () => {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete from this browser?'; b.classList.add('danger'); return; }
+      void this.saves.remove(b.dataset.delete!).then(() => this.careers('Farm deleted from this browser'));
+    }));
     this.root.querySelector('[data-k=logout]')!.addEventListener('click', () => { this.accounts.logout(); this.login(); });
     this.root.querySelector('[data-k=new]')!.addEventListener('click', () => this.newCareer(me));
     this.root.querySelector('[data-k=join]')!.addEventListener('click', () => this.join(me));
@@ -106,17 +116,79 @@ export class Menu {
       <div class="career-main">
         <h3>${esc(m.name)}</h3>
         <p class="sub">Day ${m.day} · ⭐ ${m.level} · <i class="coin"></i>${fmt(m.money)} · ${owner ? '👑 Owner' : `Owner: ${esc(m.owner)}`}</p>
-        <p class="sub">Played ${ago(m.savedAt)}${m.savedBy !== me.id ? ' by ' + esc(m.savedBy) : ''}</p>
+        <p class="sub">Played ${ago(m.savedAt)}${m.savedBy !== me.id ? ' by ' + esc(m.savedBy) : ''}${m.fields ? ` · ${m.fields} field${m.fields > 1 ? 's' : ''}` : ''}${m.ready ? ` · <b>🌾 ${m.ready} ready</b>` : ''}</p>
         <div class="farmers">${farmers.map(f => `<b title="${esc(f)}" style="background:${colourFor(f)}">${esc(f[0].toUpperCase())}</b>`).join('')}</div>
+        <div class="career-actions">
+          <button type="button" data-export="${esc(m.farmId)}">📤 Export</button>
+          <button type="button" data-backups="${esc(m.farmId)}">🗂️ Backups</button>
+          <button type="button" data-delete="${esc(m.farmId)}">🗑️ Delete</button>
+        </div>
       </div>
       <button type="button" class="primary" data-play="${esc(m.farmId)}">Play</button>
     </div>`;
   }
 
+  private async exportFarm(farmId: string) {
+    try {
+      const blob = await this.saves.load(farmId);
+      if (!blob) throw new Error('missing');
+      await shareOrDownload(await encodeFarm(blob), farmFileName(blob));
+    } catch { void this.careers('Could not export that farm'); }
+  }
+
+  private async backups(farmId: string) {
+    const [meta, bks] = await Promise.all([this.saves.load(farmId).catch(() => null), this.saves.backups(farmId).catch(() => [])]);
+    const list = BACKUP_SLOTS.map(s => bks.find(b => b.slot === s)).filter(b => !!b);
+    this.root.innerHTML = `
+      <div class="panel-card">
+        <h2>🗂️ Backups · ${esc(meta?.meta.name ?? 'Farm')}</h2>
+        <p class="hint">Kept automatically: one from the start of each play session, one from within the last hour and one from the start of the latest game day. Restoring keeps your current save as a backup too.</p>
+        <div class="menu-list">
+          ${list.length ? list.map(b => `<div class="backup"><span>${SLOT_NAME[b.slot]}<small>Day ${b.blob.meta.day} · <i class="coin"></i>${fmt(b.blob.meta.money)} · saved ${ago(b.blob.wallClockSavedAt)}</small></span><button type="button" data-restore="${b.slot}">Restore</button></div>`).join('') : '<p class="note">No backups yet — they appear as you play.</p>'}
+        </div>
+        <div class="actions"><button type="button" data-k="back">Back</button></div>
+      </div>`;
+    this.root.querySelector('[data-k=back]')!.addEventListener('click', () => void this.careers());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-restore]').forEach(b => b.addEventListener('click', async () => {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to restore'; return; }
+      const err = await restoreBackup(this.saves, farmId, b.dataset.restore as never, Date.now());
+      void this.careers(err ?? `Restored ${SLOT_NAME[b.dataset.restore!].replace(/^\S+ /, '').toLowerCase()} backup ✔️`);
+    }));
+  }
+
+  private async importFile(me: Profile) {
+    const bytes = await pickFarmFile();
+    if (!bytes) return;
+    let plan: ImportPlan | string;
+    try { plan = await planImport(this.saves, await decodeFarm(bytes), me.id); } catch (e) { plan = (e as Error).message; }
+    if (typeof plan === 'string') return void this.careers(plan);
+    const p = plan;
+    const done = async (useImported: boolean, msg: string) => { await applyImport(this.saves, p, useImported); void this.careers(msg); };
+    if (p.relation === 'new') return void done(true, `📥 ${p.state.name} imported — tap Play`);
+    if (p.relation === 'same') return void this.careers(`You already have this exact copy of ${p.state.name}`);
+    const card = (label: string, b: { meta: FarmMeta; wallClockSavedAt: number }) =>
+      `<small>${label}: Day ${b.meta.day} · <i class="coin"></i>${fmt(b.meta.money)} · saved ${ago(b.wallClockSavedAt)} by ${esc(b.meta.savedBy)}</small>`;
+    const text = p.relation === 'newer' ? `This file is <b>newer</b> than the copy in this browser — it carries on from yours.`
+      : p.relation === 'older' ? `This file is <b>older</b> than the copy in this browser. We suggest keeping yours.`
+      : `This file and your copy have <b>each moved on separately</b>. Pick the one to keep playing.`;
+    this.root.innerHTML = `
+      <div class="panel-card reconcile">
+        <h2>📥 ${esc(p.state.name)}</h2>
+        <p>${text}</p>
+        <p class="hint">The copy you don't pick is kept as a backup (🗂️ Backups), never deleted.</p>
+        <div class="choice">
+          <button type="button" class="${p.relation === 'older' ? '' : 'primary'}" data-k="theirs">Continue from the file<br>${card('File', p.blob)}</button>
+          <button type="button" class="${p.relation === 'older' ? 'primary' : ''}" data-k="mine">Keep mine<br>${card('Yours', p.local!)}</button>
+        </div>
+      </div>`;
+    this.root.querySelector('[data-k=theirs]')!.addEventListener('click', () => void done(true, `📥 Now playing the imported ${p.state.name}`));
+    this.root.querySelector('[data-k=mine]')!.addEventListener('click', () => void done(false, 'Kept your copy — the file is in 🗂️ Backups'));
+  }
+
   private newCareer(me: Profile) {
     this.root.innerHTML = `
       <div class="panel-card">
-        <h2>🌱 New career</h2>
+        <h2>🌱 New farm</h2>
         <form class="form">
           <label>Farm name<input name="name" maxlength="24" value="${esc(me.name)}'s Farm" required></label>
           <label>Difficulty
