@@ -1,9 +1,11 @@
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
-import { Accounts } from './account/profiles';
+import { Accounts, userId } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
 import { Predictor } from './net/predict';
+import { Cloud } from './net/cloud';
+import { CloudPusher, fetchByCode, reconcile } from './save/cloudsync';
 import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -66,6 +68,29 @@ const app = document.getElementById('app')!;
 const accounts = new Accounts();
 // IndexedDB where the browser allows it; otherwise (private mode, blocked storage) play from memory
 const saves: SaveProvider = typeof indexedDB !== 'undefined' ? new IndexedDbProvider() : new MemoryProvider();
+// ---------------------------------------------------------------- the farm in the cloud (M8.5)
+// Off for tests and for ?local / ?nocloud. Any failure just means "play from this phone" — never a blocker.
+const CLOUD_ON = !TEST_MODE && !['local', 'nocloud'].some(k => new URLSearchParams(location.search).has(k));
+const cloud = new Cloud();
+const within = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => undefined), new Promise<undefined>(r => setTimeout(() => r(undefined), ms))]);
+/** Bring this phone and the cloud level: download farms we lack or that moved on, upload ours that did. */
+async function cloudSync(me: string) {
+  if (!CLOUD_ON || !cloud.signedIn || cloud.user !== me) return;
+  await reconcile(saves, cloud, me);
+}
+{ // signing in on this phone also signs in online (a new username becomes an online account); signing out does too
+  const login = accounts.login.bind(accounts), logout = accounts.logout.bind(accounts);
+  accounts.login = async (name, pin, create) => {
+    const r = await login(name, pin, create);
+    if (!r.ok || !CLOUD_ON) return r;
+    const id = userId(name);
+    const st = await within(cloud.signIn(id, pin), 8000);
+    if (st === 'wrong' && r.created) { accounts.forget(id); return { ok: false, error: `The name ${name.trim()} is taken online — pick another, or use its PIN` }; }
+    if (st === 'ok') await within(cloudSync(id), 8000);
+    return r;
+  };
+  accounts.logout = () => { logout(); cloud.signOut(); };
+}
 const randomHex = (bytes: number) => [...crypto.getRandomValues(new Uint8Array(bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 // ---------------------------------------------------------------- menus
@@ -115,6 +140,11 @@ async function joinFarm(raw: string, status: (text: string, err?: boolean) => vo
   for (const m of await saves.list().catch(() => [])) {
     const b = await saves.load(m.farmId).catch(() => null);
     if (b?.state?.netCode === code && canAccess(b.state, me)) { menu.root.remove(); if (await openGame(b.farmId, me)) return; app.append(menu.root); }
+  }
+  if (CLOUD_ON && cloud.signedIn && cloud.user === me) { // no copy on this phone: fetch it from the cloud
+    status('☁️ Looking for the farm online…');
+    const id = await within(fetchByCode(saves, cloud, code, me), 8000);
+    if (id) { menu.root.remove(); if (await openGame(id, me)) return; app.append(menu.root); }
   }
   status('🔎 Looking for the farm…');
   const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
@@ -208,6 +238,7 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
 
 async function boot() {
   const s = accounts.session();
+  if (s && CLOUD_ON && cloud.signedIn && cloud.user === s.profileId) await within(cloudSync(s.profileId), 4000);
   if (s?.lastFarmId) {
     // already logged in with a career open last time: go straight to the farm
     try { if (await openGame(s.lastFarmId, s.profileId)) return; } catch { /* fall through to the menu */ }
@@ -243,6 +274,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   let saveErrShown = false, stopped = false, lastSaved = from.wallClockSavedAt;
   const saver = new Saver(saves, state.farmId, me, from, backups, () => { if (!saveErrShown) { saveErrShown = true; hud.toast('Could not save in this browser'); } });
   if (!opts.fresh && !opts.guest) void saver.sessionBackup(from);
+  // whoever runs the farm keeps the online copy fresh (a guest's phone only mirrors it)
+  const pusher = CLOUD_ON && cloud.signedIn && cloud.user === me
+    ? new CloudPusher(cloud, ok => hud.toast(ok ? '☁️ Farm saved online again' : '☁️ Can’t reach the online farm — saving on this phone'))
+    : null;
+  saver.onSaved = b => pusher?.push(b);
   const save = () => {
     if (stopped) return saver.flush();
     lastSaved = Date.now();
@@ -253,9 +289,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     return p;
   };
   const saveTimer = setInterval(save, 10_000);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) void save(); });
-  window.addEventListener('pagehide', () => void save());
-  const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; net?.close(); net = null; await saver.flush(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) void save().then(() => pusher?.flush()); });
+  window.addEventListener('pagehide', () => void save().then(() => pusher?.flush()));
+  const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; net?.close(); net = null; await saver.flush(); await within(pusher?.flush() ?? Promise.resolve(), 4000); };
   window.addEventListener('pagehide', () => { net?.close(); });
   const leave = async (logout: boolean) => {
     await stopSaving();

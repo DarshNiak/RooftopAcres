@@ -50,6 +50,8 @@ export class Accounts {
     if (s) this.kv.setItem(SESSION_KEY, JSON.stringify({ ...s, lastFarmId: farmId }));
   }
   logout() { this.kv.removeItem(SESSION_KEY); }
+  /** Drop a profile again (a new name that turned out to be taken online). */
+  forget(id: string) { const p = this.profiles(); delete p[id]; this.saveProfiles(p); this.kv.removeItem(SESSION_KEY); }
 
   /**
    * Log in, or create the account if this username is new on this device.

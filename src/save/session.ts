@@ -59,6 +59,8 @@ export async function openFarm(p: SaveProvider, farmId: string): Promise<Opened 
  */
 export class Saver {
   rev: number; lineage: LineageEntry[];
+  /** Called with each full save (not mirrors) — the cloud upload hangs off this. */
+  onSaved?: (blob: SaveBlob) => void;
   private lastHour = 0; private lastDay = -1;
   private chain: Promise<void> = Promise.resolve();
   constructor(private p: SaveProvider, private farmId: string, private by: string, from: { rev: number; lineage?: LineageEntry[]; revBy?: string },
@@ -77,6 +79,7 @@ export class Saver {
     this.rev = blob.rev; this.lineage = blob.lineage;
     return this.queue(async () => {
       await this.p.save(this.farmId, blob);
+      this.onSaved?.(blob);
       if (now - this.lastHour >= HOUR_MS) { await this.p.saveBackup(this.farmId, 'hour', blob); this.lastHour = now; }
       if (blob.state.clock.day !== this.lastDay) { await this.p.saveBackup(this.farmId, 'day', blob); this.lastDay = blob.state.clock.day; }
     });
