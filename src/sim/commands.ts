@@ -3,7 +3,7 @@
 import type { FarmerId, GameState } from './state';
 import type { CropId } from '../data/crops';
 import type { OpKind } from '../data/machines';
-import { cancelJob, startJob } from './jobs';
+import { cancelJob, fetchTool, startJob, stopErrand } from './jobs';
 import { sell } from './market';
 import type { GoodId } from '../data/goods';
 import { claimChest, newDay } from './daily';
@@ -21,7 +21,7 @@ import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellPr
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
-import { driveInput, drivePose, enterDrive, enterRide, exitDrive, exitRide, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
+import { autoDrive, driveInput, drivePose, enterDrive, enterRide, exitDrive, exitRide, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
@@ -56,6 +56,9 @@ export type Command =
   // hand driving (§1a.2 / §7.4a)
   | { type: 'enterDrive'; by: FarmerId; vehicle: number }
   | { type: 'ride'; by: FarmerId; vehicle: number }
+  | { type: 'autoDrive'; by: FarmerId; vehicle: number }
+  | { type: 'fetchTool'; by: FarmerId; implement: number; tractor?: number }
+  | { type: 'stopErrand'; by: FarmerId; vehicle: number }
   | { type: 'unride'; by: FarmerId; vehicle: number }
   | { type: 'exitDrive'; by: FarmerId; vehicle: number }
   | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
@@ -160,6 +163,9 @@ export function apply(s: GameState, c: Command): string | null {
       return sell(s, c.by, c.good, c.litres);
     case 'enterDrive': return enterDrive(s, c.by, c.vehicle);
     case 'ride': return enterRide(s, c.by, c.vehicle);
+    case 'autoDrive': return autoDrive(s, c.by, c.vehicle);
+    case 'fetchTool': return fetchTool(s, c.by, c.implement, c.tractor);
+    case 'stopErrand': stopErrand(s, c.vehicle); return null;
     case 'unride': return exitRide(s, c.by, c.vehicle);
     case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
     case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);

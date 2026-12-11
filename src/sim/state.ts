@@ -53,6 +53,8 @@ export interface Vehicle {
   drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean };
   /** ride along (M8.6): a second farmer sitting in the cab; they work the tool, the driver steers */
   rider?: FarmerId;
+  /** errand (M8.7): a parked tractor driving itself to an implement to hitch it (drop = first leave its old one at home) */
+  errand?: { implement: Id; phase: 'drop' | 'hitch'; by: FarmerId };
   /** actual front-wheel steer -1..1 (follows the wheel) */
   steerA?: number;
   /** auto driving: part of an angle unit of turn carried to the next tick */

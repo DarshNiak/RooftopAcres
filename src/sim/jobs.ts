@@ -56,8 +56,11 @@ const TURN_SPEED = 6.0;
 export function pausedManual(s: GameState, j: Job): boolean {
   return j.phase === 'manual' && !byId(s, j.tractor)?.drive;
 }
-function busy(s: GameState, id: number): boolean {
-  return s.jobs.some(j => (j.tractor === id || j.implement === id) && !pausedManual(s, j));
+/** In use: on a running job, driven by hand right now, or on an errand (a hand-driven tractor is never handed to a hired driver). */
+export function busy(s: GameState, id: number): boolean {
+  if (s.jobs.some(j => (j.tractor === id || j.implement === id) && !pausedManual(s, j))) return true;
+  const v = byId(s, id);
+  return !!v && (!!v.drive || !!v.errand);
 }
 export function fieldById(s: GameState, id: number): Field | undefined {
   for (const f of s.fields) if (f.id === id) return f;
@@ -311,8 +314,85 @@ function enterRoute(s: GameState, job: Job, t: Vehicle) {
   setPath(t, route(t.pos, plan.entry));
 }
 
+/**
+ * Fetch a tool (M8.7): a parked tractor drives itself to an implement and hitches it, leaving
+ * its old one at home first. Picks the nearest free tractor strong enough unless one is named.
+ */
+export function fetchTool(s: GameState, by: FarmerId, implId: number, tractorId?: number): string | null {
+  const i = byId(s, implId);
+  if (!i || (i.kind !== 'implement' && i.kind !== 'trailer')) return 'Pick a tool to hitch';
+  if (busy(s, i.id) || (i.attachedTo !== undefined && busy(s, i.attachedTo))) return 'That tool is busy';
+  if (i.attachedTo !== undefined) return `Already hitched to ${MACHINES[byId(s, i.attachedTo)?.model ?? '']?.name ?? 'a tractor'}`;
+  const need = MACHINES[i.model].hpNeeded ?? 0;
+  let best: Vehicle | undefined, bd = Infinity;
+  for (const t of s.vehicles) {
+    if (t.kind !== 'tractor' || MACHINES[t.model].npc || busy(s, t.id)) continue;
+    if (tractorId !== undefined && t.id !== tractorId) continue;
+    if ((MACHINES[t.model].hp ?? 0) < need) continue;
+    const dx = t.pos.x - i.pos.x, dy = t.pos.y - i.pos.y;
+    const d = dx * dx + dy * dy + (t.implement !== undefined ? 1e6 : 0);
+    if (d < bd) { bd = d; best = t; }
+  }
+  if (!best) {
+    if (tractorId !== undefined) { const t = byId(s, tractorId); if (t && (MACHINES[t.model].hp ?? 0) < need) return `Needs ${need} hp`; return 'That tractor is busy'; }
+    return s.vehicles.some(t => t.kind === 'tractor' && !MACHINES[t.model].npc && (MACHINES[t.model].hp ?? 0) >= need) ? 'All tractors are busy' : `Needs a ${need} hp tractor`;
+  }
+  const t = best;
+  // a hand job left paused on this tool moves to this tractor
+  for (const j of s.jobs) if (j.implement === i.id && pausedManual(s, j)) j.tractor = t.id;
+  t.user = by;
+  if (t.implement !== undefined) {
+    const cur = byId(s, t.implement)!;
+    t.errand = { implement: i.id, phase: 'drop', by };
+    setPath(t, cur.home ? route(t.pos, approachHome(t, cur)) : []);
+  } else {
+    t.errand = { implement: i.id, phase: 'hitch', by };
+    setPath(t, route(t.pos, hitchPoint(t.model, i).pos));
+  }
+  if (!t.path.length) t.mode = 'driving';
+  emit({ k: 'fetch', tractor: t.id, implement: i.id });
+  return null;
+}
+
+/** Call an errand off: the tractor parks where it is. */
+export function stopErrand(s: GameState, id: number) {
+  const t = byId(s, id);
+  if (!t?.errand) return;
+  t.errand = undefined;
+  park(s, t);
+}
+
+function tickErrands(s: GameState, dt: number) {
+  for (const t of s.vehicles) {
+    const e = t.errand;
+    if (!e) continue;
+    const i = byId(s, e.implement);
+    // the tool went elsewhere meanwhile (sold, hitched by someone else, taken by a job)
+    if (!i || (i.attachedTo !== undefined && i.attachedTo !== t.id) || s.jobs.some(j => j.implement === i.id && !pausedManual(s, j))) { stopErrand(s, t.id); continue; }
+    const arrived = drive(s, t, dt);
+    pullImplement(s, t);
+    if (!arrived) continue;
+    if (e.phase === 'drop') {
+      const cur = byId(s, t.implement);
+      if (cur?.home) { cur.pos = { x: cur.home.x, y: cur.home.y }; cur.dir = { x: cur.home.dx, y: cur.home.dy }; }
+      detach(s, t);
+      e.phase = 'hitch';
+      setPath(t, route(t.pos, hitchPoint(t.model, i).pos));
+      continue;
+    }
+    const h = hitchPoint(t.model, i);
+    t.pos = h.pos; t.dir = h.dir; t.speed = 0;
+    attach(s, t, i);
+    i.lowered = false;
+    emit({ k: 'hitch', tractor: t.id, implement: i.id });
+    t.errand = undefined;
+    park(s, t);
+  }
+}
+
 /** Run all jobs for one tick of `dt` simulated seconds. */
 export function tickJobs(s: GameState, dt: number) {
+  tickErrands(s, dt);
   for (const job of s.jobs.slice()) {
     if (job.phase === 'manual') continue; // driven by hand: see manual.ts
     const t = byId(s, job.tractor), i = byId(s, job.implement), f = fieldById(s, job.fieldId);

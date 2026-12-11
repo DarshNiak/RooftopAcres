@@ -643,3 +643,8 @@ body.portrait .pv-slot { min-height: 170px; }
 .intro-title p { margin: 8px 0 0; font-weight: 700; color: #fff; opacity: .9; text-shadow: 0 2px 10px rgba(60,40,20,.5); letter-spacing: 1px; }
 .intro-skip { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(18px + var(--safe-b)); background: rgba(255,255,255,.28); border: none; color: #fff; font-size: 13px; padding: 6px 14px; min-height: 0; border-radius: 16px; opacity: 0; transition: opacity 600ms; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .intro.skipshown .intro-skip { opacity: .85; }
+
+/* fetch a tool (M8.7): tractor card lists the free tools it can go and hitch */
+.fetchrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 0; }
+.fetchrow small { opacity: .7; margin-right: 2px; }
+.fetchrow button { font-size: 13px; padding: 6px 10px; }
