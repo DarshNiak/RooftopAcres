@@ -145,6 +145,11 @@ export class Cloud {
     const data = d && str(d.fields?.data);
     return data ? decodeFarm(fromBase64(data)) : null;
   }
+  /** Delete a farm online (owner only, by the rules), and its code so the code cannot lead nowhere. */
+  async deleteFarm(farmId: string, code?: string): Promise<void> {
+    await this.api(`farms/${farmId}`, { method: 'DELETE' });
+    if (code) { try { await this.api(`codes/${code}`, { method: 'DELETE' }); } catch { /* the farm is gone; a stale code just finds nothing */ } }
+  }
   /** Which farm has this code (null if none). */
   async farmOfCode(code: string): Promise<string | null> {
     const d = await this.api(`codes/${code}`);

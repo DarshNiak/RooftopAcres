@@ -15,14 +15,16 @@ service cloud.firestore {
       allow update: if signedIn() && me() in resource.data.members
                     && request.resource.data.owner == resource.data.owner
                     && (me() == resource.data.owner || request.resource.data.members == resource.data.members);
-      allow delete: if false;
+      // only the owner can delete a farm
+      allow delete: if signedIn() && me() == resource.data.owner;
     }
 
     // A farm code → its farm. Any signed-in farmer can look a code up (the farm itself stays private).
     match /codes/{code} {
       allow read: if signedIn();
       allow create: if signedIn() && me() == request.resource.data.owner;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if signedIn() && me() == resource.data.owner;
     }
   }
 }

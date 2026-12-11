@@ -17,6 +17,8 @@ export interface MenuHooks {
   join(code: string, status: (text: string, err?: boolean) => void): void;
   /** Stop trying to join (Back pressed). */
   cancelJoin(): void;
+  /** Delete a farm (online too, when it is ours); resolves with a message for the careers screen, or an error. */
+  remove(farmId: string): Promise<{ ok: boolean; msg: string }>;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -104,8 +106,9 @@ export class Menu {
     this.root.querySelectorAll<HTMLButtonElement>('[data-export]').forEach(b => b.addEventListener('click', () => void this.exportFarm(b.dataset.export!)));
     this.root.querySelectorAll<HTMLButtonElement>('[data-backups]').forEach(b => b.addEventListener('click', () => void this.backups(b.dataset.backups!)));
     this.root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach(b => b.addEventListener('click', () => {
-      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete from this browser?'; b.classList.add('danger'); return; }
-      void this.saves.remove(b.dataset.delete!).then(() => this.careers('Farm deleted from this browser'));
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = b.dataset.mine ? 'Delete it everywhere?' : 'Remove from this phone?'; b.classList.add('danger'); return; }
+      b.disabled = true; b.textContent = 'Deleting…';
+      void this.hooks.remove(b.dataset.delete!).then(r => this.careers(r.msg));
     }));
     this.root.querySelector('[data-k=logout]')!.addEventListener('click', () => { this.accounts.logout(); this.login(); });
     this.root.querySelector('[data-k=new]')!.addEventListener('click', () => this.newCareer(me));
@@ -125,7 +128,7 @@ export class Menu {
         <div class="career-actions">
           <button type="button" data-export="${esc(m.farmId)}">📤 Export</button>
           <button type="button" data-backups="${esc(m.farmId)}">🗂️ Backups</button>
-          <button type="button" data-delete="${esc(m.farmId)}">🗑️ Delete</button>
+          <button type="button" data-delete="${esc(m.farmId)}" ${owner ? 'data-mine="1"' : ''}>🗑️ ${owner ? 'Delete' : 'Remove'}</button>
         </div>
       </div>
       <button type="button" class="primary" data-play="${esc(m.farmId)}">Play</button>

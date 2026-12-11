@@ -138,7 +138,7 @@ Milestone **M6 (save system)** — close the game any time; the farm carries on 
 - **Export / import** a `.farm` file (gzip JSON). Phones offer the share sheet (WhatsApp, Drive, AirDrop…), PCs
   download it. Import checks you're on the farm's list of farmers, then compares the copies: newer → continue from
   the file, older → keep yours, separately moved on → you pick. The copy you don't pick is kept as a backup.
-- **My farms** (was "My careers"): ready fields per farm, 📤 Export, 🗂️ Backups, 🗑️ Delete (tap twice), 📥 Import,
+- **My farms** (was "My careers"): ready fields per farm, 📤 Export, 🗂️ Backups, 🗑️ Delete (tap twice; the owner deletes it online too, a friend only removes their copy), 📥 Import,
   "Saved in this browser. Export a backup now and then", and a one-time "Add to Home Screen" tip on iPhone/iPad.
   The browser is asked to keep the farm's storage (`navigator.storage.persist()`) once you create a farm.
 - Hired drivers now turn on the same circle as hand driving (each machine's full-lock radius, the same tyre grip,

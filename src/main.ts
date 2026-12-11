@@ -9,7 +9,7 @@ import { penRect } from './data/animals';
 import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
-import { CloudPusher, fetchByCode, reconcile } from './save/cloudsync';
+import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
 import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -104,6 +104,13 @@ const menu = new Menu(accounts, saves, {
   play: async farmId => {
     const me = accounts.session()?.profileId;
     if (!me || !(await openGame(farmId, me))) void menu.careers('That farm could not be opened on this device.');
+  },
+  remove: async farmId => {
+    const me = accounts.session()?.profileId ?? '';
+    const useCloud = CLOUD_ON && cloud.signedIn && cloud.user === me;
+    const r = await removeFarm(saves, useCloud ? cloud : null, farmId, me);
+    if (!r.ok) return { ok: false, msg: `Could not delete: ${r.error ?? 'no connection'}. Try again when you are online.` };
+    return { ok: true, msg: r.online ? 'Farm deleted, here and online' : 'Farm removed from this phone' };
   },
   create: async (name, difficulty) => {
     const me = accounts.session()!.profileId;

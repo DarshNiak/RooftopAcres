@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFarm } from '../src/sim/state';
 import { makeBlob, metaOf, MemoryProvider, type SaveBlob } from '../src/save/store';
-import { CloudPusher, fetchByCode, reconcile, type CloudStore } from '../src/save/cloudsync';
+import { CloudPusher, fetchByCode, reconcile, removeFarm, type CloudStore } from '../src/save/cloudsync';
 import { Cloud, CloudError, fromBase64, toBase64, type CloudMeta } from '../src/net/cloud';
 import { FIREBASE_CONFIG } from '../src/net/firebase-config';
 
@@ -22,6 +22,8 @@ class FakeCloud implements CloudStore {
   async putFarm(b: SaveBlob) { this.puts++; this.farms.set(b.farmId, copy(b)); }
   async farmOfCode(c: string) { return this.codes.get(c) ?? null; }
   async claimCode(c: string, id: string) { if (!this.codes.has(c)) this.codes.set(c, id); }
+  fail = false;
+  async deleteFarm(id: string, code?: string) { if (this.fail) throw new Error('offline'); this.farms.delete(id); if (code) this.codes.delete(code); }
 }
 
 describe('reconcile (device ↔ cloud)', () => {
@@ -172,5 +174,38 @@ describe('Cloud client (Firebase over REST)', () => {
     const bytes = new Uint8Array(70_000).map((_, i) => (i * 31) & 255);
     expect([...fromBase64(toBase64(bytes))]).toEqual([...bytes]);
     expect(metaOf(blobOf('a', 'y', 1).state, 'y', 0).farmId).toBe('a');
+  });
+});
+
+describe('deleting a farm', () => {
+  it('the owner deletes it online and here, so it does not come back', async () => {
+    const cloud = new FakeCloud('yumpri'), local = new MemoryProvider();
+    const b = blobOf('a', 'yumpri', 3); b.state.netCode = 'ABCDE';
+    await local.save('a', b); cloud.farms.set('a', b); cloud.codes.set('ABCDE', 'a');
+    const r = await removeFarm(local, cloud, 'a', 'yumpri');
+    expect(r).toEqual({ ok: true, online: true });
+    expect(cloud.farms.has('a')).toBe(false); expect(cloud.codes.has('ABCDE')).toBe(false);
+    expect(await local.load('a')).toBeNull();
+    await reconcile(local, cloud, 'yumpri');
+    expect(await local.load('a')).toBeNull();
+  });
+  it('nothing is deleted when the cloud cannot be reached', async () => {
+    const cloud = new FakeCloud('yumpri'), local = new MemoryProvider();
+    const b = blobOf('a', 'yumpri', 3); await local.save('a', b); cloud.farms.set('a', b); cloud.fail = true;
+    const r = await removeFarm(local, cloud, 'a', 'yumpri');
+    expect(r.ok).toBe(false);
+    expect(await local.load('a')).not.toBeNull(); expect(cloud.farms.has('a')).toBe(true);
+  });
+  it('a friend only removes their own copy; the owner keeps the farm online', async () => {
+    const cloud = new FakeCloud('vortex'), local = new MemoryProvider();
+    const b = blobOf('a', 'yumpri', 3); b.state.members.push('vortex'); b.meta.members.push('vortex');
+    await local.save('a', b); cloud.farms.set('a', b);
+    const r = await removeFarm(local, cloud, 'a', 'vortex');
+    expect(r).toEqual({ ok: true, online: false });
+    expect(cloud.farms.has('a')).toBe(true); expect(await local.load('a')).toBeNull();
+  });
+  it('works without any cloud', async () => {
+    const local = new MemoryProvider(); await local.save('a', blobOf('a', 'yumpri', 1));
+    expect((await removeFarm(local, null, 'a', 'yumpri')).ok).toBe(true);
   });
 });
