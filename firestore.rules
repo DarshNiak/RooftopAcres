@@ -1,0 +1,28 @@
+// Rooftop Acres — Firestore rules (M8.5). Paste into Firebase console → Firestore Database → Rules → Publish.
+// A farmer's account is "<username>@rooftop-acres.farm" (see src/net/cloud.ts); `me()` is the username.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    function me() { return request.auth.token.email.split('@')[0]; }
+
+    // One document per farm: only its farmers can read it; only they can save over it.
+    match /farms/{farmId} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn() && me() == request.resource.data.owner
+                    && me() in request.resource.data.members;
+      // the owner may change who the farmers are; everyone else just saves the farm
+      allow update: if signedIn() && me() in resource.data.members
+                    && request.resource.data.owner == resource.data.owner
+                    && (me() == resource.data.owner || request.resource.data.members == resource.data.members);
+      allow delete: if false;
+    }
+
+    // A farm code → its farm. Any signed-in farmer can look a code up (the farm itself stays private).
+    match /codes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && me() == request.resource.data.owner;
+      allow update, delete: if false;
+    }
+  }
+}
