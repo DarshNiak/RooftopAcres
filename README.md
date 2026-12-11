@@ -169,6 +169,9 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+**Opening shot (v0.23.0)**: every start plays an 8-second 3D sunrise fly-in over the farm (tractor on the lane, chimney smoke,
+drifting clouds, then the title). Tap to skip; it is skipped when the phone asks for reduced motion and in tests.
+
 Milestone **M13, step 1 (Farm Album)**: the 📷 button opens a scrapbook of polaroids; take your own (5 a day) or let big moments snap
 themselves. Star the best, caption them, save them.
 
