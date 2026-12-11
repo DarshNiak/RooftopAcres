@@ -43,6 +43,7 @@ import { MILESTONE } from './data/milestones';
 import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
 import { RideUI } from './ui/ride';
+import { TITLE_BY_ID } from './sim/titles';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
 document.addEventListener('pointerdown', e => {
@@ -549,8 +550,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   }
   // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
   // presence (§17): tell the farm who is here and what time it is, now and every minute
-  void command({ type: 'hello', by: me, now: Date.now() });
-  const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now() }); }, 60_000);
+  void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() });
+  const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() }); }, 60_000);
   if (!opts.fresh && !guest) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
   // ---- "While you were away…" (§17.1): the farm's own catch-up plus friends' news, with a
   // ghost replay of their driving when there is some. Shown once just after opening.
@@ -727,6 +728,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         notify('🏆 Team job done!', `${name}: +${fmt(e.coins)} for ${state.name}`, 'team');
         sfx('kaching'); hud.update(); void save();
       } else if (e.k === 'team') hud.refresh(true);
+      else if (e.k === 'titles') {
+        const ti = TITLE_BY_ID[e.got[me]];
+        if (ti) hud.toast(`🏅 Your title for last week: ${ti.icon} ${ti.name} — ${ti.why}!`);
+        hud.updateFarmers(); hud.update();
+      }
       else if (e.k === 'welcomeTractor') { hud.toast('🚜 A second Old Rusty rolled into the yard — one each!'); sfx('kaching'); hud.refresh(true); void save(); }
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
       else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active && !ride.active && !replay && !document.querySelector('.away')) hud.openPanel('farm'); }, 900); }
@@ -816,7 +822,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     // back after a while on a live farm: open it again (it may be running on a friend's phone now)
     if (!stopped && (handedOff || (net && hiddenAt && Date.now() - hiddenAt > 8000 && (net.role === 'guest' || net.peerCount)))) { void rejoin(); return; }
     if (hiddenAt && !stopped) {
-      void command({ type: 'hello', by: me, now: Date.now() });
+      void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() });
       // live, the farm waited for everyone (it doesn't jump ahead under friends' feet)
       if (!net) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
     }

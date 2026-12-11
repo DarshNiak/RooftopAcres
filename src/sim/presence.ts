@@ -11,6 +11,7 @@ import { book } from './economy';
 import { addXp } from './progression';
 import { store } from './market';
 import type { FarmerId, GameState, Vehicle } from './state';
+import { playMinute, rollWeek, tAdd, titleEvents, type FarmerTitle, type WeekStats } from './titles';
 
 export const LOG_MAX = 1500;
 export const TRACK_POINTS_MAX = 6000;
@@ -27,7 +28,7 @@ export const KEEPSAKE_NAME: Record<Keepsake, string> = {
 };
 
 export type PKind = 'work' | 'harvest' | 'sale' | 'deliver' | 'buy' | 'sellMachine' | 'animal' | 'crew' | 'book' | 'milestone' | 'chest'
-  | 'slept' | 'thanks' | 'note' | 'noteDone' | 'gift' | 'opened' | 'keepsake' | 'join' | 'weekGoal' | 'team';
+  | 'slept' | 'thanks' | 'note' | 'noteDone' | 'gift' | 'opened' | 'keepsake' | 'join' | 'weekGoal' | 'team' | 'titles';
 /** One journal line. `w` = wall-clock ms (from the last hello), `who` = the farmer it's about. */
 export interface PEntry { id: number; t: number; day: number; w: number; who: FarmerId; k: PKind; d: Record<string, any> }
 /** Where a machine went: points as [x·2, y·2, …] (half-metre grid), one every SAMPLE_TICKS. */
@@ -45,6 +46,9 @@ export interface Presence {
   /** last flower gift per farmer (wall day number) */
   flowers: Record<FarmerId, number>;
   week?: WeekGoal;
+  /** weekly fun titles (§17.6, M13): this week's stats so far, and last week's titles */
+  wk?: WeekStats;
+  titles?: Record<FarmerId, FarmerTitle>;
 }
 
 export function emptyPresence(): Presence {
@@ -68,6 +72,7 @@ export function log(s: GameState, who: FarmerId, k: PKind, d: Record<string, any
 
 /** Turn this step's sim events into journal lines (and weekly-goal progress). */
 export function record(s: GameState, events: SimEvent[], from = 0, offline = false) {
+  titleEvents(s, events, from);
   for (let i = from; i < events.length; i++) {
     const e = events[i];
     switch (e.k) {
@@ -181,10 +186,11 @@ export const weekProgress = (g: WeekGoal) => { let sum = 0; for (const k in g.go
 // ------------------------------------------------------------------ commands
 
 /** hello: the client says who is here and what time it is (journal times, "played today", weekly goal). */
-export function hello(s: GameState, by: FarmerId, now: number): string | null {
+export function hello(s: GameState, by: FarmerId, now: number, tz?: number): string | null {
   if (!(now > 0) || !Number.isFinite(now)) return 'Bad time';
   const p = P(s);
-  if (now > p.wall) p.wall = now;
+  if (now > p.wall) { rollWeek(s, p.wall, now); p.wall = now; }
+  if (typeof tz === 'number' && Number.isFinite(tz) && tz >= -900 && tz <= 900) playMinute(s, by, now, tz);
   p.played[by] = now;
   const week = wallWeek(p.wall);
   if (!p.week || p.week.week < week) p.week = newWeekGoal(s, week);
@@ -266,6 +272,7 @@ export function giveGift(s: GameState, by: FarmerId, to: FarmerId, good?: GoodId
     if (p.flowers[by] === today) return 'One flower a day 🌼 — come back tomorrow';
     p.flowers[by] = today;
     const e = log(s, by, 'gift', { to, flower: true });
+  tAdd(s, by, 'gifts', 1);
     p.gifts.push({ id: e.id, from: by, to, flower: true, day: s.clock.day, w: p.wall });
     return null;
   }
@@ -276,6 +283,7 @@ export function giveGift(s: GameState, by: FarmerId, to: FarmerId, good?: GoodId
   if (n > have) return `Only ${Math.floor(have)} L in storage`;
   s.storage[good] = have - n;
   const e = log(s, by, 'gift', { to, good, litres: n });
+  tAdd(s, by, 'gifts', 1);
   p.gifts.push({ id: e.id, from: by, to, good, litres: n, day: s.clock.day, w: p.wall });
   return null;
 }

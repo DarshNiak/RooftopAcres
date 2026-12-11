@@ -648,3 +648,6 @@ body.portrait .pv-slot { min-height: 170px; }
 .fetchrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 0; }
 .fetchrow small { opacity: .7; margin-right: 2px; }
 .fetchrow button { font-size: 13px; padding: 6px 10px; }
+
+/* weekly fun titles (M13 step 2) */
+.ftitle { display: inline-block; background: #FFF3C9; color: #7A5A12; border-radius: 10px; padding: 1px 7px; font-size: 12px; font-weight: 700; }

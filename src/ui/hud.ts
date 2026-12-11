@@ -1,6 +1,7 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
 import { toolOf } from '../sim/manual';
+import { titleOf } from '../sim/titles';
 import { inRect } from '../data/map';
 import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
@@ -224,7 +225,7 @@ export class Hud {
     const on = (s.online ?? []).length > 1 ? new Set(s.online) : new Set<string>();
     list.sort((a, b) => (a === this.me ? -2 : on.has(a) ? -1 : 0) - (b === this.me ? -2 : on.has(b) ? -1 : 0));
     // only "You" carries a name, so the strip stays one row beside the tools
-    box.innerHTML = list.slice(0, 4).map(f => avatar(f, f === this.me ? 'You' : '').replace('class="avatar"', `class="avatar${f === this.me ? '' : ' mini'}${on.has(f) ? ' online' : ''}" title="${f}"`)).join('') + (list.length > 4 ? `<span class="avatar more">+${list.length - 4}</span>` : '');
+    box.innerHTML = list.slice(0, 4).map(f => { const ti = titleOf(s, f); return avatar(f, f === this.me ? `You${ti ? ` ${ti.icon}` : ''}` : '').replace('class="avatar"', `class="avatar${f === this.me ? '' : ' mini'}${on.has(f) ? ' online' : ''}" title="${f}${ti ? ` · ${ti.icon} ${ti.name}` : ''}"`); }).join('') + (list.length > 4 ? `<span class="avatar more">+${list.length - 4}</span>` : '');
   }
 
   update() {
@@ -803,9 +804,11 @@ export class Hud {
     const p = s.presence, mine = p?.keepsakes[this.me];
     const info = (id: string) => {
       const k = p?.keepsakes[id], played = p?.played[id];
-      return `<span class="minfo">${k ? KEEPSAKE_NAME[k].split(' ')[0] : ''}${played ? ` <small>${Date.now() - played < 86_400_000 ? 'played today' : `played ${agoW(played)}`}</small>` : ''}</span>`;
+      const ti = titleOf(s, id);
+      return `<span class="minfo">${ti ? `<span class="ftitle">${ti.icon} ${ti.name}</span> ` : ''}${k ? KEEPSAKE_NAME[k].split(' ')[0] : ''}${played ? ` <small>${Date.now() - played < 86_400_000 ? 'played today' : `played ${agoW(played)}`}</small>` : ''}</span>`;
     };
     sheet.innerHTML = membersHtml(s.owner, s.members, this.me, info)
+      + `<p class="hint">🏅 Every Monday the journal hands out fun titles for last week — one each, never a ranking. Everyone who played gets at least a 🌻.</p>`
       + `<h3>Your keepsake on the porch</h3><p class="hint">Something of yours by the farmhouse door — it glows on days you play.</p>
         <div class="keeps">${KEEPSAKES.map(k => `<button type="button" class="chip ${mine === k ? 'on' : ''}" data-keep="${k}">${KEEPSAKE_NAME[k]}</button>`).join('')}</div>`
       + '<div class="menu-list"><button data-k2="back" class="primary">Back</button></div>';
