@@ -1,7 +1,7 @@
 // Jobs (§7.3/§7.6): pick machines, plan the drive (drop old tool → hitch →
 // road to field → lanes → park at the gate), run it tick by tick.
 import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind } from '../data/machines';
+import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, turnRadius, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
 import { rand } from './rng';
 import { store } from './market';
@@ -139,10 +139,10 @@ function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field): number {
     const p = route(pos, h.pos); secs += legTime(pos, p, road) + 3; pos = h.pos;
   }
   const def = MACHINES[i.model];
-  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos);
+  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos, turnRadius(t.model));
   const r = route(pos, plan.entry);
   secs += legTime(pos, r, road);
-  secs += pathLength(plan.entry, plan.path, 2) / (def.workSpeed || 3) + pathLength(plan.entry, plan.path, 3) / TURN_SPEED;
+  secs += pathLength(plan.entry, plan.path, 2) / (def.workSpeed || 3) + pathLength(plan.entry, plan.path, 3) / Math.min(TURN_SPEED, Math.sqrt(0.3 * 9.81 * turnRadius(t.model)));
   return Math.round(secs);
 }
 
@@ -257,7 +257,7 @@ export function park(s: GameState, t: Vehicle) {
 function enterRoute(s: GameState, job: Job, t: Vehicle) {
   const f = fieldById(s, job.fieldId)!;
   const i = byId(s, job.implement)!;
-  const plan = planLanes(f.rect, MACHINES[i.model].width!, t.id === i.id ? 0 : trailOf(t.model, i.model), t.pos);
+  const plan = planLanes(f.rect, MACHINES[i.model].width!, t.id === i.id ? 0 : trailOf(t.model, i.model), t.pos, turnRadius(t.model));
   job.work = plan.path;
   job.phase = 'route';
   setPath(t, route(t.pos, plan.entry));

@@ -106,11 +106,11 @@ const PROJECT = {
   repo: 'https://github.com/DarshNiak/RooftopAcres',
   stats: [
     { k: 'Milestones', v: '12 / 20', n: 'M0–M6 done · M7 next (Presence: friends while apart)' },
-    { k: 'Unit tests', v: '106 ✓', n: '17 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up' },
+    { k: 'Unit tests', v: '108 ✓', n: '18 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up' },
     { k: 'Browser test', v: '3 ✓', n: 'phone portrait · landscape · desktop in parallel, ~25 s (was 17 min)' },
     { k: 'Game code', v: '10.1k', n: 'lines of TypeScript (+2.1k tests)' },
     { k: 'Download size', v: '235 KB', n: 'gzipped JS + CSS incl. 3D engine · budget 400 KB' },
-    { k: 'Commits', v: '29', n: 'auto-deployed to GitHub Pages' },
+    { k: 'Commits', v: '30', n: 'auto-deployed to GitHub Pages' },
   ],
   phases: [
     { name: 'Core farming loop', note: 'plough → sow → grow → harvest → sell', ms: ['M0', 'M1', 'M2', 'M3'] },
@@ -271,10 +271,12 @@ const PROJECT = {
     { t: 'Driving-first co-op farm (v0.6)', d: 'Manual driving is the main way to play from minute one; auto-drive becomes paid hired help from level 2–3. Daily 10–15 min hooks for playing apart; weekly live team jobs with exclusive rewards (PRD §1a).' },
     { t: 'Manual drive moved into M5', d: 'Was unscheduled in the PRD (§7.4). Phone: round steering wheel you rotate, accelerate/brake, attach/detach, raise/lower, equipment on/off. PC: WASD + keys. Entered from the vehicle card (PRD §7.4a).' },
     { t: 'Crop timers stay short (M6)', d: 'Offline catch-up exists now, but crops keep game-time growth while playing; real-time 8–24 h growth is listed under decisions for you.' },
+    { t: 'Same turning circle for hand and hired driving (your report)', d: 'Hired drivers used a fixed 5 m circle at any speed and turned even tighter at walking pace. Now both use the machine’s own full-lock circle (Old Rusty 5.5 m, harvesters 7 m) and the same tyre grip; hired drivers slow down for headland turns and back up a little to reach a point beside them instead of spinning on the spot.' },
     { t: 'Save system extras (M6)', d: 'A 4th backup slot keeps the copy replaced by an import or restore (never silently deleted); restoring counts as saved now (no free catch-up); imported files keep their own save time. Careers are called farms on the menu screen.' },
     { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
   ],
   commits: [
+    ['2026-12-11', 'Fix: hired drivers turn on the same circle as hand driving'],
     ['2026-12-11', 'M6: save system — offline catch-up, backups, export/import, My farms'],
     ['2026-12-10', 'M5 fix: 1 m soft-edged field painting, combine cuts at its header'],
     ['2026-12-10', 'M5 fix: tractors have mudguards on both sides (Old Rusty complete, rust only)'],

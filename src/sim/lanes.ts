@@ -35,7 +35,7 @@ export function laneOffsets(short: number, width: number): number[] {
  * Plan lanes for an implement of `width` whose working centre trails `trail` metres behind
  * the tractor. Starts at the corner nearest `from`.
  */
-export function planLanes(r: Rect, width: number, trail: number, from: Vec): LanePlan {
+export function planLanes(r: Rect, width: number, trail: number, from: Vec, turnR = TURN_RADIUS): LanePlan {
   const alongX = r.w >= r.h;
   const long = alongX ? r.w : r.h, short = alongX ? r.h : r.w;
   // local (a = along, b = across) → world
@@ -65,7 +65,7 @@ export function planLanes(r: Rect, width: number, trail: number, from: Vec): Lan
     if (i < offs.length - 1) {
       // headland bulb turn beyond the lane end, toward the next lane
       const nb = offs[i + 1], dir = forward ? 1 : -1, side = nb > b ? 1 : -1;
-      const mid = (b + nb) / 2, R = Math.max(TURN_RADIUS, Math.abs(nb - b) / 2);
+      const mid = (b + nb) / 2, R = Math.max(TURN_RADIUS, turnR, Math.abs(nb - b) / 2);
       const cA = a1 + dir * (R * 0.6 + LOOKAHEAD);
       // semicircle in local (a,b), 7 points, from the lane side to the next lane side
       for (let k = 1; k <= 6; k++) {

@@ -57,6 +57,15 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...I('tr_big', 'Auger wagon 24 000 L', 'trailer', 0, 160, 0, 38000, 10, 'Northfjord', 6.4), kind: 'trailer', capacity: 24000 },
 ] as MachineDef[]).map(m => [m.id, m]));
 
+/**
+ * Tightest circle a machine can drive at full steering lock (m). The same for hand driving
+ * and for hired drivers, so both turn alike (tyre grip can only make the circle wider).
+ */
+export function turnRadius(model: MachineId): number {
+  const d = MACHINES[model];
+  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 4.6 + d.length * 0.25;
+}
+
 /** Which tool a field operation needs (§5.1). */
 export type OpKind = 'plough' | 'cultivate' | 'sow' | 'harvest';
 export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', harvest: 'harvester' };

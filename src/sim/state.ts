@@ -50,6 +50,10 @@ export interface Vehicle {
   drive?: { by: FarmerId; steer: number; throttle: number };
   /** actual front-wheel steer -1..1 (follows the wheel) */
   steerA?: number;
+  /** auto driving: part of an angle unit of turn carried to the next tick */
+  turnAcc?: number;
+  /** auto driving: backing up because the final point is inside the turning circle */
+  shunt?: boolean;
   /** hand driving physics (M5.5): sideways slip, m/s (+ = to the left of the heading) */
   slip?: number;
   /** powered tools (seeder, harvester header…) switched on */

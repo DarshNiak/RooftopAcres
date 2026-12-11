@@ -4,7 +4,7 @@
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
 import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, type OpKind, type ToolType } from '../data/machines';
+import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, turnRadius, type OpKind, type ToolType } from '../data/machines';
 import { CELL, inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
 import { emit } from './events';
@@ -50,11 +50,6 @@ export function toolWorking(s: GameState, v: Vehicle): boolean {
   if (!t || !t.lowered) return false;
   // the hired driver always has the power on; by hand you switch it yourself
   return !v.drive || !needsPower(MACHINES[t.model].tool) || !!t.on;
-}
-
-function turnRadius(model: string): number {
-  const d = MACHINES[model];
-  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 4.6 + d.length * 0.25;
 }
 
 /** Top speed forward right now (m/s). */

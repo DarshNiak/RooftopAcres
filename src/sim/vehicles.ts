@@ -1,11 +1,14 @@
 // Vehicle movement (§7.2/§7.3): pure-pursuit path following with a turn-rate
 // limit (rotation in fixed angle units), acceleration, trailed implements.
-import { MACHINES, OFFROAD_FACTOR } from '../data/machines';
+// Hired drivers steer like a hand driver: the machine's own turning circle at full lock,
+// widened by tyre grip at speed (physics.lateral), and they slow down for turns.
+import { MACHINES, OFFROAD_FACTOR, turnRadius } from '../data/machines';
 import { ANGLE_UNITS, cross, dot, norm, rot } from './fixed';
+import { G, surfaceAt } from './physics';
 import type { GameState, Vehicle, Vec } from './state';
 
 export const LOOKAHEAD = 4;
-const TURN_SPEED = 6.0, ACCEL = 3.0, BRAKE = 5.0, MIN_RADIUS = 5.0;
+const TURN_SPEED = 6.0, ACCEL = 3.0, BRAKE = 5.0;
 /** angle units per radian */
 const U_PER_RAD = ANGLE_UNITS / (2 * 3.141592653589793);
 
@@ -59,19 +62,46 @@ export function drive(s: GameState, v: Vehicle, dt: number): boolean {
   const want = td > 1e-9 ? { x: tx / td, y: ty / td } : v.dir;
   const align = dot(v.dir, want);
   let target = targetSpeed(s, v);
-  if (align < 0.7) target = Math.min(target, TURN_SPEED);
+  // a careful driver: no faster than the tyres can hold full lock on this ground
+  const r = turnRadius(v.model);
+  const aMax = surfaceAt(s, v.pos.x, v.pos.y).lat * G;
+  const holdSpeed = Math.sqrt(aMax * r);
+  // in the fields (work and headland turns) the tyres' grip counts, as for a hand driver;
+  // on roads the driver just takes corners at turn speed (pure pursuit only sees 4 m ahead)
+  const inField = (v.path[v.pathIdx]?.s ?? 0) >= 2;
+  if (align < 0.7) target = Math.min(target, inField ? holdSpeed : TURN_SPEED);
+  else if (inField && (v.path[v.pathIdx]?.s ?? 0) >= 3) target = Math.min(target, holdSpeed);
   if (last) target = Math.min(target, 0.5 + td * 0.9); // ease into the final point
+  // the final point is inside the turning circle (e.g. a hitch point beside the tractor): a real
+  // driver can't reach it going forward, so back up a little, steering the nose round, then go in
+  const sgn = cross(v.dir, want) >= 0 ? 1 : -1;
+  const cx = v.pos.x - v.dir.y * sgn * r - t.x, cy = v.pos.y + v.dir.x * sgn * r - t.y;
+  const fromCentre = Math.sqrt(cx * cx + cy * cy);
+  if (!last) delete v.shunt;
+  else if (!v.shunt && fromCentre < r - 0.3 && align < 0.9) v.shunt = true;
+  else if (v.shunt && fromCentre > r + 1) delete v.shunt;
+  if (v.shunt) target = -1.2;
   const dv = target - v.speed;
   v.speed += dv > 0 ? Math.min(dv, ACCEL * dt) : Math.max(dv, -BRAKE * dt);
 
-  // steer: rotate toward `want` by at most maxK angle units this tick
-  const maxK = Math.max(1, Math.floor(Math.max(v.speed, 1) * dt / MIN_RADIUS * U_PER_RAD + 0.5));
-  const sgn = cross(v.dir, want) >= 0 ? 1 : -1;
-  for (let k = 0; k < maxK; k++) {
+  // steer: the turn this tick is distance × curvature, curvature = 1/r at full lock, less if the
+  // tyres can't hold it at this speed (same rule as hand driving). Whole angle units only; the
+  // remainder carries over so slow turns aren't rounded tighter.
+  const sp = v.speed < 0 ? -v.speed : v.speed;
+  const kGrip = inField && sp > 0.5 ? aMax / (sp * sp) : 1e9;
+  const k = 1 / r < kGrip ? 1 / r : kGrip;
+  const budget = (v.turnAcc ?? 0) + sp * dt * k * U_PER_RAD;
+  const maxK = Math.floor(budget);
+  // (backing up, the wheels point the other way so the nose still swings toward the point)
+  let used = 0;
+  for (; used < maxK; used++) {
     const next = rot(v.dir, sgn);
     if (dot(next, want) <= dot(v.dir, want)) break;
     v.dir = next;
   }
+  // keep the remainder only while still turning
+  const acc = used < maxK ? 0 : budget - maxK;
+  if (acc > 0) v.turnAcc = acc; else delete v.turnAcc;
   v.pos = { x: v.pos.x + v.dir.x * v.speed * dt, y: v.pos.y + v.dir.y * v.speed * dt };
   return false;
 }

@@ -141,6 +141,8 @@ Milestone **M6 (save system)** — close the game any time; the farm carries on 
 - **My farms** (was "My careers"): ready fields per farm, 📤 Export, 🗂️ Backups, 🗑️ Delete (tap twice), 📥 Import,
   "Saved in this browser. Export a backup now and then", and a one-time "Add to Home Screen" tip on iPhone/iPad.
   The browser is asked to keep the farm's storage (`navigator.storage.persist()`) once you create a farm.
+- Hired drivers now turn on the same circle as hand driving (each machine's full-lock radius, the same tyre grip,
+  slowing for headland turns, backing up a little to reach a point beside them).
 - Saves stay format v6; the migrations scaffold (`src/save/migrate.ts`) upgrades any older save on open or import.
 
 ## Develop
