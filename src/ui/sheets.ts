@@ -240,7 +240,7 @@ export function financeSheet(state: () => GameState, me: string, act: SheetActio
     return `${head('🏦 Finance', `${SEASONS[seasonOf(s.clock.day)]} · Day ${s.clock.day}`)}
       <div class="fin-top"><div><small>Money</small><b class="${s.money < 0 ? 'down' : ''}">${coin}${fmt(s.money)}</b></div><div><small>Loan</small><b>${fmt(s.loan)}</b></div></div>
       <div class="actions"><button data-loan="${LOAN_STEP}" ${s.loan + LOAN_STEP > ml ? 'disabled' : ''}>Borrow ${fmt(LOAN_STEP)}</button><button data-loan="-${LOAN_STEP}" ${s.loan < LOAN_STEP || s.money < LOAN_STEP ? 'disabled' : ''}>Repay ${fmt(LOAN_STEP)}</button></div>
-      <p class="note">The bank lends up to <b>${fmt(ml)}</b> against this farm (¾ of land ${fmt(fv.land)} + machines ${fmt(fv.machines)}, plus twice the last 6 days’ income ${fmt(recentIncome(s))}) · interest 2% each season (${fmt(seasonInterest(s))} next) · no rush to repay.</p>
+      <p class="note">The bank lends up to <b>${fmt(ml)}</b> against this farm (¾ of land ${fmt(fv.land)} + machines ${fmt(fv.machines)}${fv.house ? ` + farmhouse ${fmt(fv.house)}` : ''}, plus twice the last 6 days’ income ${fmt(recentIncome(s))}) · interest 2% each season (${fmt(seasonInterest(s))} next) · no rush to repay.</p>
       <p class="note">🧾 Upkeep every morning at 06:00: machines ${fmt(u.machines)} + fields ${fmt(u.fields)}${u.plants ? ` + production ${fmt(u.plants)}` : ''}${u.crew ? ` + hired hands ${fmt(u.crew)}` : ''} = <b>${fmt(u.machines + u.fields + u.plants + u.crew)}</b></p>
       ${last.length ? `<div class="fbars">${bars}</div>` : ''}
       <h3>Today</h3>${rows(today)}

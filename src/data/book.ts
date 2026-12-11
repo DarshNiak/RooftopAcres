@@ -1,3 +1,4 @@
+import { HOUSE_TIERS } from './house';
 // The Farm Book (§15.4, M12): a long-term collection. Each entry is a small "we did that" stamp with a few coins;
 // it records who earned it and on which day. Entries are checked whenever the farm's history is (see sim/book.ts).
 // The Valley Legend (§15.5) is the endgame goal: all of the below, plus the checklist in LEGEND.
@@ -50,6 +51,7 @@ for (const m of Object.values(MACHINES)) {
 for (const id of PLANT_IDS) add({ id: `made_${id}`, page: 'products', icon: PLANTS[id].icon, name: `${PLANTS[id].name} at work`, text: `The ${PLANTS[id].name.toLowerCase()} finished its first batch`, coins: 150, done: s => (s.production?.plants.find(p => p.id === id)?.made ?? 0) >= 1 });
 add({ id: 'made_sold', page: 'products', icon: '🪙', name: 'Selling our own goods', text: 'Sold goods our own plants made', coins: 150, done: s => (s.production?.sold ?? 0) > 0 || (s.production?.plants ?? []).some(p => p.auto && p.made > 0) });
 add({ id: 'made_shop', page: 'products', icon: '🏪', name: 'Farm Shop', text: 'Opened the Farm Shop by the yard gate', coins: 200, done: s => !!s.production?.shop });
+for (const [i, t] of HOUSE_TIERS.entries()) add({ id: `house_${i + 1}`, page: 'land', icon: t.icon, name: t.name, text: `Grew the farmhouse into a ${t.name}`, coins: 300 * (i + 1), done: s => (s.house ?? 0) > i });
 // land
 for (const pc of [25, 50, 75, 100]) add({ id: `land_${pc}`, page: 'land', icon: '🗺️', name: `${pc}% of the valley`, text: `Own ${pc}% of the valley’s fields`, coins: pc * 10, done: s => fieldsOwned(s) * 100 >= s.fields.length * pc });
 // friends

@@ -158,6 +158,8 @@ export interface GameState {
   crew?: CrewState;
   /** Farm Book stamps: who earned each entry, and when (M12) */
   book?: BookRec[];
+  /** farmhouse upgrades bought (0 = the starting cottage), M12 */
+  house?: number;
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }
