@@ -258,8 +258,7 @@ async function run(browser, r) {
     await page.click('.gearbtn');
     check(await page.$eval('.gearbtn', e => e.textContent.startsWith('F')), 'gear back to F');
     // camera: top-down view keeps following while you zoom, and each view keeps its zoom
-    await page.click('.dcam');
-    check(await page.evaluate(() => window.ra.world.chase === null && window.ra.world.follow !== null), 'camera button: top-down view');
+    check(await page.evaluate(() => window.ra.world.chase === null && window.ra.world.follow !== null), 'driving starts in the normal top-down view');
     const zoom0 = await page.evaluate(() => window.ra.world.cam.zoom);
     const box = await (await page.$('canvas.world')).boundingBox();
     await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.45); // zoom away from the centre
