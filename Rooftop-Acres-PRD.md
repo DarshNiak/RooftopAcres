@@ -1403,6 +1403,8 @@ Each milestone: code + tests + Playwright check + commit.
 > **M12 step 5 built (v0.19.0):** `state.house` (0–3) with tiers in `src/data/house.ts`, command `upgradeHouse`, 3D in `src/render/house3d.ts`; half the spend counts in `farmValue` for the loan limit. Three steps rather than the five tiers sketched in §15.
 >
 > **M12 step 6 built (v0.20.0):** `state.decor` (ids), 11 decorations with fixed spots in `src/data/decor.ts`, command `buyDecor`, 3D in `src/render/decor3d.ts`; the golden Valley Legend sign (canvas texture with the farmers' names) stands by the gate once `legendDone`. Free placement is not built.
+>
+> **M13 step 1 built (v0.21.0):** the Farm Album (`src/album/store.ts` IndexedDB `rooftop-acres-album`, `src/ui/album.ts`, `World.photo()`): 480×360 polaroid JPEGs, 80 max (starred kept), 5 manual a day per farmer, auto photo on milestones (≤1 per 2 min), per device and not in the save.
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 

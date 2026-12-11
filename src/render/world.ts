@@ -381,6 +381,23 @@ export class WorldRenderer {
     this.drawOverlay(s);
   }
 
+  /** A polaroid of what the camera sees now: 480×360 JPEG with a white frame and the caption. */
+  photo(caption: string): string {
+    this.renderer.render(this.scene, this.cam.three);        // the drawing buffer is only valid right after a render
+    const src = this.renderer.domElement;
+    const W = 480, H = 360, M = 18, B = 58;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#FFFDF6'; x.fillRect(0, 0, W, H);
+    const iw = W - M * 2, ih = H - M - B, sr = src.width / src.height, dr = iw / ih;
+    let sw = src.width, sh = src.height, sx = 0, sy = 0;
+    if (sr > dr) { sw = src.height * dr; sx = (src.width - sw) / 2; } else { sh = src.width / dr; sy = (src.height - sh) / 2; }
+    x.drawImage(src, sx, sy, sw, sh, M, M, iw, ih);
+    x.fillStyle = '#4A3A28'; x.textAlign = 'center'; x.font = 'bold 20px sans-serif';
+    x.fillText(caption.slice(0, 46), W / 2, H - 24, W - 30);
+    return c.toDataURL('image/jpeg', 0.7);
+  }
+
   private drawOverlay(s: GameState) {
     const ctx = this.octx, cam = this.cam, dpr = this.dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

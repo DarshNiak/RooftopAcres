@@ -582,3 +582,11 @@ body.portrait .pv-slot { min-height: 170px; }
 .entry.got { opacity: 1; }
 .entry .name { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; } .entry .name small { font-weight: 500; font-size: 12px; opacity: .7; }
 .entry .mico { font-size: 20px; text-align: center; } .entry .stamp { color: var(--green); font-weight: 900; font-size: 18px; }
+/* Album */
+.polgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 10px 0; }
+.pol { position: relative; padding: 0; background: none; border: 0; }
+.pol i { position: absolute; top: 4px; right: 6px; font-style: normal; }
+.polaroid { width: 100%; display: block; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.25); transform: rotate(-1deg); }
+.pol:nth-child(even) .polaroid { transform: rotate(1.2deg); }
+.polaroid.big { transform: none; margin: 8px 0; }
+.capin { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; font: inherit; border-radius: 8px; border: 2px solid #D9C9A3; }
