@@ -35,12 +35,14 @@ export function laneOffsets(short: number, width: number): number[] {
  * Plan lanes for an implement of `width` whose working centre trails `trail` metres behind
  * the tractor. Starts at the corner nearest `from`.
  */
-export function planLanes(r: Rect, width: number, trail: number, from: Vec, turnR = TURN_RADIUS): LanePlan {
+export function planLanes(r: Rect, width: number, trail: number, from: Vec, turnR = TURN_RADIUS, done?: (b0: number, b1: number) => boolean): LanePlan {
   const alongX = r.w >= r.h;
   const long = alongX ? r.w : r.h, short = alongX ? r.h : r.w;
   // local (a = along, b = across) → world
   const W = (a: number, b: number): Vec => alongX ? { x: r.x + a, y: r.y + b } : { x: r.x + b, y: r.y + a };
   let offs = laneOffsets(short, width);
+  // carrying on a stopped job: leave out the lanes already done (keep at least one)
+  if (done) { const left = offs.filter(b => !done(b - width / 2, b + width / 2)); offs = left.length ? left : offs.slice(-1); }
   // start on the side / end nearest to where we come from
   const fl = alongX ? from.y - r.y : from.x - r.x, fa = alongX ? from.x - r.x : from.y - r.y;
   if (fl > short / 2) offs = offs.slice().reverse();

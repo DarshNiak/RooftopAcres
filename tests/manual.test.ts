@@ -7,7 +7,8 @@ import { drainEvents, type SimEvent } from '../src/sim/events';
 import { trailOf } from '../src/sim/vehicles';
 import { HAND_XP } from '../src/sim/manual';
 import { fieldOpXp } from '../src/sim/progression';
-import { MACHINES } from '../src/data/machines';
+import { MACHINES, turnRadius } from '../src/data/machines';
+import { planJob } from '../src/sim/jobs';
 import type { Command } from '../src/sim/commands';
 import { milestoneCoins } from '../src/sim/milestones';
 /** money without milestone rewards (checked on their own in progression.test) */
@@ -172,6 +173,56 @@ describe('hand driving (§1a.2)', () => {
     expect(s.jobs[0].covered).toBe(covered); // progress kept
     expect(money - s.money).toBe(s.jobs[0].cost); // fuel already paid by hand: only the driver's wage
   }, 20000);
+
+  it('Stop while ploughing by hand keeps the work; a hired driver then finishes only what is left', () => {
+    const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    backUpTo(t, p);
+    step(s, [{ type: 'hitch', by: ME, vehicle: t.id }]);
+    const plan = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), { x: f.rect.x - 6, y: f.rect.y - 6 });
+    t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
+    const d = driver(s, t, plan.path);
+    for (let i = 0; i < 700; i++) step(s, d.cmds());
+    const job = s.jobs[0], covered = job.covered;
+    expect(covered / job.total).toBeGreaterThan(0.15);
+    // Stop from the field card while still in the cab: the tool lifts, nothing is undone
+    expect(step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }])).toEqual([null]);
+    expect(p.lowered).toBe(false);
+    expect(s.jobs[0].covered).toBe(covered);
+    step(s, [{ type: 'exitDrive', by: ME, vehicle: t.id }]);
+    // and stopping the paused job again doesn't throw it away either
+    step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }]);
+    expect(s.jobs[0].covered).toBe(covered);
+    // auto-drive the rest: priced for the remaining part, skips lanes already done
+    const rest = planJob(s, 'plough', f.id);
+    expect(rest.resume).toBe(true);
+    expect(rest.runCost).toBe(0);
+    const fresh = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), t.pos, turnRadius(t.model));
+    const money = s.money;
+    expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
+    expect(money - s.money).toBe(rest.wage);
+    const hired = s.jobs[0];
+    let ticks = 0;
+    while (hired.phase === 'route' || hired.phase === 'drop' || hired.phase === 'hitch') { step(s); ticks++; }
+    const lanesLeft = hired.work.filter((q, i) => q.low === 1 && (hired.work[i - 1]?.low ?? 0) === 0).length;
+    expect(lanesLeft).toBeLessThan(fresh.lanes);
+    for (let i = 0; i < 20000 && s.jobs.length; i++) step(s);
+    expect(f.state).toBe('PLOUGHED');
+  }, 30000);
+
+  it('Stop on a hired job keeps its progress for later', () => {
+    const s = farm(), f = f1(s);
+    expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
+    const job = s.jobs[0];
+    for (let i = 0; i < 20000 && job.covered < job.total * 0.3; i++) step(s);
+    const covered = job.covered;
+    step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }]);
+    expect(s.jobs).toHaveLength(1);
+    expect(s.jobs[0].phase).toBe('manual');
+    expect(s.jobs[0].covered).toBe(covered);
+    expect(rusty(s).mode).toBe('parked');
+    expect(planJob(s, 'plough', f.id).resume).toBe(true);
+  }, 30000);
 
   it('hand driving is deterministic (same inputs → same state)', () => {
     const run = () => {

@@ -7,7 +7,7 @@ import { fmt } from '../render/world';
 import { avatar, membersHtml } from './menu';
 import type { Command } from '../sim/commands';
 import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
-import { expectedYield, planJob } from '../sim/jobs';
+import { expectedYield, pausedManual, planJob } from '../sim/jobs';
 import { daysToReady } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
@@ -265,8 +265,10 @@ export class Hud {
     const crop = f.crop && f.crop !== 'grass' ? CROPS[f.crop].name : null;
     const soil = f.soil === 0 ? 'Average soil' : `Soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`;
     const job = s.jobs.find(j => j.fieldId === f.id);
+    // a stopped job keeps its progress: carry on by hand or let a hired driver finish the rest
+    const paused = job && pausedManual(s, job) ? job : undefined;
     let actions = '', extra = '';
-    if (job) {
+    if (job && !paused) {
       extra = this.jobHtml(job);
       actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
     } else if (f.owned) {
@@ -277,11 +279,18 @@ export class Hud {
         actions += `<button class="primary" data-hire>🤝 Hire Bill</button>`;
         primaryDone = true;
       }
+      if (paused) {
+        const t = s.vehicles.find(v => v.id === paused.tractor);
+        if (t && !t.drive && !MACHINES[t.model].npc) { actions += `<button class="primary" data-drive="${t.id}">🎮 Hop in</button>`; primaryDone = true; }
+        ops.sort((a, b) => (b === paused.kind ? 1 : 0) - (a === paused.kind ? 1 : 0));
+      }
       for (const k of ops) {
-        const p = planJob(s, k, f.id, k === 'sow' ? 'wheat' : undefined);
+        const crop = k === 'sow' ? (paused?.kind === 'sow' ? paused.crop ?? 'wheat' : 'wheat') : undefined;
+        const p = planJob(s, k, f.id, crop);
         // no machine for it: explain on tap; money problems show in the confirm sheet
         const why = !p.ok && !p.tractor ? p.error ?? '' : '';
-        actions += `<button class="${!why && !primaryDone ? (primaryDone = true, 'primary') : why ? 'muted' : ''}" data-op="${k}" ${why ? `data-why="${why}"` : ''}>${OP_ICON[k]} ${OP_NAME[k]}${why ? ' <small>🔒</small>' : ''}</button>`;
+        const finish = paused && p.resume;
+        actions += `<button class="${!why && !primaryDone ? (primaryDone = true, 'primary') : why ? 'muted' : ''}" data-op="${k}" ${crop ? `data-crop="${crop}"` : ''} ${why ? `data-why="${why}"` : ''}>${finish ? `🧑‍🌾 Auto-finish ${OP_NAME[k].toLowerCase()}` : `${OP_ICON[k]} ${OP_NAME[k]}`}${why ? ' <small>🔒</small>' : ''}</button>`;
       }
       if (f.crop && f.state !== 'READY' && !f.state.startsWith('GRASS_READY') && (f.state === 'SOWN' || f.state.startsWith('GROW') || f.state.startsWith('GRASS'))) {
         const d = daysToReady(s, f), mins = Math.ceil(d * 12 / s.settings.timeSpeed);
@@ -296,6 +305,7 @@ export class Hud {
       } else if (f.lastWorkedBy && (f.state === 'PLOUGHED' || f.state === 'CULTIVATED')) {
         extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
       }
+      if (paused) extra = this.jobHtml(paused) + `<p class="note">The work so far is kept. Hop in to carry on, or send a hired driver for the rest — you only pay the driver.</p>`;
       if (!actions) actions = `<button disabled>Nothing to do here yet</button>`;
     } else {
       actions = `<button class="primary" data-buyfield="${f.id}">Buy for <i class="coin"></i>${fmt(f.price)}</button>`;
@@ -312,9 +322,10 @@ export class Hud {
       <div class="actions">${actions}${f.owned ? '<button data-fnote>📌 Note</button>' : ''}</div>`;
     this.wireCard();
     this.card.querySelector('[data-fnote]')?.addEventListener('click', () => this.openPanel('journal', 'notes'));
+    this.card.querySelector<HTMLButtonElement>('[data-drive]')?.addEventListener('click', e => { this.act.closeCard(); this.act.drive(Number((e.currentTarget as HTMLButtonElement).dataset.drive)); });
     this.card.querySelectorAll<HTMLButtonElement>('[data-op]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.why) { this.toast(b.dataset.why); return; }
-      this.confirmJob(f, b.dataset.op as OpKind);
+      this.confirmJob(f, b.dataset.op as OpKind, (b.dataset.crop as CropId) || undefined);
     }));
     this.card.querySelector('[data-hire]')?.addEventListener('click', () => this.confirmJob(f, 'harvest', 'wheat', true));
     this.card.querySelector<HTMLButtonElement>('[data-buyfield]')?.addEventListener('click', async e => {
@@ -347,7 +358,7 @@ export class Hud {
     this.card.innerHTML = `
       <div class="grip"></div>
       <div class="card-head">
-        <div><h2>${OP_ICON[kind]} ${OP_NAME[kind]} Field ${f.num}</h2><p class="sub">${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha → ${res}${kind === 'sow' ? ' · ' + CROPS[crop].name : ''}</p></div>
+        <div><h2>${OP_ICON[kind]} ${OP_NAME[kind]} Field ${f.num}</h2><p class="sub">${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha → ${res}${kind === 'sow' ? ' · ' + CROPS[crop].name : ''}${p.resume ? ` · carrying on from ${jobPct(s.jobs.find(j => j.fieldId === f.id)!)}%` : ''}</p></div>
         <button class="icon-btn close" aria-label="Close">✕</button>
       </div>
       ${crops}
@@ -356,6 +367,7 @@ export class Hud {
         <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
         ${contractor
           ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(25% of the crop, no coins)</small></dd>`
+          : p.resume ? `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)} <small>(driver only — fuel${kind === 'sow' ? ' and seed' : ''} paid when it began)</small></dd>`
           : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `seed ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>
       ${p.ok ? '' : `<p class="err">${p.error}</p>`}
@@ -441,7 +453,8 @@ export class Hud {
 
   private async cancel(jobId: number) {
     const r = await this.act.command({ type: 'cancelJob', by: this.me, jobId });
-    this.toast(r ?? 'Job stopped — the tractor heads to the field gate');
+    const j = this.state().jobs.find(x => x.id === jobId);
+    this.toast(r ?? (j ? `Stopped at ${jobPct(j)}% — the work so far is kept` : 'Job stopped'));
     this.refresh(true);
   }
 

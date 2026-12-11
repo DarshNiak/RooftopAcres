@@ -9,6 +9,7 @@ import { addXp, fieldOpXp } from './progression';
 import { emit } from './events';
 import { book } from './economy';
 import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
+import { CELL } from '../data/map';
 import { planLanes, TURN_RADIUS } from './lanes';
 import { fieldGate, pathLength, route } from './nav';
 import type { Field, FarmerId, GameState, Job, PathPt, Vec, Vehicle } from './state';
@@ -31,6 +32,8 @@ export interface JobPlan {
   /** harvest: expected litres for us (after any contractor share), and the share */
   litres?: number; fee?: number;
   contractor?: boolean;
+  /** carries on a stopped job on this field (its progress is kept) */
+  resume?: boolean;
 }
 
 /** Where harvesters stand to unload into the farmyard silo, and where Bill's Harvest Co. comes from. */
@@ -94,14 +97,22 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
     return fail(`Needs ${need} hp`);
   }
   const area = f.rect.w * f.rect.h;
-  const runCost = Math.round(area * OP_RUN_COST[kind]);
-  const seedCost = kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost) : 0;
-  const eta = estimate(s, best.t, best.i, f);
+  // carrying on a stopped job: fuel and seed were paid when it began; the driver is paid for what's left
+  const resume = pausedJob(s, fieldId, kind, crop);
+  const runCost = resume ? 0 : Math.round(area * OP_RUN_COST[kind]);
+  const seedCost = !resume && kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost) : 0;
+  const eta = estimate(s, best.t, best.i, f, resume);
   const wage = driverWage(eta);
   const cost = runCost + seedCost + wage;
   if (s.money < 0) return { ok: false, error: 'We’re in the red — sell something first', tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
   if (s.money < cost) return { ok: false, error: `Needs ${cost} coins`, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
-  return { ok: true, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
+  return { ok: true, tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage, resume: !!resume };
+}
+
+/** A stopped (paused) job on this field that a new job of this kind would carry on. */
+export function pausedJob(s: GameState, fieldId: number, kind: OpKind, crop?: CropId): Job | undefined {
+  const j = s.jobs.find(j => j.fieldId === fieldId && pausedManual(s, j));
+  return j && j.kind === kind && (kind !== 'sow' || j.crop === crop) ? j : undefined;
 }
 
 function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: number): JobPlan {
@@ -117,9 +128,11 @@ function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: numbe
   const free = mine.filter(v => !busy(s, v.id)).sort((a, b) => (b.id === prefer ? 1e6 : 0) + (MACHINES[b.model].width ?? 0) - (a.id === prefer ? 1e6 : 0) - (MACHINES[a.model].width ?? 0));
   if (!free.length) return { ok: false, error: 'Our harvester is busy', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
   const h = free[0];
-  const runCost = Math.round(area * OP_RUN_COST.harvest);
-  const eta = estimate(s, h, h, f), wage = driverWage(eta);
-  const plan: JobPlan = { ok: true, tractor: h, implement: h, cost: runCost + wage, seedCost: 0, runCost, eta, area, litres: gross, fee: 0, wage };
+  const resume = pausedJob(s, f.id, 'harvest');
+  const runCost = resume ? 0 : Math.round(area * OP_RUN_COST.harvest);
+  const eta = estimate(s, h, h, f, resume), wage = driverWage(eta);
+  const litres = resume ? Math.max(0, resume.yieldL! - resume.got!) : gross;
+  const plan: JobPlan = { ok: true, tractor: h, implement: h, cost: runCost + wage, seedCost: 0, runCost, eta, area, litres, fee: 0, wage, resume: !!resume };
   if (s.money < plan.cost) return { ...plan, ok: false, error: `Needs ${plan.cost} coins` };
   return plan;
 }
@@ -129,7 +142,7 @@ function legTime(from: Vec, path: PathPt[], road: number): number {
 }
 
 /** ETA = route length / speed + lane length / work speed + turns (§7.3). */
-function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field): number {
+function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field, resume?: Job): number {
   const road = MACHINES[t.model].roadSpeed ?? 6;
   let pos = t.pos, secs = 0;
   if (t.id !== i.id && t.implement !== i.id) {
@@ -139,7 +152,7 @@ function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field): number {
     const p = route(pos, h.pos); secs += legTime(pos, p, road) + 3; pos = h.pos;
   }
   const def = MACHINES[i.model];
-  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos, turnRadius(t.model));
+  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos, turnRadius(t.model), resume && laneDone(f, resume));
   const r = route(pos, plan.entry);
   secs += legTime(pos, r, road);
   secs += pathLength(plan.entry, plan.path, 2) / (def.workSpeed || 3) + pathLength(plan.entry, plan.path, 3) / Math.min(TURN_SPEED, Math.sqrt(0.3 * 9.81 * turnRadius(t.model)));
@@ -162,7 +175,6 @@ export function startJob(s: GameState, by: FarmerId, kind: OpKind, fieldId: numb
     phase: 'route', mask: paused ? paused.mask : new Array(cols * rows).fill(0), covered: paused ? paused.covered : 0, total: cols * rows,
     cost: plan.cost, startedTick: s.tick, work: [],
   };
-  if (paused) { s.money += plan.cost - (plan.wage ?? 0); job.cost = plan.wage ?? 0; }
   s.money -= plan.cost;
   book(s, 'work', -(plan.cost - (plan.wage ?? 0)));
   book(s, 'drivers', -(plan.wage ?? 0));
@@ -223,18 +235,47 @@ function startHarvest(s: GameState, by: FarmerId, f: Field, plan: JobPlan): stri
   return null;
 }
 
+/**
+ * Stop a job. Work already done is never undone: a job that has covered part of the field is
+ * kept as a paused job, so anyone can carry on by hand or send a hired driver for the rest.
+ */
 export function cancelJob(s: GameState, by: FarmerId, jobId: number): string | null {
   const idx = s.jobs.findIndex(j => j.id === jobId);
   if (idx < 0) return 'No such job';
   const job = s.jobs[idx];
   void by;
-  s.jobs.splice(idx, 1);
   const t = byId(s, job.tractor);
+  const tool = byId(s, job.implement);
+  // being driven by hand: stopping just lifts the tool; the field keeps what was done
+  if (job.phase === 'manual' && t?.drive) { if (tool) tool.lowered = false; return null; }
+  // already stopped: nothing to do, its progress waits for anyone
+  if (pausedManual(s, job)) return null;
+  const keep = job.covered > 0 && !job.finished && job.phase !== 'exit' && job.phase !== 'leave';
+  if (keep) { job.phase = 'manual'; job.work = []; job.full = false; job.resume = undefined; }
+  else s.jobs.splice(idx, 1);
   // grain already on board is never lost (P6): it goes to the silo
   if (t?.tank?.good && t.tank.litres > 0) { store(s, t.tank.good, t.tank.litres, job.startedBy); t.tank.litres = 0; }
+  if (tool && tool !== t) tool.lowered = false;
   if (t && job.contractor) s.vehicles.splice(s.vehicles.indexOf(t), 1);
   else if (t) park(s, t);
+  if (t?.kind === 'harvester') t.lowered = false;
   return null;
+}
+
+/** Lane test for planLanes: is the strip `b0..b1` across the field already ≥ 90% done in this job? */
+function laneDone(f: Field, job: Job): (b0: number, b1: number) => boolean {
+  const { cols, rows } = gridSize(f);
+  const alongX = f.rect.w >= f.rect.h;
+  return (b0, b1) => {
+    const n = alongX ? rows : cols, m = alongX ? cols : rows;
+    const k0 = Math.max(0, Math.floor(b0 / CELL)), k1 = Math.min(n - 1, Math.ceil(b1 / CELL) - 1);
+    let done = 0, all = 0;
+    for (let k = k0; k <= k1; k++) for (let a = 0; a < m; a++) {
+      all++;
+      if (job.mask[alongX ? k * cols + a : a * cols + k]) done++;
+    }
+    return all > 0 && done >= all * 0.9;
+  };
 }
 
 /** Where the tractor stands so its implement ends up on its home spot. */
@@ -257,7 +298,7 @@ export function park(s: GameState, t: Vehicle) {
 function enterRoute(s: GameState, job: Job, t: Vehicle) {
   const f = fieldById(s, job.fieldId)!;
   const i = byId(s, job.implement)!;
-  const plan = planLanes(f.rect, MACHINES[i.model].width!, t.id === i.id ? 0 : trailOf(t.model, i.model), t.pos, turnRadius(t.model));
+  const plan = planLanes(f.rect, MACHINES[i.model].width!, t.id === i.id ? 0 : trailOf(t.model, i.model), t.pos, turnRadius(t.model), job.covered ? laneDone(f, job) : undefined);
   job.work = plan.path;
   job.phase = 'route';
   setPath(t, route(t.pos, plan.entry));

@@ -91,8 +91,8 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   // taking over from the hired driver: work in progress becomes yours, the rest is called off
   const job = s.jobs.find(j => (j.tractor === v.id || j.implement === v.id) && !pausedManual(s, j));
   if (job) {
-    if (job.phase === 'work' && !job.contractor) {
-      job.phase = 'manual'; job.swept = job.covered; job.by = by;
+    if (!job.contractor && (job.phase === 'work' || (job.covered > 0 && !job.finished && job.phase !== 'exit'))) {
+      job.phase = 'manual'; job.swept = job.covered; job.by = by; job.work = []; job.resume = undefined;
       const t = toolOf(s, v);
       if (t) t.on = true;
     } else {

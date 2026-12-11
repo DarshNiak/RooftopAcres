@@ -164,6 +164,9 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   showing each farmer's share; the reward goes to the farm when it fills.
 - **Optional notifications** (☰ → Settings, off by default): field ready, freight paid, goal reached, hired job done,
   friends' news — only while the game is open in a background tab.
+- **Stopping a job never undoes work**: Stop while driving by hand lifts the tool; Stop on a hired job parks it and
+  keeps the coverage. A field with stopped work offers 🎮 Hop in or 🧑‍🌾 Auto-finish (only the driver's wage for
+  what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
 ## Develop
