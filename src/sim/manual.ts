@@ -53,13 +53,16 @@ export function toolWorking(s: GameState, v: Vehicle): boolean {
   return !v.drive || !needsPower(MACHINES[t.model].tool) || !!t.on;
 }
 
+/** Driving by hand with the tool up: grass and bare soil are almost as quick as the road (only working a field is slow). */
+export const HAND_OFFROAD = 0.92;
+
 /** Top speed forward right now (m/s). */
 export function topSpeed(s: GameState, v: Vehicle): number {
   const d = MACHINES[v.model];
   const road = d.roadSpeed ?? 6;
   const t = toolOf(s, v);
   if (t && t.lowered) return (MACHINES[t.model].workSpeed || road * OFFROAD_FACTOR) * HAND_WORK_SPEED;
-  return onRoad(v.pos.x, v.pos.y, 1) ? road : road * OFFROAD_FACTOR;
+  return onRoad(v.pos.x, v.pos.y, 1) ? road : road * HAND_OFFROAD;
 }
 
 /** An unhitched implement close enough behind this tractor to hitch (§7.4a Attach). */
