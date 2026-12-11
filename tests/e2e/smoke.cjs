@@ -281,6 +281,11 @@ async function run(browser, r) {
     await page.click('[data-tog=reduceMotion]');
     check(await page.evaluate(() => document.body.classList.contains('reduce-motion')), 'reduce motion toggles');
     await page.click('[data-tog=reduceMotion]');
+    check((await page.$$('[data-lock]')).length === 4, 'steering wheel turn options');
+    await page.click('[data-lock="720"]');
+    check(await page.evaluate(() => JSON.parse(localStorage.getItem('ra.settings')).steerLock) === 720, 'steering turn 720 saved');
+    await shot('settings');
+    await page.click('[data-lock="360"]');
     await page.click('[data-k2=back]');
     await page.click('[data-k=close]');
     await page.evaluate(() => window.ra.hud.milestone('first_harvest', 300));

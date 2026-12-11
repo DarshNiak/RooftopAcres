@@ -17,6 +17,7 @@ import { animalsSheet } from './animals';
 import { productionSheet } from './production';
 import { crewSheet } from './crew';
 import { bookSheet } from './book';
+import { STEER_LOCKS } from './drive';
 import { albumSheet, type AlbumActions } from './album';
 import { MILESTONE } from '../data/milestones';
 import { goalPill, type PillAct } from './goals';
@@ -728,10 +729,16 @@ export class Hud {
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
         ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
       </div>
+      <h3>🎡 Steering wheel turn</h3>
+      <p class="hint">How far you turn the on-screen wheel from one side to the other. 720° is like a real tractor: precise, but you turn it a lot. Smaller turns are quicker. Only affects this device.</p>
+      <div class="keeps">${STEER_LOCKS.map(v => `<button type="button" class="chip ${settings.steerLock === v ? 'on' : ''}" data-lock="${v}">${v}°<br><small>${v === 90 ? 'twitchy' : v === 180 ? 'quick' : v === 360 ? 'normal' : 'real tractor'}</small></button>`).join('')}</div>
       <h3>🌱 How fast crops grow</h3>
       <p class="hint">${s.owner === this.me ? 'You decide for the whole farm. Crops already growing keep their progress.' : `Set by the farm’s owner (${s.owner}).`} Slower settings grow crops in real time, even while the game is closed.</p>
       <div class="keeps">${GROWTH_PACES.map(p => `<button type="button" class="chip ${paceOf(s) === p.v ? 'on' : ''}" data-pace="${p.v}" ${s.owner === this.me ? '' : 'disabled'}>${p.name}<br><small>${p.note}</small></button>`).join('')}</div>
       <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
+    sheet.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach(b => b.addEventListener('click', () => {
+      settings.steerLock = Number(b.dataset.lock); applySettings(); this.openSettings();
+    }));
     sheet.querySelectorAll<HTMLButtonElement>('[data-pace]').forEach(b => b.addEventListener('click', async () => {
       const r = await this.act.command({ type: 'setGrowth', by: this.me, pace: Number(b.dataset.pace) });
       if (r) this.toast(r); else this.toast('🌱 Crop growth changed');
