@@ -14,7 +14,7 @@ import { catchUp } from './catchup';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
-import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
+import { driveInput, drivePose, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
@@ -28,6 +28,7 @@ export type Command =
   | { type: 'enterDrive'; by: FarmerId; vehicle: number }
   | { type: 'exitDrive'; by: FarmerId; vehicle: number }
   | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
+  | { type: 'pose'; by: FarmerId; vehicle: number; p: number[] }
   | { type: 'hitch'; by: FarmerId; vehicle: number }
   | { type: 'lowerTool'; by: FarmerId; vehicle: number; down: boolean }
   | { type: 'toolPower'; by: FarmerId; vehicle: number; on: boolean }
@@ -101,6 +102,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'enterDrive': return enterDrive(s, c.by, c.vehicle);
     case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
     case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);
+    case 'pose': return drivePose(s, c.by, c.vehicle, c.p);
     case 'hitch': return hitchToggle(s, c.by, c.vehicle);
     case 'lowerTool': return lowerTool(s, c.by, c.vehicle, c.down);
     case 'toolPower': return toolPower(s, c.by, c.vehicle, c.on);

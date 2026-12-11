@@ -21,6 +21,8 @@ export interface Copy { farmId: string; rev: number; revBy: string; lineage: [nu
 export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[] }
 export interface StateMsg { k: 'state'; tick: number; json: string; rev: number; lineage: [number, string][]; host: string; resync?: boolean }
 type Entry = [user: string, seq: number, cmd: Command];
+/** ticks of a guest's driving the host keeps in hand to ride out a bumpy connection (0.2 s, up to 0.6 s) */
+const POSE_BUFFER = 2, POSE_BUFFER_MAX = 6;
 type Wire =
   | Hello
   | StateMsg
@@ -81,6 +83,9 @@ export class HostSession {
   private pulling = new Map<PeerId, string>();
   private local: { c: Command; w: Waiter }[] = [];
   private queue: Entry[] = [];
+  /** each guest's driving poses, played one per tick so their machine glides on every screen */
+  private poses = new Map<string, { e: Entry; at: number }[]>();
+  private poseBuf = new Map<string, { depth: number; primed: boolean; calm: number }>();
   private acc = 0;
   constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string) {
     net.onMessage((m: Wire, from) => void this.onMessage(m, from));
@@ -103,6 +108,25 @@ export class HostSession {
   tick() {
     const s = this.sim.state();
     const mine = this.local.splice(0);
+    // poses: a tick or two in hand smooths out a bumpy connection; a backlog is caught up gently
+    for (const [user, q] of this.poses) {
+      const b = this.poseBuf.get(user) ?? { depth: POSE_BUFFER, primed: false, calm: 0 };
+      this.poseBuf.set(user, b);
+      const n = q.length;
+      if (!n) {
+        // ran dry while they were driving: a bumpier link, keep more in hand from now on
+        if (b.primed) { b.primed = false; b.depth = Math.min(POSE_BUFFER_MAX, b.depth + 1); b.calm = 0; }
+        continue;
+      }
+      // after running dry, wait for a few in hand (or a moment) before playing on again
+      if (!b.primed) {
+        if (n < b.depth && s.tick - q[0].at < b.depth) continue;
+        b.primed = true;
+      }
+      // a steady link earns the buffer back (less delay)
+      if (++b.calm > 300 && b.depth > POSE_BUFFER) { b.depth--; b.calm = 0; }
+      this.queue.push(...q.splice(0, n > 25 ? n - b.depth : n > b.depth * 2 ? 2 : 1).map(x => x.e));
+    }
     const entries: Entry[] = [...mine.map((p, i) => [this.me, -1 - i, p.c] as Entry), ...this.queue.splice(0)];
     if (this.peers.size) this.net.send({ k: 'b', t: s.tick, c: entries } satisfies Wire);
     const res = this.sim.step(entries.map(e => e[2]));
@@ -147,7 +171,20 @@ export class HostSession {
         const p = this.peers.get(from);
         if (!p || !m.c || HOST_ONLY.has(m.c.type)) return;
         // a guest acts only as themself
-        this.queue.push([p.user, m.seq, { ...m.c, by: p.user } as Command]);
+        const e: Entry = [p.user, m.seq, { ...m.c, by: p.user } as Command];
+        const q = this.poses.get(p.user);
+        if (m.c.type === 'pose') {
+          const list = q ?? [];
+          if (!q) this.poses.set(p.user, list);
+          // in the order they were driven, whatever order they arrived in
+          let i = list.length;
+          while (i > 0 && list[i - 1].e[1] > m.seq) i--;
+          list.splice(i, 0, { e, at: this.sim.state().tick });
+          return;
+        }
+        // anything else they do happens after the moves they made before it
+        if (q?.length) this.queue.push(...q.splice(0).map(x => x.e));
+        this.queue.push(e);
         return;
       }
       case 'resync': if (this.peers.has(from)) this.sendState(from, true); return;
@@ -184,7 +221,9 @@ export class HostSession {
     this.net.send({ k: 'state', tick: s.tick, json: JSON.stringify(s), rev: info.rev, lineage: info.lineage, host: this.me, resync } satisfies Wire, to);
   }
   private dropPeer(id: PeerId) {
+    const p = this.peers.get(id);
     if (!this.peers.delete(id)) return;
+    if (p && ![...this.peers.values()].some(x => x.user === p.user)) { this.poses.delete(p.user); this.poseBuf.delete(p.user); }
     this.onlineChanged();
   }
   private onlineChanged() {
@@ -231,11 +270,15 @@ export class GuestSession {
   /** Run the ticks we have bundles for; catches up faster when behind. */
   pump(ms: number, tickMs = TICK_MS_NET, now = Date.now()): number {
     if (!this.sim || !this.started) return 0;
-    this.acc += ms;
     const s = this.sim.state();
     const behind = this.bundles.size;
-    // keep up with the host: run extra ticks when several are queued
-    const budget = behind > 4 ? Math.min(behind, 200) : Math.floor(this.acc / tickMs);
+    // play the host's ticks at a steady pace with a tick or two in hand, so a late packet doesn't
+    // freeze the world: a little slower when the buffer is thin, a little faster when ticks bunch up
+    // after a hiccup (never a burst of many in one frame — that is a visible jump). Only a long gap
+    // (the tab was hidden) is skipped through at once.
+    const rate = behind <= 1 ? 0.85 : behind <= 3 ? 1 : behind <= 8 ? 1.25 : 2;
+    this.acc += ms * rate;
+    const budget = behind > 60 ? Math.min(behind, 200) : Math.min(3, Math.floor(this.acc / tickMs));
     let n = 0;
     while (n < budget && this.bundles.has(s.tick)) { this.runTick(); n++; }
     this.acc = n ? Math.max(0, this.acc - n * tickMs) : Math.min(this.acc, tickMs * 2);

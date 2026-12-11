@@ -47,7 +47,8 @@ export interface Vehicle {
   /** harvesters: grain on board */
   tank?: { good?: GoodId; litres: number };
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
-  drive?: { by: FarmerId; steer: number; throttle: number };
+  /** remote: a guest in a live session drives it on their own phone and sends `pose` (M8) */
+  drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean };
   /** actual front-wheel steer -1..1 (follows the wheel) */
   steerA?: number;
   /** auto driving: part of an angle unit of turn carried to the next tick */

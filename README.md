@@ -175,6 +175,10 @@ Milestone **M8 (play together live + weekly team jobs)**:
   Nostr relays), up to 6 farmers. The opener's tab is the host: keep it open while you play.
 - Everyone plays the **same farm at the same time**: each drives their own machine, everything stays in step
   (lockstep with a check every 5 s that heals itself). A friend's chip gets a green dot; tap a name to follow them.
+- **Driving on a friend's farm never waits for the network**: the machine you drive runs on your own phone and
+  sends where it got to (a `pose`) ten times a second; the host plays those moves into the shared farm with a
+  small buffer that grows on a bumpy link, so it glides on every screen and every copy stays identical. The soil
+  you work shows under your tool at once. (Try a bad link between two tabs with `?local&lag=300`.)
 - **😊 Emotes** float above your machine for everyone. A machine a friend is driving is theirs until they hop out
   or drop out.
 - Joining saves a copy of the farm on the friend's device too. If their copy is newer, the host is asked whether to
@@ -208,7 +212,8 @@ npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ 
   lineage and backups; opening a damaged save; restore; newer / older / forked copies; `.farm` files; imports)
   and M7 (`tests/presence.test.ts`: two-farmer journal and hand-offs, relay lines, thanks, notice board, gifts,
   keepsakes, the weekly goal, the log bound, the v6 → v7 migration) and M8 (`tests/net.test.ts`: two sessions stay
-  identical over 400 ticks, no impersonation, access check, desync healed, leaving frees the cab;
+  identical over 400 ticks, no impersonation, access check, desync healed, leaving frees the cab, a guest driving
+  on its own phone over a laggy link stays identical and sees its worked soil at once;
   `tests/team.test.ts`: kinds, quorum, finale rules, seed store and payout, live deliveries, votes, Co-op Gold, v7 → v8).
 - **The co-op check** (`tests/e2e/coop.cjs`): two tabs over `?local` (BroadcastChannel); the host opens the farm, a friend
   joins by code, drives and sees the host's note, both copies are identical at the same tick, the team sheet opens,

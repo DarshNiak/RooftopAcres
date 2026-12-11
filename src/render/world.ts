@@ -170,8 +170,11 @@ export class WorldRenderer {
   snapshot() {
     for (const v of this.state().vehicles) this.prevPose.set(v.id, { x: v.pos.x, y: v.pos.y, dx: v.dir.x, dy: v.dir.y, sp: v.speed });
   }
+  /** a guest's own machine runs on its own clock (net/predict.ts): its last step and how far into the next */
+  local: ((id: number) => { p: { x: number; y: number; dx: number; dy: number; sp: number }; a: number } | null) | null = null;
   pose(v: Vehicle): { pos: { x: number; y: number }; dir: { x: number; y: number } } {
-    const p = this.prevPose.get(v.id), a = this.alpha;
+    const L = this.local?.(v.id);
+    const p = L ? L.p : this.prevPose.get(v.id), a = L ? L.a : this.alpha;
     if (!p || v.mode === 'parked') return { pos: v.pos, dir: v.dir };
     const dx = p.dx + (v.dir.x - p.dx) * a, dy = p.dy + (v.dir.y - p.dy) * a, l = Math.hypot(dx, dy) || 1;
     const dir = { x: dx / l, y: dy / l };

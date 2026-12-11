@@ -6,6 +6,9 @@ import { hashState } from '../src/sim/hash';
 import { MemoryHub } from '../src/net/transport';
 import { GuestSession, HostSession, NET_VERSION, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
+import { Predictor } from '../src/net/predict';
+import { apply } from '../src/sim/commands';
+import { attach } from '../src/sim/vehicles';
 
 const OWNER = 'yumpri', FRIEND = 'vortex';
 
@@ -123,5 +126,73 @@ describe('lockstep co-op (§18.1)', () => {
     q.host.close();
     q.hub.flush();
     expect(q.events).toContain('hostLeft');
+  });
+
+  it('a guest drives on its own phone: no waiting, and both farms still match', async () => {
+    const p = pair();
+    await run(p, 3);
+    const t = p.hs().vehicles.find(v => v.model === 't_rusty')!;
+    void p.guest.submit({ type: 'enterDrive', by: FRIEND, vehicle: t.id });
+    await run(p, 3);
+    const pred = new Predictor(FRIEND, c => { void p.guest.submit(c); }, () => 0);
+    pred.setInput(30, 100);
+    const start = { ...t.pos };
+    // a laggy network: messages get through only every 4th frame
+    for (let i = 0; i < 120; i++) {
+      pred.update(p.gs()!, 100);
+      p.host.tick();
+      if (i % 4 === 3) { p.hub.flush(); await Promise.resolve(); p.hub.flush(); }
+      p.guest.pump(100);
+      // what the driver sees moves every frame, whatever the network does
+      if (i > 2) expect(pred.active).toBe(true);
+    }
+    const mine = pred.view(p.gs()!).vehicles.find(v => v.id === t.id)!;
+    expect(Math.hypot(mine.pos.x - start.x, mine.pos.y - start.y)).toBeGreaterThan(10);
+    pred.setInput(0, 0);
+    for (let i = 0; i < 40; i++) { pred.update(p.gs()!, 100); await run(p, 1); }
+    pred.stop();
+    await run(p, 10);
+    const ht = p.hs().vehicles.find(v => v.id === t.id)!;
+    // the host took the friend's moves as given (no physics of its own on that machine)
+    expect(ht.drive?.remote).toBe(true);
+    expect(Math.hypot(ht.pos.x - start.x, ht.pos.y - start.y)).toBeGreaterThan(10);
+    expect(ht.pos).toEqual(pred.view(p.gs()!).vehicles.find(v => v.id === t.id)!.pos);
+    expect(p.gs()!.tick).toBe(p.hs().tick);
+    expect(JSON.stringify(p.gs())).toBe(JSON.stringify(p.hs()));
+    // a pose for someone else's machine, or a teleport, is refused
+    const r = p.guest.submit({ type: 'pose', by: FRIEND, vehicle: t.id, p: [ht.pos.x + 50, ht.pos.y, 1, 0, 0, 0, 0, 0, 0, 0] });
+    await run(p, 6);
+    expect(await r).toBe('Bad pose');
+  });
+
+  it('a guest sees the soil it works at once, and it matches what the farm records', () => {
+    const s = farm();
+    const t = s.vehicles.find(v => v.model === 't_rusty')!, pl = s.vehicles.find(v => v.model === 'p_small')!;
+    const f1 = s.fields.find(f => f.num === 1)!;
+    t.pos = { x: f1.rect.x + 6, y: f1.rect.y + 16 }; t.dir = { x: 1, y: 0 };
+    attach(s, t, pl);
+    expect(apply(s, { type: 'enterDrive', by: FRIEND, vehicle: t.id })).toBeNull();
+    pl.lowered = true;
+    const sent: Command[] = [];
+    const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
+    pred.setInput(0, 60);
+    let ahead = 0;
+    for (let i = 0; i < 40; i++) {
+      pred.update(s, 100);
+      // the farm hears about each move five steps late
+      step(s, sent.length > 5 ? [sent.shift()!] : []);
+      drainEvents();
+      const job = s.jobs.find(j => j.fieldId === f1.id);
+      const vj = pred.view(s).jobs.find(j => j.fieldId === f1.id);
+      if (job && vj) ahead = Math.max(ahead, vj.mask.filter(Boolean).length - job.covered);
+    }
+    pred.setInput(0, 0);
+    expect(ahead).toBeGreaterThan(5);
+    while (sent.length) { step(s, [sent.shift()!]); drainEvents(); }
+    const job = s.jobs.find(j => j.fieldId === f1.id)!;
+    expect(job.covered).toBeGreaterThan(30);
+    // nothing painted that the farm didn't work
+    const vj = pred.view(s).jobs.find(j => j.id === job.id)!;
+    expect(vj.mask.join('')).toBe(job.mask.join(''));
   });
 });

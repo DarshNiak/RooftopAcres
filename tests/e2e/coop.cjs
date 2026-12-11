@@ -62,6 +62,15 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     check(va.drive === 'vortex' && vb.drive === 'vortex', `driver: host ${va.drive}, guest ${vb.drive}`);
     check(va.notes === 1 && vb.notes === 1, `notes: host ${va.notes}, guest ${vb.notes}`);
 
+    // the friend drives off: their tractor runs on their own tab and the host sees it move
+    const p0 = await A.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return { ...t.pos }; });
+    await B.evaluate(async () => { const ra = window.ra, t = ra.state.vehicles.find(v => v.model === 't_rusty'); await ra.command({ type: 'drive', by: ra.me, vehicle: t.id, steer: 0, throttle: 100 }); });
+    await B.waitForTimeout(1500);
+    await B.evaluate(async () => { const ra = window.ra, t = ra.state.vehicles.find(v => v.model === 't_rusty'); await ra.command({ type: 'drive', by: ra.me, vehicle: t.id, steer: 0, throttle: 0 }); });
+    await B.waitForTimeout(1200);
+    const moved = await A.evaluate(p => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return { d: Math.hypot(t.pos.x - p.x, t.pos.y - p.y), remote: !!t.drive?.remote }; }, p0);
+    check(moved.d > 2 && moved.remote, `friend's driving on the host: moved ${moved.d.toFixed(1)} m, remote ${moved.remote}`);
+
     // both copies equal at the same tick
     const a = await A.evaluate(() => ({ t: window.ra.state.tick, j: JSON.stringify(window.ra.state) }));
     let same = 'not reached';
@@ -87,5 +96,5 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
   await browser.close();
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) { console.log(`✗ co-op (two tabs) ${secs} s\n  - ${fails.join('\n  - ')}`); process.exit(1); }
-  console.log(`✓ co-op (two tabs): join, drive, note, identical copies, team sheet, host left · ${secs} s`);
+  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, identical copies, team sheet, host left · ${secs} s`);
 })();

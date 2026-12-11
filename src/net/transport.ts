@@ -95,7 +95,23 @@ export class LocalTransport extends Base {
     addEventListener('pagehide', () => this.leave());
   }
   private post(k: string, d?: unknown, t?: PeerId) { try { this.ch.postMessage({ f: this.selfId, t, k, d }); } catch { /* closed */ } }
-  send(msg: unknown, to?: PeerId) { this.post('msg', msg, to); }
+  /** ?lag=ms (testing): each message takes lag ± lag/2 ms, in order, like a poor mobile link */
+  private lag = Number(new URLSearchParams(globalThis.location?.search ?? '').get('lag')) || 0;
+  private lastAt = 0;
+  private fifo: { at: number; msg: unknown; to?: PeerId }[] = [];
+  send(msg: unknown, to?: PeerId) {
+    if (!this.lag) { this.post('msg', msg, to); return; }
+    const at = Math.max(this.lastAt, performance.now() + this.lag * (0.5 + Math.random()));
+    this.lastAt = at;
+    this.fifo.push({ at, msg, to });
+    if (this.fifo.length === 1) this.drain();
+  }
+  /** one timer, strictly in order (like a real data channel) */
+  private drain() {
+    const now = performance.now();
+    while (this.fifo.length && this.fifo[0].at <= now) { const m = this.fifo.shift()!; this.post('msg', m.msg, m.to); }
+    if (this.fifo.length) setTimeout(() => this.drain(), Math.max(1, this.fifo[0].at - now));
+  }
   leave() { clearInterval(this.timer); this.post('bye'); this.ch.close(); }
 }
 

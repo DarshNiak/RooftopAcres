@@ -3,6 +3,7 @@ import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
+import { Predictor } from './net/predict';
 import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport } from './net/transport';
 import { Coop, slotName, slotTime } from './ui/coop';
@@ -173,7 +174,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   let state = initial;
   // nobody is still sitting in a cab from a previous visit
   for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
-  const getState = () => state;
+  // a guest drives its own machine on its own phone (net/predict.ts); everything shows that copy
+  const pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
+  const getState = () => pred ? pred.view(state) : state;
   const pending: { c: Command; done: (r: string | null) => void }[] = [];
 
   const canvas = document.createElement('canvas');
@@ -270,7 +273,16 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     setState: s => { state = s; world.invalidateFields(); hud.update(); hud.updateFarmers(); hud.refresh(true); },
     step: cmds => { world.snapshot(); const r = step(state, cmds); handleEvents(); return r; },
   };
-  const command = (c: Command): Promise<string | null> => net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
+  const command = (c: Command): Promise<string | null> => {
+    if (pred && net) {
+      // a guest's wheel and pedals stay on this phone; the machine's moves go out as poses
+      if (c.type === 'drive') { pred.setInput(c.steer, c.throttle); return Promise.resolve(null); }
+      if (c.type === 'lowerTool') pred.flagTool(state, c.vehicle, { lowered: c.down });
+      if (c.type === 'toolPower') pred.flagTool(state, c.vehicle, { on: c.on });
+      if (c.type === 'exitDrive') pred.stop();
+    }
+    return net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
+  };
   const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
   let onlineKey = '';
   const coop = new Coop(getState, me, {
@@ -534,6 +546,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         // live: the host runs ticks and sends them out; a guest runs the ticks it has received
         net.pump(dt * 1000);
         world.alpha = net.alpha;
+        if (pred) { pred.update(state, dt * 1000); world.local = pred.active ? id => pred!.local(id) : null; }
       } else {
         acc += dt * 1000;
         while (acc >= TICK_MS) {

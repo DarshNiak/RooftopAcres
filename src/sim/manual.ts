@@ -210,69 +210,125 @@ function approach(v: number, target: number, step: number): number {
 export function tickManual(s: GameState, dt: number) {
   for (const v of s.vehicles) {
     if (!v.drive) continue;
-    const d = MACHINES[v.model];
-    const thr = v.drive.throttle / 100;
-    // steering follows the wheel with a little lag (power steering)
-    v.steerA = approach(v.steerA ?? 0, v.drive.steer / 100, dt * 3.2);
-
-    // speed: real mass, engine power, grip, rolling resistance and tool draft (physics.ts)
-    const top = topSpeed(s, v);
-    const rig = rigOf(s, v);
-    const surf = surfaceAt(s, v.pos.x, v.pos.y);
-    let sp = v.speed;
-    if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
-    else if (thr < -0.02) sp = sp > 0.2 ? longitudinal(sp, 0, -thr, rig, surf, dt) : longitudinal(sp, -REVERSE_MAX * -thr, 0, rig, surf, dt);
-    else sp = longitudinal(sp, 0, 0, rig, surf, dt);
-
-    // car-like turning (bicycle model) with grip-limited curvature: runs wide when it can't hold the line
-    const r = turnRadius(v.model);
-    const lat = lateral(sp, v.slip ?? 0, (v.steerA ?? 0) / r, surf, dt);
-    const ang = lat.ang;
-    const dir = ang !== 0 ? rotSmall(v.dir, ang) : v.dir;
-    let slip = lat.slip;
-    // velocity = along the heading + sideways slip (side = heading turned a quarter clockwise on screen)
-    let vx = dir.x * sp - dir.y * slip, vy = dir.y * sp + dir.x * slip;
-    const pos = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
-    const moving = vx * vx + vy * vy > 1e-6;
-    const n = moving && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
-    if (n) {
-      // bounce off the head-on part, slide along the rest (scrape); bumps count the head-on speed only
-      const b = bounce(vx, vy, n);
-      if (b.impact > 1.2) {
-        emit({ k: 'bump', vehicle: v.id, strength: b.impact });
-        const tr = byId(s, v.implement);
-        if (tr?.trip) tr.trip.bumps++;
-      }
-      vx = b.vx; vy = b.vy;
-      const slid = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
-      if (!machineHit(s, v, slid, dir)) { v.pos = slid; v.dir = dir; }
-      else if (!machineHit(s, v, v.pos, dir)) v.dir = dir;
-      else { vx = 0; vy = 0; }
-      sp = vx * v.dir.x + vy * v.dir.y;
-      slip = -vx * v.dir.y + vy * v.dir.x;
-    } else if (moving) {
-      v.pos = pos; v.dir = dir;
-    } else v.dir = dir;
-    v.speed = sp;
-    v.slip = slip > 0.01 || slip < -0.01 ? slip : 0;
-    pullImplement(s, v);
-
-    // harvester stops by the silo with grain on board → pipe out, unload (§1a.2, §8.1)
-    if (v.kind === 'harvester' && v.tank && v.tank.litres > 0 && v.tank.good) {
-      const dx = v.pos.x - SILO_SPOT.x, dy = v.pos.y - SILO_SPOT.y;
-      if (dx * dx + dy * dy < 12 * 12 && v.speed > -0.4 && v.speed < 0.4) {
-        if (v.mode !== 'unloading') v.mode = 'unloading';
-        const n = Math.min(v.tank.litres, Math.ceil((d.unloadRate ?? 400) * dt));
-        store(s, v.tank.good, n, v.drive.by);
-        v.tank.litres -= n;
-        if (v.tank.litres <= 0) { v.tank.litres = 0; emit({ k: 'stored', good: v.tank.good, litres: 0 }); v.mode = 'driving'; }
-        continue;
-      }
-    }
-    v.mode = toolWorking(s, v) ? 'working' : 'driving';
-    dailyProgress(s, v.drive.by, 'driveM', v.speed < 0 ? -v.speed * dt : v.speed * dt);
-    handWork(s, v, dt);
+    // a friend's machine in a live session moves on their own phone and arrives as `pose` (M8)
+    if (v.drive.remote) continue;
+    hitBump(s, v, moveDriven(s, v, dt));
+    driveEffects(s, v, dt);
   }
+}
+
+/** A bump hard enough to feel: juice, and a mark against the trailer's freight. */
+function hitBump(s: GameState, v: Vehicle, impact: number) {
+  if (!(impact > 1.2)) return;
+  emit({ k: 'bump', vehicle: v.id, strength: impact });
+  const tr = byId(s, v.implement);
+  if (tr?.trip) tr.trip.bumps++;
+}
+
+/**
+ * Hand-driving motion only (steering, speed, turning, collisions, the implement on the hitch):
+ * changes the machine and its implement, nothing else in the state, emits nothing. Returns the
+ * head-on impact speed of a collision (0 if none). A guest runs this on its own copy of its
+ * machine every frame so driving never waits on the network (net/predict.ts).
+ */
+export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
+  const thr = v.drive!.throttle / 100;
+  // steering follows the wheel with a little lag (power steering)
+  v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
+
+  // speed: real mass, engine power, grip, rolling resistance and tool draft (physics.ts)
+  const top = topSpeed(s, v);
+  const rig = rigOf(s, v);
+  const surf = surfaceAt(s, v.pos.x, v.pos.y);
+  let sp = v.speed;
+  if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
+  else if (thr < -0.02) sp = sp > 0.2 ? longitudinal(sp, 0, -thr, rig, surf, dt) : longitudinal(sp, -REVERSE_MAX * -thr, 0, rig, surf, dt);
+  else sp = longitudinal(sp, 0, 0, rig, surf, dt);
+
+  // car-like turning (bicycle model) with grip-limited curvature: runs wide when it can't hold the line
+  const r = turnRadius(v.model);
+  const lat = lateral(sp, v.slip ?? 0, (v.steerA ?? 0) / r, surf, dt);
+  const ang = lat.ang;
+  const dir = ang !== 0 ? rotSmall(v.dir, ang) : v.dir;
+  let slip = lat.slip;
+  let impact = 0;
+  // velocity = along the heading + sideways slip (side = heading turned a quarter clockwise on screen)
+  let vx = dir.x * sp - dir.y * slip, vy = dir.y * sp + dir.x * slip;
+  const pos = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+  const moving = vx * vx + vy * vy > 1e-6;
+  const n = moving && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
+  if (n) {
+    // bounce off the head-on part, slide along the rest (scrape); bumps count the head-on speed only
+    const b = bounce(vx, vy, n);
+    impact = b.impact;
+    vx = b.vx; vy = b.vy;
+    const slid = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+    if (!machineHit(s, v, slid, dir)) { v.pos = slid; v.dir = dir; }
+    else if (!machineHit(s, v, v.pos, dir)) v.dir = dir;
+    else { vx = 0; vy = 0; }
+    sp = vx * v.dir.x + vy * v.dir.y;
+    slip = -vx * v.dir.y + vy * v.dir.x;
+  } else if (moving) {
+    v.pos = pos; v.dir = dir;
+  } else v.dir = dir;
+  v.speed = sp;
+  v.slip = slip > 0.01 || slip < -0.01 ? slip : 0;
+  pullImplement(s, v);
+  return impact;
+}
+
+/** What a driven machine does where it now stands: unloading at the silo, field work, daily stats. */
+function driveEffects(s: GameState, v: Vehicle, dt: number) {
+  const d = MACHINES[v.model];
+  // harvester stops by the silo with grain on board → pipe out, unload (§1a.2, §8.1)
+  if (v.kind === 'harvester' && v.tank && v.tank.litres > 0 && v.tank.good) {
+    const dx = v.pos.x - SILO_SPOT.x, dy = v.pos.y - SILO_SPOT.y;
+    if (dx * dx + dy * dy < 12 * 12 && v.speed > -0.4 && v.speed < 0.4) {
+      if (v.mode !== 'unloading') v.mode = 'unloading';
+      const n = Math.min(v.tank.litres, Math.ceil((d.unloadRate ?? 400) * dt));
+      store(s, v.tank.good, n, v.drive!.by);
+      v.tank.litres -= n;
+      if (v.tank.litres <= 0) { v.tank.litres = 0; emit({ k: 'stored', good: v.tank.good, litres: 0 }); v.mode = 'driving'; }
+      return;
+    }
+  }
+  v.mode = toolWorking(s, v) ? 'working' : 'driving';
+  dailyProgress(s, v.drive!.by, 'driveM', v.speed < 0 ? -v.speed * dt : v.speed * dt);
+  handWork(s, v, dt);
+}
+
+/** Where a guest's machine is (pose command): [x, y, dirX, dirY, speed, slip, steerA, steer, throttle, bump, implX, implY, implDirX, implDirY]. */
+export type Pose = number[];
+/** Seconds of driving one pose stands for (the guest sends one per 10 Hz frame of its own). */
+export const POSE_DT = 0.1;
+
+/**
+ * pose (live sessions, M8): a guest drives its machine on its own phone and sends where it got
+ * to each tick; every copy takes it as given and does the field work for that stretch, so all
+ * copies stay identical while the driver never waits for the network.
+ */
+export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): string | null {
+  const v = mine(s, by, id);
+  if (typeof v === 'string') return v;
+  if (!Array.isArray(p) || p.length < 10 || p.some(n => typeof n !== 'number' || !Number.isFinite(n))) return 'Bad pose';
+  const dl = p[2] * p[2] + p[3] * p[3];
+  const jx = p[0] - v.pos.x, jy = p[1] - v.pos.y;
+  // a heading must be a unit vector; nothing drives 6 m in a tenth of a second
+  if (dl < 0.98 || dl > 1.02 || jx * jx + jy * jy > 36 || p[4] > 30 || p[4] < -30) return 'Bad pose';
+  v.drive!.remote = true;
+  v.pos = { x: p[0], y: p[1] }; v.dir = { x: p[2], y: p[3] };
+  v.speed = p[4]; v.slip = p[5]; v.steerA = p[6];
+  const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
+  v.drive!.steer = q(p[7]); v.drive!.throttle = q(p[8]);
+  const impl = byId(s, v.implement);
+  if (impl) {
+    if (p.length >= 14 && p[12] * p[12] + p[13] * p[13] > 0.98 && p[12] * p[12] + p[13] * p[13] < 1.02) {
+      impl.pos = { x: p[10], y: p[11] }; impl.dir = { x: p[12], y: p[13] }; impl.speed = v.speed;
+    } else pullImplement(s, v);
+  }
+  hitBump(s, v, p[9]);
+  driveEffects(s, v, POSE_DT);
+  return null;
 }
 
 // ------------------------------------------------------------------ field work by hand

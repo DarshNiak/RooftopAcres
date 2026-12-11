@@ -100,17 +100,17 @@
 // ---------------------------------------------------------------------------
 const PROJECT = {
   name: 'Rooftop Acres',
-  version: '0.10.0',
+  version: '0.10.1',
   updated: '2026-12-11',
   live: 'https://darshniak.github.io/RooftopAcres/',
   repo: 'https://github.com/DarshNiak/RooftopAcres',
   stats: [
     { k: 'Milestones', v: '14 / 20', n: 'M0–M8 done · M9 next (Livestock, an optional branch)' },
-    { k: 'Unit tests', v: '133 ✓', n: '21 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up, turning, presence, live sessions, team jobs' },
+    { k: 'Unit tests', v: '135 ✓', n: '21 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up, turning, presence, live sessions, team jobs' },
     { k: 'Browser test', v: '4 ✓', n: 'phone portrait · landscape · desktop in parallel, then two tabs playing together, ~40 s' },
     { k: 'Game code', v: '12.4k', n: 'lines of TypeScript (+2.7k tests)' },
     { k: 'Download size', v: '268 KB', n: 'gzipped JS + CSS incl. 3D engine · +53 KB only when you open a farm to friends · budget 400 KB' },
-    { k: 'Commits', v: '33', n: 'auto-deployed to GitHub Pages' },
+    { k: 'Commits', v: '34', n: 'auto-deployed to GitHub Pages' },
   ],
   phases: [
     { name: 'Core farming loop', note: 'plough → sow → grow → harvest → sell', ms: ['M0', 'M1', 'M2', 'M3'] },
@@ -293,12 +293,14 @@ const PROJECT = {
     { t: 'Same turning circle for hand and hired driving (your report)', d: 'Hired drivers used a fixed 5 m circle at any speed and turned even tighter at walking pace. Now both use the machine’s own full-lock circle (Old Rusty 5.5 m, harvesters 7 m) and the same tyre grip; hired drivers slow down for headland turns and back up a little to reach a point beside them instead of spinning on the spot.' },
     { t: 'Save system extras (M6)', d: 'A 4th backup slot keeps the copy replaced by an import or restore (never silently deleted); restoring counts as saved now (no free catch-up); imported files keep their own save time. Careers are called farms on the menu screen.' },
     { t: 'M7 not built yet (small)', d: 'No field time-lapse repaint during the replay (machines drive, fields show today’s state) · field signs stay the 2D label rather than wooden 3D signs · no “still warm” parked machines or machine nameplates · notifications only while the game is open (no push server, the game has no backend).' },
+    { t: 'Friends drive on their own phone (your report)', d: 'On a friend’s farm your machine used to wait for the host every tick, so a slow connection made driving hang. Now the machine you drive runs on your phone and sends where it got to; the host plays those moves in smoothly and everyone’s farm stays identical. The soil you work shows under the tool at once. Tested over a simulated poor mobile link (0.15–0.45 s per message): no stalls for the driver, and smooth on the host’s screen too.' },
     { t: 'M8 limits', d: 'No TURN relay, so very strict networks (some offices, schools, mobile carriers) may not connect · the host’s tab must stay open; when it closes the session ends and everyone keeps their copy (no host hand-over) · trophies are listed in the team sheet, not yet standing on the porch in 3D · no farmhouse lights for friends online, no paint colours yet.' },
     { t: 'Team jobs open Thursday–Sunday', d: 'The PRD example said Friday–Sunday; Thursday gives the group one more evening. Weeks follow real time (Monday start), like the weekly goal.' },
     { t: 'Gifts wait on the porch', d: 'The PRD said “at the gate”; gifts appear as small crates in front of the farmhouse next to the keepsakes, where everyone looks first.' },
     { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
   ],
   commits: [
+    ['2026-12-11', 'Fix: a friend’s driving runs on their own phone — no waiting on the network'],
     ['2026-12-11', 'M8: play together live + weekly team jobs'],
     ['2026-12-11', 'Fix: stopping a job keeps its work; auto-finish a hand-started field'],
     ['2026-12-11', 'M7: together while apart — journal, hand-offs, replay, notes, gifts, keepsakes, weekly goal'],
