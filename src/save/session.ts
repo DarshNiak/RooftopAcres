@@ -81,6 +81,18 @@ export class Saver {
       if (blob.state.clock.day !== this.lastDay) { await this.p.saveBackup(this.farmId, 'day', blob); this.lastDay = blob.state.clock.day; }
     });
   }
+  /**
+   * A guest's mirror (§19.3): the same farm as the host's save `rev`, so both copies keep one
+   * lineage and later compare as the same farm instead of a fork.
+   */
+  mirror(state: GameState, now: number, rev: number, lineage: LineageEntry[]): Promise<void> {
+    const last = lineage[lineage.length - 1];
+    const blob = makeBlob(state, { rev: rev - 1, lineage: lineage.slice(0, -1) }, last ? last[1] : this.by, now);
+    this.rev = blob.rev; this.lineage = blob.lineage;
+    return this.queue(() => this.p.save(this.farmId, blob));
+  }
+  /** Carry on from another copy's lineage (the host took a friend's newer farm). */
+  adopt(rev: number, lineage: LineageEntry[]) { this.rev = rev; this.lineage = lineage; }
   /** Resolves once every queued write has finished. */
   flush() { return this.chain; }
   private queue(fn: () => Promise<void>) {

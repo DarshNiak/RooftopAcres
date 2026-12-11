@@ -1,5 +1,6 @@
 // The farm journal (§17.4) — the mailbox: who did what, hand-offs between friends,
 // 🙏 thanks, the notice board (§17.5), gift crates (§17.3) and the shared weekly goal.
+import { TEAM_NAME, type TeamKind } from '../sim/team';
 import type { GameState } from '../sim/state';
 import { GOODS, type GoodId } from '../data/goods';
 import { MILESTONE } from '../data/milestones';
@@ -49,6 +50,12 @@ export function lineOf(e: PEntry, me: string): { icon: string; html: string } {
     case 'keepsake': return { icon: '🏡', html: `${W} put ${e.who === me ? 'your' : 'their'} ${KEEPSAKE_NAME[d.item as Keepsake] ?? d.item} on the porch` };
     case 'join': return { icon: '🎉', html: `${W} joined the farm!` };
     case 'weekGoal': return { icon: '🏅', html: `Weekly farm goal reached! +${coin}${fmt(d.reward)} for everyone — thanks ${(d.farmers as string[]).map(f => who(f, me)).join(', ')}` };
+    case 'team': {
+      const name = TEAM_NAME[d.kind as TeamKind]?.name ?? 'The team job';
+      if (d.done) return { icon: '🏆', html: `${name} done by ${(d.farmers as string[]).map(f => who(f, me)).join(', ')}! +${coin}${fmt(d.coins)} and a trophy for the porch` };
+      if (d.missed) return { icon: '🍂', html: `${name} ended without the team this week — next week brings a new one` };
+      return { icon: '📦', html: `${W} put ${fmt(d.stored)} L of ${esc(String(d.good))} in the co-op seed store for ${name}` };
+    }
   }
 }
 

@@ -175,6 +175,7 @@ function harvester(body: string, trim: string, header: number, len: number): Pri
 // ------------------------------------------------------------------ implements & trailers
 const BRAND: Record<Brand, [string, string]> = {
   Bramble: ['#4F9A3C', '#F2D640'], Ironoak: ['#C8463A', '#E8E0D0'], Sunvale: ['#E8B931', '#3E3A36'], Northfjord: ['#3E7FB8', '#E8E0D0'],
+  CoopGold: ['#D4A72C', '#3B2F1E'],
 };
 
 /** Hitch headstock at the front of an implement. */

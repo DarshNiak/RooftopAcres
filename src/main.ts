@@ -2,13 +2,18 @@ import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
-import { Saver, encodeFarm, farmFileName, openFarm, restoreBackup } from './save/session';
+import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
+import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { cleanCode, newCode, openTransport, TrysteroTransport } from './net/transport';
+import { Coop, slotName, slotTime } from './ui/coop';
+import { bestSlot, TEAM_NAME } from './sim/team';
+import { ago } from './ui/files';
 import { shareOrDownload } from './ui/files';
 import { Replay, replayPlan, type ReplayPlan } from './ui/replay';
 import { unseen } from './sim/presence';
 import { notify } from './ui/notify';
 import type { AwaySummary } from './sim/catchup';
-import { createFarm, type GameState } from './sim/state';
+import { createFarm, FORMAT_VERSION, type GameState } from './sim/state';
 import { step } from './sim/tick';
 import type { Command } from './sim/commands';
 import { WorldRenderer } from './render/world';
@@ -77,7 +82,67 @@ const menu = new Menu(accounts, saves, {
     void navigator.storage?.persist?.().catch(() => false);
     startGame(state, blob, me, [], { fresh: true });
   },
+  join: (code, status) => void joinFarm(code, status),
+  cancelJoin: () => { joining?.close(); joining = null; },
 });
+
+// ---------------------------------------------------------------- joining a friend (§18.1, M8)
+const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+/** The key a host remembers for this farmer (trust on first use, §18.2a): derived from the PIN hash, never the PIN. */
+async function netKeyOf(me: string): Promise<string> {
+  const p = accounts.get(me);
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`rooftop-acres-net|${me}|${p?.pinHash ?? ''}`))).slice(0, 32);
+}
+/** The farms this device already has, to compare with the host's copy (§19.3). */
+async function myCopies(): Promise<Copy[]> {
+  const out: Copy[] = [];
+  for (const m of await saves.list().catch(() => [])) {
+    const b = await saves.load(m.farmId).catch(() => null);
+    if (b) out.push({ farmId: b.farmId, rev: b.rev, revBy: b.revBy, lineage: lineageOf(b), savedAt: b.wallClockSavedAt });
+  }
+  return out;
+}
+let joining: GuestSession | null = null;
+async function joinFarm(raw: string, status: (text: string, err?: boolean) => void) {
+  const me = accounts.session()?.profileId;
+  if (!me) return;
+  const code = cleanCode(raw);
+  if (code.length !== 5) { status('A farm code has 5 letters', true); return; }
+  joining?.close();
+  status('🔎 Looking for the farm…');
+  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
+  let timer = 0;
+  const hooks: GuestHooks = {
+    start: (s, m) => { clearTimeout(timer); void startGuest(g, hooks, s, m, me); },
+    denied: r => { clearTimeout(timer); g.close(); joining = null; status(r, true); },
+    hostLeft: () => { if (joining === g) { clearTimeout(timer); g.close(); joining = null; status('The host closed the farm', true); } },
+    // the host chose our newer copy: send it (from this device's save)
+    pull: farmId => void saves.load(farmId).then(b => {
+      const st = b && readState(b);
+      if (b && st) { status('📤 Sending your copy of the farm…'); g.sendMirror(JSON.stringify(st), b.rev, lineageOf(b)); }
+    }),
+  };
+  const g = new GuestSession(openTransport(code), null, me, hello, hooks, code);
+  joining = g;
+  timer = window.setTimeout(() => {
+    if (joining !== g) return;
+    g.close(); joining = null;
+    status(`No farm is open with code ${code} right now. Check the code, and that your friend tapped 🌐 Open farm to friends.`, true);
+  }, 30000);
+}
+async function startGuest(g: GuestSession, hooks: GuestHooks, s: GameState, m: StateMsg, me: string) {
+  joining = null;
+  // our own copy that went its own way is kept as a backup, never silently lost (§19.3)
+  const local = await saves.load(s.farmId).catch(() => null);
+  const hostBy = m.lineage[m.lineage.length - 1]?.[1] ?? m.host;
+  if (local) {
+    const rel = relation(local, { rev: m.rev, revBy: hostBy, lineage: m.lineage } as SaveBlob);
+    if (rel === 'older' || rel === 'forked') await saves.saveBackup(s.farmId, 'replaced', local).catch(() => {});
+  }
+  const blob = makeBlob(s, { rev: m.rev - 1, lineage: m.lineage.slice(0, -1) }, hostBy, Date.now());
+  await saves.save(s.farmId, blob).catch(() => {});
+  startGame(s, blob, me, [], { guest: { session: g, hooks, msg: m } });
+}
 
 /** Open a saved farm (falling back to a backup if the save is damaged) and start playing. */
 async function openGame(farmId: string, me: string): Promise<boolean> {
@@ -102,7 +167,8 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- game
-function startGame(initial: GameState, from: SaveBlob, me: string, backups: BackupRec[], opts: { fresh?: boolean; restored?: string } = {}) {
+function startGame(initial: GameState, from: SaveBlob, me: string, backups: BackupRec[],
+  opts: { fresh?: boolean; restored?: string; guest?: { session: GuestSession; hooks: GuestHooks; msg: StateMsg } } = {}) {
   menu.root.remove();
   let state = initial;
   // nobody is still sitting in a cab from a previous visit
@@ -122,16 +188,21 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   // ---- saving (§19.4): every 10 s, when hidden, before leaving; rolling backups; nothing after a restore
   let saveErrShown = false, stopped = false, lastSaved = from.wallClockSavedAt;
   const saver = new Saver(saves, state.farmId, me, from, backups, () => { if (!saveErrShown) { saveErrShown = true; hud.toast('Could not save in this browser'); } });
-  if (!opts.fresh) void saver.sessionBackup(from);
+  if (!opts.fresh && !opts.guest) void saver.sessionBackup(from);
   const save = () => {
     if (stopped) return saver.flush();
     lastSaved = Date.now();
-    return saver.save(state, lastSaved);
+    // a guest keeps a mirror of the host's save (§19.3); the host tells guests each save's rev
+    if (net?.role === 'guest') return saver.mirror(state, lastSaved, hostRev, hostLineage);
+    const p = saver.save(state, lastSaved);
+    if (net?.role === 'host') net.saved(saver.rev, saver.lineage);
+    return p;
   };
   const saveTimer = setInterval(save, 10_000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void save(); });
   window.addEventListener('pagehide', () => void save());
-  const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; await saver.flush(); };
+  const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; net?.close(); net = null; await saver.flush(); };
+  window.addEventListener('pagehide', () => { net?.close(); });
   const leave = async (logout: boolean) => {
     await stopSaving();
     stopEngines(); setMusicMode('off');
@@ -162,7 +233,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         location.reload();
       },
     },
-    command: c => new Promise(done => pending.push({ c, done: r => { if (r) { sfx('error'); haptic(30); } done(r); } })),
+    command: c => command(c).then(r => { if (r) { sfx('error'); haptic(30); } return r; }),
+    team: () => coop.openTeam(),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
     showField: num => {
@@ -186,12 +258,110 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
   });
   app.append(hud.root);
-  const command = (c: Command) => new Promise<string | null>(done => pending.push({ c, done }));
+
+  // ---- live co-op (§18, M8): solo, hosting, or a guest on a friend's farm
+  const guest = opts.guest;
+  let net: HostSession | GuestSession | null = guest?.session ?? null;
+  /** a guest's mirror keeps the host's save rev (§19.3) */
+  let hostRev = guest?.msg.rev ?? 0, hostLineage: [number, string][] = guest?.msg.lineage ?? [];
+  const hostName = guest?.msg.host ?? me;
+  const sim: NetSim = {
+    state: () => state,
+    setState: s => { state = s; world.invalidateFields(); hud.update(); hud.updateFarmers(); hud.refresh(true); },
+    step: cmds => { world.snapshot(); const r = step(state, cmds); handleEvents(); return r; },
+  };
+  const command = (c: Command): Promise<string | null> => net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
+  const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
+  let onlineKey = '';
+  const coop = new Coop(getState, me, {
+    info: () => net ? { role: net.role, code: net.code, users: net.role === 'host' ? net.users : (state.online?.length ? state.online : [hostName, me]), host: net.role === 'host' ? me : hostName } : null,
+    open: async () => {
+      if (net) return net.code;
+      const code = newCode();
+      const t = openTransport(code);
+      if (t instanceof TrysteroTransport) await t.ready.catch(() => { throw new Error('Could not go online — check the internet connection'); });
+      const host = new HostSession(t, sim, me, {
+        admit: async h => {
+          const s = state;
+          if (h.user === me) return 'You are already on this farm in another window';
+          if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under ☰ → Farmers`;
+          const known = s.netKeys?.[h.user];
+          if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;
+          if (host.users.length >= 6) return 'This farm already has 6 farmers online';
+          if (!known) void command({ type: 'netKey', by: me, user: h.user, key: h.key });
+          const theirs = h.copies.find(c => c.farmId === s.farmId);
+          if (theirs && relation({ rev: saver.rev, revBy: me, lineage: saver.lineage } as SaveBlob, { rev: theirs.rev, revBy: theirs.revBy, lineage: theirs.lineage } as SaveBlob) === 'newer') {
+            const yes = await coop.ask(`🌾 ${h.user} has a newer copy`, `${h.user} played this farm on their own (saved ${ago(theirs.savedAt)}). Carry on from their copy? Yours is kept in 🗂️ Backups.`, 'Use theirs', 'Keep mine');
+            if (yes) return PULL;
+          }
+          return null;
+        },
+        saveInfo: () => ({ rev: saver.rev, lineage: saver.lineage }),
+        online: users => {
+          const was = onlineKey.split(',').filter(Boolean);
+          for (const u of users) if (!was.includes(u) && u !== me) hud.toast(`👋 ${u} joined the farm`);
+          for (const u of was) if (!users.includes(u) && u !== me) hud.toast(`${u} left the farm 👋`);
+          onlineKey = users.join(',');
+          coop.update(); hud.updateFarmers();
+        },
+        emote: onEmote,
+        mirror: (json, rev, lineage) => {
+          const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
+          if (!s) { hud.toast('Their copy could not be opened — carrying on with yours'); return; }
+          void saves.saveBackup(state.farmId, 'replaced', makeBlob(state, saver, me, Date.now())).catch(() => {});
+          for (const v of s.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; }
+          sim.setState(s);
+          saver.adopt(rev, lineage);
+          void save();
+          hud.toast('🌾 Carrying on from their copy of the farm');
+        },
+      }, code);
+      for (const p of pending.splice(0)) void host.submit(p.c).then(p.done);
+      net = host;
+      onlineKey = me;
+      void command({ type: 'online', by: me, users: [me] });
+      coop.update();
+      return code;
+    },
+    close: () => {
+      if (!net) return;
+      if (net.role === 'guest') { void leave(false); return; }
+      net.close();
+      net = null;
+      void command({ type: 'online', by: me, users: [me] });
+      hud.toast('The farm is closed to friends — playing on alone');
+      coop.update(); hud.updateFarmers();
+    },
+    emote: e => net?.emote(e),
+    command: c => command(c),
+    toast: t => hud.toast(t),
+    showField: num => { const f = state.fields.find(f => f.num === num); if (f) { world.follow = null; world.cam.x = f.rect.x + f.rect.w / 2; world.cam.y = f.rect.y + f.rect.h / 2; world.cam.zoom = Math.max(world.cam.zoom, 0.8); select(num); } },
+    follow: user => {
+      const v = state.vehicles.find(v => v.drive?.by === user) ?? state.vehicles.find(v => v.user === user);
+      if (!v) { hud.toast(`${user} isn’t driving anything right now`); return; }
+      world.follow = v.id; world.dirty = true; if (world.cam.zoom < 0.9) world.cam.zoom = 1.1;
+    },
+  }, hud.root);
+  hud.tools.prepend(coop.pill, coop.teamBtn, coop.emoteBtn);
+  if (guest) {
+    const hk = guest.hooks;
+    hk.hostLeft = () => {
+      if (stopped) return;
+      void save();
+      coop.tell('👋 The host left', `${hostName} closed the farm. It was saved on their device and on yours — you can carry on with it from 🏠 My farms.`, 'OK', () => void leave(false));
+    };
+    hk.saved = (rev, lineage) => { hostRev = rev; hostLineage = lineage; };
+    hk.emote = onEmote;
+    hk.waiting = on => coop.setStatus(on ? `⏳ Waiting for ${hostName}…` : null);
+    hk.syncing = () => { coop.setStatus('🔄 Syncing…'); setTimeout(() => coop.setStatus(null), 2500); };
+    guest.session.attach(sim);
+    setTimeout(() => hud.toast(`🤝 You’re on ${hostName}’s farm — live!`), 600);
+  }
   // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
   // presence (§17): tell the farm who is here and what time it is, now and every minute
   void command({ type: 'hello', by: me, now: Date.now() });
   const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now() }); }, 60_000);
-  if (!opts.fresh) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
+  if (!opts.fresh && !guest) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
   // ---- "While you were away…" (§17.1): the farm's own catch-up plus friends' news, with a
   // ghost replay of their driving when there is some. Shown once just after opening.
   let welcoming = !opts.fresh;
@@ -321,6 +491,12 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) { if (welcoming) awaySum = e.summary; else showWelcome(e.summary); } void save(); }
       else if (e.k === 'weekGoal') { notify('🏅 Weekly farm goal reached!', `+${fmt(e.reward)} for everyone on ${state.name}`, 'week'); hud.toast(`🏅 Weekly farm goal reached! +${fmt(e.reward)} for everyone`); hud.update(); void save(); }
       else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
+      else if (e.k === 'teamDone') {
+        const name = TEAM_NAME[e.kind as keyof typeof TEAM_NAME]?.name ?? 'Team job';
+        hud.toast(`🏆 ${name} done together! +${fmt(e.coins)} and a trophy`);
+        notify('🏆 Team job done!', `${name}: +${fmt(e.coins)} for ${state.name}`, 'team');
+        sfx('kaching'); hud.update(); void save();
+      } else if (e.k === 'team') hud.refresh(true);
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
       else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active && !replay && !document.querySelector('.away')) hud.openPanel('farm'); }, 900); }
       else if ((e.k === 'taskDone' || e.k === 'chestReady' || e.k === 'chest' || e.k === 'bills' || e.k === 'bought' || e.k === 'soldMachine')) { hud.update(); hud.refresh(true); if (e.k !== 'bills') void save(); }
@@ -354,23 +530,33 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     if (!document.hidden) {
-      acc += dt * 1000;
-      while (acc >= TICK_MS) {
-        const batch = pending.splice(0);
-        world.snapshot();
-        const results = step(state, batch.map(p => p.c));
-        batch.forEach((p, i) => p.done(results[i]));
-        if (batch.length) void save();
-        acc -= TICK_MS;
-        handleEvents();
+      if (net) {
+        // live: the host runs ticks and sends them out; a guest runs the ticks it has received
+        net.pump(dt * 1000);
+        world.alpha = net.alpha;
+      } else {
+        acc += dt * 1000;
+        while (acc >= TICK_MS) {
+          const batch = pending.splice(0);
+          world.snapshot();
+          const results = step(state, batch.map(p => p.c));
+          batch.forEach((p, i) => p.done(results[i]));
+          if (batch.length) void save();
+          acc -= TICK_MS;
+          handleEvents();
+        }
+        world.alpha = acc / TICK_MS;
       }
-      world.alpha = acc / TICK_MS;
       juice.update(dt);
       if (state.jobs.length || world.animating) { world.dirty = true; }
       // wind over ripe crops / waves: keep it alive at ~20 fps when nothing else moves
       else if (world.ambientMotion && now - lastAmbient > 50) { lastAmbient = now; world.dirty = true; }
       world.updateFollow(dt);
-      if (now - lastRefresh > 250) { lastRefresh = now; hud.refresh(); }
+      if (now - lastRefresh > 250) {
+        lastRefresh = now; hud.refresh(); coop.update();
+        const k = (state.online ?? []).join(',');
+        if (net?.role === 'guest' && k !== onlineKey) { onlineKey = k; hud.updateFarmers(); }
+      }
       const minute = Math.floor(state.clock.minute);
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
@@ -388,13 +574,28 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && !stopped) {
       void command({ type: 'hello', by: me, now: Date.now() });
-      void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
+      // live, the farm waited for everyone (it doesn't jump ahead under friends' feet)
+      if (!net) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
     }
     hiddenAt = 0;
   });
 
   // handy in the console while developing
-  (window as any).ra = { me, command, drive, enterDrive, exitDrive, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  // plan a farm night (§1a.7): a reminder when the most-voted time comes up (while the game is open)
+  const reminded = new Set<string>();
+  setInterval(() => {
+    const t = state.team;
+    const best = t && !t.done ? bestSlot(t) : null;
+    if (!t || best === null) return;
+    const at = slotTime(t, best).getTime(), k = `${t.week}:${best}`, now = Date.now();
+    if (now >= at - 15 * 60000 && now < at + 60 * 60000 && !reminded.has(k)) {
+      reminded.add(k);
+      hud.toast(`🌙 Farm night: ${slotName(t, best)} — ${TEAM_NAME[t.kind].name}!`);
+      notify('🌙 Farm night!', `${TEAM_NAME[t.kind].name} on ${state.name} — friends planned to play now`, 'night');
+    }
+  }, 30_000);
+
+  (window as any).ra = { me, command, coop, get net() { return net; }, drive, enterDrive, exitDrive, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

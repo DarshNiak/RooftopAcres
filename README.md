@@ -169,13 +169,31 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M8 (play together live + weekly team jobs)**:
+- **🌐 Open the farm** (the globe by the farmer chips): you get a 5-letter code. Friends who are farmers on it
+  open Rooftop Acres → 🤝 **Join a friend** → type the code. Peer-to-peer (WebRTC; the lobby is found over public
+  Nostr relays), up to 6 farmers. The opener's tab is the host: keep it open while you play.
+- Everyone plays the **same farm at the same time**: each drives their own machine, everything stays in step
+  (lockstep with a check every 5 s that heals itself). A friend's chip gets a green dot; tap a name to follow them.
+- **😊 Emotes** float above your machine for everyone. A machine a friend is driving is theirs until they hop out
+  or drop out.
+- Joining saves a copy of the farm on the friend's device too. If their copy is newer, the host is asked whether to
+  use it; nothing is thrown away (the other copy goes to backups).
+- **🏆 Team job of the week** (open Thursday–Sunday): harvest the lent neighbour fields, the Mill Contract, or the
+  Sowing Bee. Prep (ploughing, filling the 📦 co-op seed store) can be done alone any time and counts for you; the
+  finale needs half the farm online together (at least 2) and is driven by hand. Each farmer beyond two adds 10%.
+  Two trophies unlock **Co-op Gold** machines in the Shop. **🌙 Plan a farm night**: tick the times you can make;
+  the best time gets a reminder.
+- Saves move to format v8. Limits: strict networks without a TURN relay may fail to connect; when the host
+  closes the farm the session ends (everyone keeps their copy).
+
 ## Develop
 ```bash
 npm install
 npm run dev        # local dev server
 npm test           # unit tests (Vitest), a few seconds
 npm run build      # type-check + production build into dist/
-npm run e2e        # build + browser smoke test in ?test mode, 3 viewports in parallel (~30 s)
+npm run e2e        # build + browser smoke test in ?test mode, 3 viewports in parallel, then a two-tab co-op check (~40 s)
 npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ (before pushing to main)
 ```
 
@@ -189,7 +207,12 @@ npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ 
   (`tests/saves.test.ts`: catch-up cap, ripening, jobs, trucks, half upkeep, speed and determinism; revisions,
   lineage and backups; opening a damaged save; restore; newer / older / forked copies; `.farm` files; imports)
   and M7 (`tests/presence.test.ts`: two-farmer journal and hand-offs, relay lines, thanks, notice board, gifts,
-  keepsakes, the weekly goal, the log bound, the v6 → v7 migration).
+  keepsakes, the weekly goal, the log bound, the v6 → v7 migration) and M8 (`tests/net.test.ts`: two sessions stay
+  identical over 400 ticks, no impersonation, access check, desync healed, leaving frees the cab;
+  `tests/team.test.ts`: kinds, quorum, finale rules, seed store and payout, live deliveries, votes, Co-op Gold, v7 → v8).
+- **The co-op check** (`tests/e2e/coop.cjs`): two tabs over `?local` (BroadcastChannel); the host opens the farm, a friend
+  joins by code, drives and sees the host's note, both copies are identical at the same tick, the team sheet opens,
+  and the friend is told when the host closes.
 - **The browser smoke test** (`tests/e2e/smoke.cjs`) checks the UI only: login and careers, field card and
   confirm sheet, every sheet (and no 🔒 level buttons in Shop/Land), pinning a goal and the goal pill, drive mode (wheel, pedals, cruise, hide, exit), ☰ Saves & backups and
   export, My farms import / storage note, a keepsake from ☰ → Farmers, the journal, a 5-hour absence shows the "While you were away" card with a friend's

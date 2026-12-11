@@ -1,5 +1,6 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
+import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, SEEDER_CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
@@ -45,6 +46,8 @@ export interface HudActions {
   /** Fly to a machine and open its card. */
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
+  /** open the team-job sheet (M8) */
+  team?(): void;
   /** saves & backups (§19, M6) */
   saves: {
     lastSaved(): number;
@@ -112,6 +115,8 @@ export class Hud {
   private journalBtn!: HTMLButtonElement;
 
   private strip = h('div', 'presence');
+  /** buttons beside the farmer chips (journal, camera, and the co-op ones from main) */
+  readonly tools = h('span', 'tools');
   private market: MarketSheet | null = null;
   private panel: Panel | null = null;
   /** the "next goal" pill (§1b): starter steps, then the pinned goal or "pick a goal" */
@@ -132,7 +137,7 @@ export class Hud {
 
     const strip = this.strip;
     strip.append(h('span', 'farmers'));
-    const tools = h('span', 'tools');
+    const tools = this.tools;
     this.journalBtn = this.btn('📖', 'icon-btn journalbtn', () => this.openPanel('journal'));
     this.journalBtn.setAttribute('aria-label', 'Farm journal');
     tools.append(this.journalBtn,
@@ -185,7 +190,11 @@ export class Hud {
     const all = [s.owner, ...s.members];
     const list = [this.me, ...all.filter(f => f !== this.me)];
     const box = this.strip.querySelector('.farmers')!;
-    box.innerHTML = list.slice(0, 4).map(f => avatar(f, f === this.me ? 'You' : f)).join('') + (list.length > 4 ? `<span class="avatar more">+${list.length - 4}</span>` : '');
+    // online together right now (§17.8): a green dot on their chip, and they come first
+    const on = (s.online ?? []).length > 1 ? new Set(s.online) : new Set<string>();
+    list.sort((a, b) => (a === this.me ? -2 : on.has(a) ? -1 : 0) - (b === this.me ? -2 : on.has(b) ? -1 : 0));
+    // only "You" carries a name, so the strip stays one row beside the tools
+    box.innerHTML = list.slice(0, 4).map(f => avatar(f, f === this.me ? 'You' : '').replace('class="avatar"', `class="avatar${f === this.me ? '' : ' mini'}${on.has(f) ? ' online' : ''}" title="${f}"`)).join('') + (list.length > 4 ? `<span class="avatar more">+${list.length - 4}</span>` : '');
   }
 
   update() {
@@ -271,7 +280,7 @@ export class Hud {
     if (job && !paused) {
       extra = this.jobHtml(job);
       actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
-    } else if (f.owned) {
+    } else if (f.owned || isParcel(s, f)) {
       let primaryDone = false;
       const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
       if (ops[0] === 'harvest') {
@@ -305,6 +314,11 @@ export class Hud {
       } else if (f.lastWorkedBy && (f.state === 'PLOUGHED' || f.state === 'CULTIVATED')) {
         extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
       }
+      if (isParcel(s, f) && s.team) {
+        const t = s.team, live = teamLive(s);
+        extra = `<p class="note teamnote">🤝 Lent by the neighbours for <b>${TEAM_NAME[t.kind].name}</b> — the co-op pays fuel and seed. ${t.prep.length ? `${t.prep.map(k => OP_NAME[k]).join(', ')} any time (prep counts for you); ` : ''}${t.finale ? `${OP_NAME[t.finale].toLowerCase()} ${live ? '<b>now — the team is here!</b>' : `together Thu–Sun with ${quorum(s)} farmers online`}` : ''}.</p>` + extra;
+        actions += `<button data-team>🏆 Team job</button>`;
+      }
       if (paused) extra = this.jobHtml(paused) + `<p class="note">The work so far is kept. Hop in to carry on, or send a hired driver for the rest — you only pay the driver.</p>`;
       if (!actions) actions = `<button disabled>Nothing to do here yet</button>`;
     } else {
@@ -322,6 +336,7 @@ export class Hud {
       <div class="actions">${actions}${f.owned ? '<button data-fnote>📌 Note</button>' : ''}</div>`;
     this.wireCard();
     this.card.querySelector('[data-fnote]')?.addEventListener('click', () => this.openPanel('journal', 'notes'));
+    this.card.querySelector('[data-team]')?.addEventListener('click', () => { this.act.closeCard(); this.act.team?.(); });
     this.card.querySelector<HTMLButtonElement>('[data-drive]')?.addEventListener('click', e => { this.act.closeCard(); this.act.drive(Number((e.currentTarget as HTMLButtonElement).dataset.drive)); });
     this.card.querySelectorAll<HTMLButtonElement>('[data-op]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.why) { this.toast(b.dataset.why); return; }

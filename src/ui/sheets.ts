@@ -1,6 +1,7 @@
 // M5 screens: Shop (machines), Land (fields), Finance (money, loan, upkeep) and
 // Goals (pinned goal, suggestions, farm milestones — M5.9 §1b). They share the market sheet look.
 // Nothing here is locked by level: money is the only gate.
+import { goldUnlocked, GOLD_TROPHIES } from '../sim/team';
 import { MACHINES, type MachineDef } from '../data/machines';
 import { CROPS } from '../data/crops';
 import { MILESTONE, MILESTONES } from '../data/milestones';
@@ -101,11 +102,12 @@ export function shopSheet(state: () => GameState, me: string, act: SheetActions,
       <div class="goods">${list.map(m => {
         const poor = s.money < m.price;
         const n = owned(m.id);
-        const btn = confirm === m.id
+        const locked = m.gold && !goldUnlocked(s);
+        const btn = locked ? `<button class="muted" disabled>🏆 ${s.trophies?.length ?? 0}/${GOLD_TROPHIES}</button>` : confirm === m.id
           ? `<button class="primary" data-buy="${m.id}">Buy it!</button>`
           : `<button class="${poor ? 'muted' : 'primary'}" data-ask="${m.id}" ${poor ? 'data-poor="1"' : ''}>${coin}${fmt(m.price)}</button>`;
         return `<div class="good shopitem ${poor ? 'saving' : ''}"><span class="mico">${m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' ? '🛻' : '🛠️'}</span>
-          <span class="name">${m.name}<small>${m.brand} · ${spec(m)}${n ? ` · <b>own ${n}</b>` : ''}</small><small>${afford(s, m.price)} · upkeep ${m.upkeep}/day</small></span>${pinBtn(s, me, { kind: 'machine', model: m.id })}${btn}</div>`;
+          <span class="name">${m.name}<small>${m.brand} · ${spec(m)}${n ? ` · <b>own ${n}</b>` : ''}</small><small>${locked ? `Co-op Gold · unlocks after ${GOLD_TROPHIES} team trophies` : afford(s, m.price)} · upkeep ${m.upkeep}/day</small></span>${pinBtn(s, me, { kind: 'machine', model: m.id })}${btn}</div>`;
       }).join('')}</div>
       <p class="note">Everything is for sale from day one — buy what suits the farm you want. 🎯 pins a goal to save for. New machines park in the farmyard; sell old ones from their card (half price back).</p>`;
   }, el => {

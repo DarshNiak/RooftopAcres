@@ -13,6 +13,10 @@ export interface MenuHooks {
   play(farmId: string): void;
   /** Create and open a new career. */
   create(name: string, difficulty: Difficulty): void;
+  /** Join a friend's open farm by code (M8); `status` shows progress or an error. */
+  join(code: string, status: (text: string, err?: boolean) => void): void;
+  /** Stop trying to join (Back pressed). */
+  cancelJoin(): void;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -220,19 +224,29 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel-card">
         <h2>🤝 Join a friend</h2>
-        <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under ☰ → Members. Then enter the farm code they share when they open the farm to friends.</p>
-        <form class="form">
-          <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" placeholder="RK4QZ"></label>
+        <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under ☰ → Farmers. Then type the code your friend sees after tapping <b>🌐 Open farm to friends</b>.</p>
+        <form class="form" autocomplete="off">
+          <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="RK4QZ"></label>
+          <p class="status"></p>
           <p class="err"></p>
           <div class="actions">
             <button type="button" data-k="back">Back</button>
             <button class="primary" type="submit">Join</button>
           </div>
         </form>
-        <p class="hint">Live co-op over the internet arrives with the multiplayer milestone (M8). Your username is already set up for it.</p>
+        <p class="hint">You play on your friend's farm live; a copy is kept on this device too, so you can carry on alone later.</p>
       </div>`;
-    this.root.querySelector('[data-k=back]')!.addEventListener('click', () => void this.careers());
-    this.root.querySelector('form')!.addEventListener('submit', e => { e.preventDefault(); this.setErr('Joining by code is coming in the multiplayer milestone (M8).'); });
+    const status = this.root.querySelector<HTMLElement>('.status')!, go = this.root.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    this.root.querySelector('[data-k=back]')!.addEventListener('click', () => { this.hooks.cancelJoin(); void this.careers(); });
+    this.root.querySelector('form')!.addEventListener('submit', e => {
+      e.preventDefault();
+      const code = (this.root.querySelector('input[name=code]') as HTMLInputElement).value;
+      this.setErr('');
+      go.disabled = true;
+      this.hooks.join(code, (text, err) => {
+        if (err) { this.setErr(text); status.textContent = ''; go.disabled = false; } else status.textContent = text;
+      });
+    });
   }
 }
 

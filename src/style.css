@@ -470,3 +470,44 @@ body.replaying .hud > :not(.replay) { visibility: hidden; }
 .keeps { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
 .keeps .chip { min-height: 36px; padding: 3px 10px; border-radius: 18px; font-size: 13px; }
 .keeps .chip.on { background: var(--green); color: #fff; }
+
+/* ---- M8 live co-op: online pill, emotes, team jobs */
+.netpill { font-size: 15px; width: auto; min-width: 44px; padding: 0 8px; gap: 3px; }
+.netpill.on { background: #E7F5DD; border-color: #3FAF5A; }
+.netpill b { font-size: 13px; }
+.teambtn { position: relative; }
+.teambtn.live { background: #FFF1C7; border-color: #D4A72C; animation: teampulse 1.6s ease-in-out infinite; }
+.teambtn.done::after { content: '✓'; position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; border-radius: 9px; background: #3FAF5A; color: #fff; font-size: 11px; display: grid; place-items: center; }
+@keyframes teampulse { 50% { box-shadow: 0 0 0 6px #D4A72C33; } }
+body.reduce-motion .teambtn.live { animation: none; }
+.presence .avatar.online { box-shadow: inset 0 0 0 2px #3FAF5A; }
+.presence .avatar.online b::after { content: ''; position: absolute; width: 9px; height: 9px; border-radius: 50%; background: #3FAF5A; border: 2px solid #fff; transform: translate(9px, 9px); }
+.presence .avatar b { position: relative; }
+.emotebar { position: absolute; top: 118px; right: 10px; display: none; gap: 4px; padding: 6px; background: var(--paper, #FFF7E6); border-radius: 26px; box-shadow: 0 4px 14px #0003; z-index: 30; }
+.emotebar.open { display: flex; }
+.emotebar button { font-size: 24px; width: 42px; height: 42px; border-radius: 21px; border: 0; background: transparent; }
+.emotebar button:active { transform: scale(0.88); }
+.netstatus { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); display: none; padding: 6px 14px; border-radius: 16px; background: #3E2F22E6; color: #FFF7E6; font-weight: 700; font-size: 14px; z-index: 30; pointer-events: none; }
+.netstatus.open { display: block; }
+.netcode { display: flex; justify-content: center; gap: 6px; margin: 8px 0 12px; }
+.netcode b { width: 44px; height: 54px; border-radius: 10px; background: #fff; border: 2px solid #8A6A45; display: grid; place-items: center; font-size: 30px; font-weight: 800; letter-spacing: 0; font-family: ui-monospace, Menlo, monospace; }
+ul.online { list-style: none; padding: 0; margin: 0 0 10px; }
+ul.online li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #0002; }
+ul.online li:not(.on) { opacity: 0.6; }
+ul.online .dot { width: 10px; height: 10px; border-radius: 50%; }
+ul.online button { margin-left: auto; padding: 4px 10px; }
+.teamnote { background: #FFF1C7; border-radius: 10px; padding: 8px 10px; }
+.teamfields { list-style: none; padding: 0; margin: 0 0 6px; }
+.teamfields li { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 14px; }
+.storeform { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.sharebar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #0001; margin: 4px 0 6px; }
+.sharebar span { height: 100%; }
+ul.shares { list-style: none; padding: 0; margin: 0 0 8px; font-size: 14px; }
+ul.shares li { margin: 3px 0; }
+ul.shares small { display: block; opacity: 0.75; }
+.votes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.votes .chip b { margin-left: 4px; background: #3FAF5A; color: #fff; border-radius: 9px; padding: 0 6px; font-size: 12px; }
+.screen .status { font-weight: 700; color: #5A4632; min-height: 1.2em; }
+.presence .avatar.mini { padding: 3px; }
+.presence .farmers { flex-wrap: nowrap; }
+.presence .tools > * { flex-shrink: 0; }

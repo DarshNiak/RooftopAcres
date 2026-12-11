@@ -8,6 +8,7 @@ import { tickGrowth } from './growth';
 import { dailyMarket, tickTrucks } from './market';
 import { emit, simEvents } from './events';
 import { record, sampleTracks } from './presence';
+import { teamRecord } from './team';
 import { morningBills } from './economy';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
@@ -42,6 +43,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   }
   // presence (§17): journal lines from this step's events, and where farmers drove
   record(s, simEvents, mark);
+  teamRecord(s, simEvents, mark);
   sampleTracks(s);
   return results;
 }

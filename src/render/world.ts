@@ -1,6 +1,7 @@
 // 3D world renderer (three.js / WebGL). Same interface as the old 2D renderer, so the
 // sim, HUD, input and juice code do not change. A 2D overlay canvas on top draws the
 // crisp screen-space bits: field labels, place names, name tags, gauges, floaters.
+import { isParcel, TEAM_NAME } from '../sim/team';
 import {
   BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
   Scene, SRGBColorSpace, Vector3, WebGLRenderer,
@@ -188,6 +189,9 @@ export class WorldRenderer {
   }
   /** The 3D world always has something moving (wind, water): render every frame. */
   get animating(): boolean { return true; }
+  /** live emotes per farmer (§17.8) */
+  readonly emotes = new Map<string, { e: string; at: number; until: number }>();
+  emote(user: string, e: string) { const now = performance.now(); this.emotes.set(user, { e, at: now, until: now + 3000 }); this.dirty = true; }
   get ambientMotion(): boolean { return true; }
   /** chase camera look-ahead (m), eased so starting and stopping don't jerk the view */
   private ahead = -1;
@@ -363,12 +367,14 @@ export class WorldRenderer {
       const ready = f.state === 'READY' || f.state === 'GRASS_READY';
       const growing = f.owned && !!f.crop && !ready && f.growth < 1 && f.state.startsWith('GROW');
       const near = cam.zoom >= 0.8;
-      const text = !f.owned ? (near ? `F${f.num} · ${fmt(f.price)}` : `F${f.num}`)
+      const team = isParcel(s, f);
+      const text = team ? `🤝 F${f.num} · ${near ? TEAM_NAME[s.team!.kind].name : 'Team'}`
+        : !f.owned ? (near ? `F${f.num} · ${fmt(f.price)}` : `F${f.num}`)
         : ready ? `F${f.num} · ✨ ready`
         : near && f.sownBy && growing ? `F${f.num} · 🌱 ${f.sownBy} · D${f.sownDay}`
         : `F${f.num} · Ours`;
       const noted = f.owned && s.presence?.notes.some(n => !n.done && n.field === f.num);
-      pill(ctx, sx, sy, noted ? `📌 ${text}` : text, f.owned ? (f.sownBy && growing ? colourFor(f.sownBy) : s.flag.colour) : PAL.outline, fs);
+      pill(ctx, sx, sy, noted ? `📌 ${text}` : text, team ? '#D4A72C' : f.owned ? (f.sownBy && growing ? colourFor(f.sownBy) : s.flag.colour) : PAL.outline, fs);
       if (growing && near) {
         const w = Math.max(36, ctx.measureText(text).width * 0.6), y = sy + fs * 1.15;
         ctx.fillStyle = 'rgba(255,247,230,0.94)'; ctx.beginPath(); ctx.roundRect(sx - w / 2, y - 3, w, 6, 3); ctx.fill();
@@ -420,6 +426,13 @@ export class WorldRenderer {
         ctx.fillStyle = colourFor(v.user);
         ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.fillText(v.user, x, yy + 0.5);
+        yy -= 20;
+      }
+      // emotes (§17.8) pop above the machine the farmer is driving for 3 s
+      const em = v.drive ? this.emotes.get(v.drive.by) : undefined;
+      if (em && em.until > performance.now()) {
+        const k = Math.min(1, (em.until - performance.now()) / 400), size = 26 * (0.6 + 0.4 * Math.min(1, (performance.now() - em.at) / 200));
+        ctx.save(); ctx.globalAlpha = k; ctx.font = `${Math.round(size)}px sans-serif`; ctx.fillText(em.e, x, yy - 6 - (performance.now() - em.at) / 120); ctx.restore();
       }
     }
     this.fx.drawText(ctx, cam);

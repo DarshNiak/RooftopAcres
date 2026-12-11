@@ -66,7 +66,7 @@ const roundUp = (n: number, step: number) => Math.ceil(n / step) * step;
  */
 export function suggestGoals(s: GameState, by: FarmerId, max = 3): Suggestion[] {
   const ours = s.vehicles.map(v => MACHINES[v.model]).filter(d => !d.npc);
-  const shop = Object.values(MACHINES).filter(m => !m.npc && m.price > 0).sort((a, b) => a.price - b.price);
+  const shop = Object.values(MACHINES).filter(m => !m.npc && !m.gold && m.price > 0).sort((a, b) => a.price - b.price);
   const has = (p: (d: MachineDef) => boolean) => ours.some(p);
   const best = (tool: ToolType) => Math.max(0, ...ours.filter(d => d.tool === tool).map(d => d.width ?? 0));
   const ha = s.fields.filter(f => f.owned).reduce((n, f) => n + f.rect.w * f.rect.h, 0) / 10000;

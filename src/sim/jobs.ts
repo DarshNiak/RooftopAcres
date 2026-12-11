@@ -10,6 +10,7 @@ import { emit } from './events';
 import { book } from './economy';
 import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { CELL } from '../data/map';
+import { isParcel, parcelRule, workable } from './team';
 import { planLanes, TURN_RADIUS } from './lanes';
 import { fieldGate, pathLength, route } from './nav';
 import type { Field, FarmerId, GameState, Job, PathPt, Vec, Vehicle } from './state';
@@ -68,9 +69,11 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   const f = fieldById(s, fieldId);
   const fail = (error: string): JobPlan => ({ ok: false, error, cost: 0, seedCost: 0, runCost: 0, eta: 0, area: 0 });
   if (!f) return fail('No such field');
-  if (!f.owned) return fail('We don’t own this field yet');
+  if (!workable(s, f)) return fail('We don’t own this field yet');
   if (s.jobs.some(j => j.fieldId === fieldId && !pausedManual(s, j))) return fail('Someone is already working this field');
   if (!opAllowed(f, kind)) return fail(`Can’t ${kind} a field that is ${f.state.toLowerCase()}`);
+  const team = parcelRule(s, f, kind, true);
+  if (team) return fail(team);
   if (kind === 'sow') {
     if (!crop || !CROPS[crop]) return fail('Pick a crop');
     if (!SEEDER_CROPS.includes(crop)) return fail(`${CROPS[crop].name} needs its own planting machine`);
@@ -99,8 +102,10 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   const area = f.rect.w * f.rect.h;
   // carrying on a stopped job: fuel and seed were paid when it began; the driver is paid for what's left
   const resume = pausedJob(s, fieldId, kind, crop);
-  const runCost = resume ? 0 : Math.round(area * OP_RUN_COST[kind]);
-  const seedCost = !resume && kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost) : 0;
+  // the co-op pays fuel and seed on its own fields (team jobs); the driver is still ours
+  const coop = isParcel(s, f);
+  const runCost = resume || coop ? 0 : Math.round(area * OP_RUN_COST[kind]);
+  const seedCost = !resume && !coop && kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost) : 0;
   const eta = estimate(s, best.t, best.i, f, resume);
   const wage = driverWage(eta);
   const cost = runCost + seedCost + wage;

@@ -1,4 +1,4 @@
-// npm run e2e      → build, serve dist/, run the smoke test in ?test mode
+// npm run e2e      → build, serve dist/, run the smoke test in ?test mode, then the two-tab co-op check
 // npm run e2e:full → same, with real 3D rendering and screenshots (SHOTS=1)
 // Pass --no-build to reuse dist/. Exits with the smoke test's exit code.
 const { spawn, spawnSync } = require('child_process');
@@ -34,5 +34,9 @@ const server = http.createServer((req, res) => {
   const PORT = server.address().port;
   const env = { ...process.env, URL: `http://127.0.0.1:${PORT}/`, TEST: full ? '0' : '1', SHOTS: full ? '1' : (process.env.SHOTS || '0') };
   const smoke = spawn('node', [path.join(__dirname, 'smoke.cjs'), path.join(root, 'test-results')], { cwd: root, stdio: 'inherit', env });
-  smoke.on('exit', code => { console.log(`e2e${full ? ':full' : ''} total ${secs()}`); server.close(); process.exit(code ?? 1); });
+  smoke.on('exit', code => {
+    // then two tabs playing together (M8, BroadcastChannel — no network needed)
+    const coop = spawn('node', [path.join(__dirname, 'coop.cjs'), path.join(root, 'test-results')], { cwd: root, stdio: 'inherit', env });
+    coop.on('exit', c2 => { console.log(`e2e${full ? ':full' : ''} total ${secs()}`); server.close(); process.exit(code || c2 || 0); });
+  });
 })();

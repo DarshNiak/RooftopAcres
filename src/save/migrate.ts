@@ -62,6 +62,10 @@ const STEPS: Record<number, (s: any) => void> = {
   6: s => {
     s.presence = { seq: 0, wall: 0, log: [], tracks: [], seen: {}, played: {}, keepsakes: {}, notes: [], gifts: [], flowers: {} };
   },
+  // v7 → v8 (M8): live sessions and team jobs — nobody online yet, no trophies
+  7: s => {
+    s.online = []; s.netKeys = {}; s.trophies = [];
+  },
 };
 
 export function migrate(state: any): GameState {

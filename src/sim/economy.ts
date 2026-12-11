@@ -1,6 +1,7 @@
 // Economy (§9, M5): the shop, buying land, loans, daily upkeep, seasonal interest
 // and a small finance ledger. Integer coins; no bankruptcy (P6): money can go
 // negative after upkeep/interest, which only blocks spending.
+import { GOLD_TROPHIES, goldUnlocked } from './team';
 import { MACHINES } from '../data/machines';
 import { emit } from './events';
 import { byId, detach } from './vehicles';
@@ -9,10 +10,10 @@ import { goalBought } from './goals';
 import { noteStat } from './milestones';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals';
+export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
 export const CAT_NAME: Record<Cat, string> = {
   sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
-  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal',
+  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', team: 'Team jobs',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
 export const BOOK_DAYS = 24;
@@ -148,6 +149,7 @@ function freeSpot(s: GameState, need: number): { x: number; y: number } {
 export function buyMachine(s: GameState, by: FarmerId, model: string): string | null {
   const d = MACHINES[model];
   if (!d || d.npc || d.price <= 0) return 'Not for sale';
+  if (d.gold && !goldUnlocked(s)) return `Co-op Gold machines come after ${GOLD_TROPHIES} team-job trophies`;
   const err = spend(s, 'machines', d.price);
   if (err) return err;
   const p = freeSpot(s, Math.max(5, d.length * 0.9 + 1.5));

@@ -1,7 +1,7 @@
 // Machines (§6.2). Starter tools are 4 m and quick so early field jobs take 2–3 min (§1a.2). Speeds are simulation m/s (already gamified). Upkeep per game day.
 export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
 export type ToolType = 'harvester' | 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
-export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord';
+export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold';
 export type MachineId = string;
 
 export interface MachineDef {
@@ -15,6 +15,8 @@ export interface MachineDef {
   tier: number;
   /** body length in metres (for hitching / drawing) */
   length: number;
+  /** Co-op Gold (§1a.7): only sold to farms with team-job trophies */
+  gold?: boolean;
 }
 
 const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number, price: number, upkeep: number, tier: number, length = 4.2): MachineDef =>
@@ -34,6 +36,9 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   H('h_small', 'Bramble Reaper 5', 'Bramble', 180, 4000, 400, 5, 4.0, 42000, 40, 3, 6.4),
   H('h_mid', 'Ironoak Harvest 7', 'Ironoak', 300, 9000, 700, 7, 3.4, 125000, 80, 8, 7.4),
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
+  // Co-op Gold (M8): team-job rewards — a little better than their size, and golden
+  { ...T('t_gold', 'Co-op Gold 260', 'CoopGold', 260, 11.0, 98000, 45, 10, 5.0), gold: true },
+  { ...H('h_gold', 'Co-op Gold Harvester', 'CoopGold', 360, 12000, 1000, 8, 4.0, 150000, 70, 10, 7.6), gold: true },
   // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
   { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
   { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, tier: 1, length: 7.5, npc: true },

@@ -13,6 +13,7 @@ import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
+import { setOnline, teamStore, teamVote } from './team';
 import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
@@ -54,7 +55,12 @@ export type Command =
   | { type: 'note'; by: FarmerId; text: string; field?: number }
   | { type: 'noteAct'; by: FarmerId; id: number; act: 'claim' | 'done' | 'remove' }
   | { type: 'gift'; by: FarmerId; to: FarmerId; good?: GoodId; litres?: number }
-  | { type: 'openGift'; by: FarmerId; id: number };
+  | { type: 'openGift'; by: FarmerId; id: number }
+  // live sessions and team jobs (§18, §1a.7, M8) — online / netKey come only from the host
+  | { type: 'online'; by: FarmerId; users: FarmerId[] }
+  | { type: 'netKey'; by: FarmerId; user: FarmerId; key: string }
+  | { type: 'teamStore'; by: FarmerId; good: GoodId; litres: number }
+  | { type: 'teamVote'; by: FarmerId; slot: number; on: boolean };
 
 export const USER_RE = /^[a-z0-9_]{3,16}$/;
 
@@ -117,5 +123,14 @@ export function apply(s: GameState, c: Command): string | null {
     case 'noteAct': return noteAction(s, c.by, c.id, c.act);
     case 'gift': return giveGift(s, c.by, c.to, c.good, c.litres);
     case 'openGift': return openGift(s, c.by, c.id);
+    case 'online': return setOnline(s, c.users);
+    case 'netKey': {
+      if (!s.netKeys) s.netKeys = {};
+      if (typeof c.key !== 'string' || c.key.length > 128) return 'Bad key';
+      if (!s.netKeys[c.user]) s.netKeys[c.user] = c.key;
+      return null;
+    }
+    case 'teamStore': return teamStore(s, c.by, c.good, c.litres);
+    case 'teamVote': return teamVote(s, c.by, c.slot, c.on);
   }
 }

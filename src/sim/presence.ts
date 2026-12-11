@@ -3,6 +3,7 @@
 // farmers drove (for the "while you were away" ghost replay), and keeps notes, gifts,
 // thanks, keepsakes and the shared weekly farm goal. Deterministic: the only clock it
 // knows is the wall time the client hands in with `hello` (an input like any other).
+import { teamWeek } from './team';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
 import { emit, type SimEvent } from './events';
@@ -26,7 +27,7 @@ export const KEEPSAKE_NAME: Record<Keepsake, string> = {
 };
 
 export type PKind = 'work' | 'harvest' | 'sale' | 'deliver' | 'buy' | 'sellMachine' | 'milestone' | 'chest'
-  | 'slept' | 'thanks' | 'note' | 'noteDone' | 'gift' | 'opened' | 'keepsake' | 'join' | 'weekGoal';
+  | 'slept' | 'thanks' | 'note' | 'noteDone' | 'gift' | 'opened' | 'keepsake' | 'join' | 'weekGoal' | 'team';
 /** One journal line. `w` = wall-clock ms (from the last hello), `who` = the farmer it's about. */
 export interface PEntry { id: number; t: number; day: number; w: number; who: FarmerId; k: PKind; d: Record<string, any> }
 /** Where a machine went: points as [x·2, y·2, …] (half-metre grid), one every SAMPLE_TICKS. */
@@ -179,6 +180,7 @@ export function hello(s: GameState, by: FarmerId, now: number): string | null {
   p.played[by] = now;
   const week = wallWeek(p.wall);
   if (!p.week || p.week.week < week) p.week = newWeekGoal(s, week);
+  teamWeek(s);
   return null;
 }
 

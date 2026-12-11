@@ -37,7 +37,10 @@ export type SimEvent =
   | { k: 'hired'; by: string; wage: number }
   | { k: 'away'; by: string; summary: AwaySummary }
   | { k: 'member'; by: string; user: string }
-  | { k: 'weekGoal'; reward: number; farmers: string[] };
+  | { k: 'weekGoal'; reward: number; farmers: string[] }
+  // team jobs (§1a.7, M8)
+  | { k: 'team'; by: string; what: 'stored'; n: number }
+  | { k: 'teamDone'; kind: string; coins: number; farmers: string[]; team: number };
 
 export const simEvents: SimEvent[] = [];
 export function emit(e: SimEvent) { simEvents.push(e); }

@@ -12,7 +12,7 @@ import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 
-export const FORMAT_VERSION = 7;
+export const FORMAT_VERSION = 8;
 
 export type Id = number;
 export type FarmerId = string;
@@ -85,6 +85,7 @@ export interface Job {
 export type Difficulty = 'relaxed' | 'standard' | 'tough';
 
 import type { Presence } from './presence';
+import type { TeamJob, Trophy } from './team';
 
 export interface GameState {
   formatVersion: number;
@@ -131,6 +132,13 @@ export interface GameState {
   orders: Order[];
   /** presence (§17, M7): journal, drive tracks, notes, gifts, keepsakes, weekly goal */
   presence: Presence;
+  /** live session (§18, M8): farmers online together right now (set by the host's `online` command) */
+  online: FarmerId[];
+  /** join keys per farmer (trust on first use, §18.2a): a hash derived from their PIN */
+  netKeys: Record<FarmerId, string>;
+  /** this week's team job (§1a.7) and the trophies won */
+  team?: TeamJob;
+  trophies: Trophy[];
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }
@@ -175,6 +183,7 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     daily: {},
     orders: [],
     presence: { seq: 0, wall: 0, log: [], tracks: [], seen: {}, played: {}, keepsakes: {}, notes: [], gifts: [], flowers: {} },
+    online: [], netKeys: {}, trophies: [],
   };
   for (const d of FIELDS) {
     const growing = d.startState.startsWith('GROW');

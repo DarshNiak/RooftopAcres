@@ -16,6 +16,7 @@ import { machineContact, machineHit } from './collide';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, SILO_SPOT } from './jobs';
 import { store } from './market';
+import { isParcel, parcelRule, workable } from './team';
 import { addXp, fieldOpXp } from './progression';
 import { noteStat } from './milestones';
 import { rand } from './rng';
@@ -109,6 +110,8 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   return null;
 }
 
+/** Someone left the session (or the cab): park their machine where it stands. */
+export function leaveCabOf(s: GameState, v: Vehicle) { leaveCab(s, v); }
 function leaveCab(s: GameState, v: Vehicle) {
   const by = v.drive?.by;
   v.drive = undefined;
@@ -319,11 +322,14 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
 }
 
 function startHandJob(s: GameState, v: Vehicle, t: Vehicle, f: Field, kind: OpKind, by: FarmerId): Job | string {
-  if (!f.owned) return 'We don’t own this field yet';
+  if (!workable(s, f)) return 'We don’t own this field yet';
   if (!opAllowed(f, kind)) return `Can’t ${kind} a field that is ${f.state.toLowerCase().replace('_', ' ')}`;
+  const team = parcelRule(s, f, kind, false);
+  if (team) return team;
   const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? 'wheat') : undefined;
   const area = f.rect.w * f.rect.h;
-  const cost = Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
+  // the co-op pays fuel and seed on its own fields (team jobs)
+  const cost = isParcel(s, f) ? 0 : Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
   if (s.money < cost) return `Needs ${cost} coins`;
   if (OP_TOOL[kind] !== MACHINES[t.model].tool) return 'Wrong tool';
   const { cols, rows } = gridSize(f);

@@ -1,0 +1,91 @@
+// Browser co-op check (M8): two tabs of one browser talk over BroadcastChannel (?local),
+// so this runs offline. The host opens the farm, a friend joins by code, both act, the
+// two copies must be identical at the same tick, then the host closes and the friend is told.
+//
+// Usage: npm run e2e (after smoke.cjs) · URL=http://localhost:4173/ node tests/e2e/coop.cjs [outDir]
+const { chromium } = require('playwright');
+const fs = require('fs');
+
+const BASE = process.env.URL || 'http://localhost:4173/';
+const SHOTS = process.env.SHOTS === '1';
+const out = process.argv[2] || 'test-results';
+if (SHOTS) fs.mkdirSync(out, { recursive: true });
+
+(async () => {
+  const t0 = Date.now();
+  const fails = [];
+  const check = (ok, msg) => { if (!ok) fails.push(msg); };
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const errs = [];
+  const A = await ctx.newPage(), B = await ctx.newPage();
+  for (const [n, p] of [['host', A], ['guest', B]]) {
+    p.setDefaultTimeout(15000);
+    p.on('pageerror', e => errs.push(`${n}: ${e}`));
+    p.on('console', m => { if (m.type() === 'error') errs.push(`${n}: ${m.text()}`); });
+  }
+  const url = BASE + '?local&test';
+  const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${out}/coop-${name}.png` }); };
+  const login = async (p, u, pin) => { await p.goto(url); await p.fill('input[name=user]', u); await p.fill('input[name=pin]', pin); await p.click('button[type=submit]'); await p.waitForSelector('.careers'); };
+  const closeAll = async p => { for (const c of await p.$$('.panel .close')) await c.click().catch(() => {}); };
+  try {
+    await login(A, 'Yumpri', '1234');
+    await A.click('[data-k=new]'); await A.fill('input[name=name]', 'Sunny Acres'); await A.click('button[type=submit]');
+    await A.waitForSelector('canvas.world'); await A.waitForTimeout(1800);
+    await closeAll(A);
+    await A.evaluate(async () => { await window.ra.command({ type: 'addMember', by: window.ra.me, user: 'vortex' }); });
+    await A.click('.netpill'); await A.click('[data-open]');
+    await A.waitForSelector('.netcode b');
+    const code = await A.$$eval('.netcode b', bs => bs.map(x => x.textContent).join(''));
+    check(/^[A-Z2-9]{5}$/.test(code), `farm code looks wrong: ${code}`);
+    await shot(A, 'code');
+    await closeAll(A);
+
+    // the friend's tab shares localStorage: don't auto-resume the host's career there
+    await B.addInitScript(k => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.removeItem(k); } }, 'ra.session');
+    await login(B, 'vortex', '2222');
+    await B.click('[data-k=join]'); await B.fill('input[name=code]', code.toLowerCase()); await B.click('button[type=submit]');
+    await B.waitForSelector('canvas.world', { timeout: 20000 });
+    await B.waitForTimeout(1500);
+    await closeAll(B); await closeAll(A);
+    const online = await A.evaluate(() => window.ra.state.online);
+    check(JSON.stringify(online) === '["yumpri","vortex"]', `online after join: ${JSON.stringify(online)}`);
+    check(await B.evaluate(() => window.ra.net?.role) === 'guest', 'friend is not a guest');
+
+    // the friend drives, the host leaves a note
+    const r = await B.evaluate(async () => { const ra = window.ra, t = ra.state.vehicles.find(v => v.model === 't_rusty'); return ra.command({ type: 'enterDrive', by: ra.me, vehicle: t.id }); });
+    check(r == null, `guest enterDrive refused: ${r}`);
+    await A.evaluate(async () => { await window.ra.command({ type: 'note', by: window.ra.me, text: 'Welcome, vortex!' }); });
+    await A.waitForTimeout(1200);
+    const view = p => p.evaluate(() => { const s = window.ra.state; return { drive: s.vehicles.find(v => v.model === 't_rusty').drive?.by, notes: s.presence.notes.length }; });
+    const [va, vb] = [await view(A), await view(B)];
+    check(va.drive === 'vortex' && vb.drive === 'vortex', `driver: host ${va.drive}, guest ${vb.drive}`);
+    check(va.notes === 1 && vb.notes === 1, `notes: host ${va.notes}, guest ${vb.notes}`);
+
+    // both copies equal at the same tick
+    const a = await A.evaluate(() => ({ t: window.ra.state.tick, j: JSON.stringify(window.ra.state) }));
+    let same = 'not reached';
+    for (let i = 0; i < 60; i++) {
+      const bj = await B.evaluate(t => window.ra.state.tick === t ? JSON.stringify(window.ra.state) : null, a.t);
+      if (bj) { same = bj === a.j ? 'identical' : 'different'; break; }
+      await B.waitForTimeout(20);
+    }
+    check(same === 'identical', `copies at tick ${a.t}: ${same}`);
+    await shot(A, 'host'); await shot(B, 'guest');
+
+    // team sheet opens
+    await A.click('.teambtn'); await A.waitForSelector('.panel h2');
+    await shot(A, 'team');
+    await closeAll(A);
+
+    // the host closes the farm: the friend is told
+    await A.click('.netpill'); await A.click('[data-close]');
+    await B.waitForSelector('.away', { timeout: 8000 }).catch(() => check(false, 'guest not told the host left'));
+    await shot(B, 'hostleft');
+  } catch (e) { fails.push(String(e).split('\n')[0]); }
+  check(errs.length === 0, `console errors: ${errs.slice(0, 3).join(' | ')}`);
+  await browser.close();
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  if (fails.length) { console.log(`✗ co-op (two tabs) ${secs} s\n  - ${fails.join('\n  - ')}`); process.exit(1); }
+  console.log(`✓ co-op (two tabs): join, drive, note, identical copies, team sheet, host left · ${secs} s`);
+})();
