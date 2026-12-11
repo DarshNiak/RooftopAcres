@@ -590,3 +590,8 @@ body.portrait .pv-slot { min-height: 170px; }
 .pol:nth-child(even) .polaroid { transform: rotate(1.2deg); }
 .polaroid.big { transform: none; margin: 8px 0; }
 .capin { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; font: inherit; border-radius: 8px; border: 2px solid #D9C9A3; }
+/* the top row scrolls sideways when the buttons do not fit (narrow phones) */
+.presence { overflow-x: auto; overflow-y: hidden; padding: 3px 3px 7px; margin: -3px -3px 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x; }
+.presence::-webkit-scrollbar { display: none; }
+.presence > *, .presence .tools > *, .presence .farmers > * { flex-shrink: 0; }
+.presence .tools { margin-left: auto; padding-right: 2px; }
