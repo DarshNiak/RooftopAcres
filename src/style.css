@@ -306,6 +306,12 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .pedal.gas.down .led { background: #9BF07A; box-shadow: 0 0 10px #7CD657; }
 .pedal.brake.down .led { background: #FF7A66; box-shadow: 0 0 10px #F06B5A; }
 .pedals { position: absolute; } .pedals .cruise { position: absolute; left: 17px; bottom: 122px; }
+/* gear lever: a chunky F / R switch above the brake */
+.gearbtn { position: absolute; left: 6px; bottom: 182px; width: 76px; height: 52px; min-height: 0; padding: 0; border-radius: 16px; display: grid; place-items: center; align-content: center; gap: 0;
+  background: var(--glass, rgba(26,22,19,.62)); color: #FFF4DE; border: 2px solid rgba(255,244,222,.25); box-shadow: 0 6px 14px rgba(0,0,0,.3); touch-action: manipulation; }
+.gearbtn b { font-size: 24px; line-height: 1; color: #9BF07A; }
+.gearbtn small { font-size: 9px; letter-spacing: .5px; text-transform: uppercase; opacity: .8; }
+.gearbtn.rev b { color: #FFB45C; } .gearbtn.rev { border-color: rgba(255,180,92,.6); }
 
 /* tool buttons */
 .dtools { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(182px + var(--safe-b)); display: flex; flex-direction: column; gap: 16px; align-items: flex-end; }

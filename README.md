@@ -82,6 +82,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Suspension** on every machine: the body rides the ground's bumps on springs (barely on the road, clearly on
   ploughed soil), nods when you brake, leans in turns and jolts on a crash.
 - **Cruise control fix**: it used to settle about 2 km/h below the set speed; now it holds it.
+- **Gear button (v0.25.0)**: a ⬆F / R lever above the cruise button (or the `V` key) switches the pedals between forward and reverse. In R the gas pedal drives backwards and the brake only brakes; there is no cruise in reverse. Keyboard S/space still brake then reverse.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
