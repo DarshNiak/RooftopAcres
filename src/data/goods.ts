@@ -2,13 +2,13 @@
 // Prices are coins per 1 000 L (§5.2); season multipliers per §9.2.
 import { CROPS, type CropId } from './crops';
 
-export type GoodId = Exclude<CropId, 'grass' | 'strawberry'>;
+export type GoodId = Exclude<CropId, 'grass'>;
 export type Store = 'silo' | 'root';
 
 export interface GoodDef { id: GoodId; name: string; colour: string; base: number; store: Store; unit: 'L' }
 
 const SILO_GOODS: GoodId[] = ['wheat', 'barley', 'oats', 'canola', 'corn', 'sunflower', 'soybean'];
-const ROOT_GOODS: GoodId[] = ['potato', 'sugarbeet'];
+const ROOT_GOODS: GoodId[] = ['potato', 'sugarbeet', 'strawberry'];   // the cellar keeps strawberries cool too
 
 export const GOODS: Record<GoodId, GoodDef> = Object.fromEntries(
   [...SILO_GOODS, ...ROOT_GOODS].map(id => [id, { id, name: CROPS[id].name, colour: CROPS[id].colour, base: CROPS[id].price, store: SILO_GOODS.includes(id) ? 'silo' : 'root', unit: 'L' }]),

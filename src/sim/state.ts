@@ -13,7 +13,7 @@ import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 import type { CrewState } from './workers';
 
-export const FORMAT_VERSION = 11;
+export const FORMAT_VERSION = 12;
 
 export type Id = number;
 export type FarmerId = string;

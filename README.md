@@ -169,6 +169,9 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M12, step 2 (strawberries & jam)**: strawberries are sown with a Planter, picked by a Berry Picking Crew (30% of
+the berries) and made into jam at the new Jam Kitchen (strawberries + sugar).
+
 Milestone **M12, step 1 (root crops)**: potatoes and sugar beet are sown with a Planter and lifted by the Ironoak Root Lifter
 (or by Bill’s contractor); a Root cellar (Plants tab) keeps them, and beet feeds the Sugar Mill.
 

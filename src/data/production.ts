@@ -5,8 +5,8 @@ import type { Rect } from './map';
 import type { GoodId } from './goods';
 import type { ProductId } from './animals';
 
-export type PlantId = 'mill' | 'bakery' | 'dairy' | 'oil' | 'sugar' | 'spinnery';
-export type MadeId = 'flour' | 'bread' | 'cake' | 'butter' | 'cheese' | 'oil' | 'sugar' | 'fabric';
+export type PlantId = 'mill' | 'bakery' | 'dairy' | 'oil' | 'sugar' | 'spinnery' | 'jam';
+export type MadeId = 'flour' | 'bread' | 'cake' | 'butter' | 'cheese' | 'oil' | 'sugar' | 'fabric' | 'jam';
 /** Anything a recipe can take or give: a crop (silo), an animal product, or something a plant makes. */
 export type ItemId = GoodId | ProductId | MadeId;
 
@@ -20,6 +20,7 @@ export const MADE: Record<MadeId, MadeDef> = {
   oil: { id: 'oil', name: 'Oil', icon: '🫒', unit: 'L', price: 12 },
   sugar: { id: 'sugar', name: 'Sugar', icon: '🍬', unit: 'L', price: 5 },
   fabric: { id: 'fabric', name: 'Fabric', icon: '🧵', unit: 'm', price: 48 },
+  jam: { id: 'jam', name: 'Jam', icon: '🍓', unit: 'jars', price: 14 },
 };
 export const MADE_IDS = Object.keys(MADE) as MadeId[];
 export const isMade = (i: string): i is MadeId => i in MADE;
@@ -46,6 +47,8 @@ export const PLANTS: Record<PlantId, PlantDef> = {
     recipes: [R('sugar', 'Sugar', [['sugarbeet', 2000]], ['sugar', 300], 90)] },
   spinnery: { id: 'spinnery', name: 'Spinnery', icon: '🧵', cost: 58000, upkeep: 70, spot: 5, wall: '#F0D4E0', roof: '#C8463A',
     recipes: [R('fabric', 'Fabric', [['wool', 100]], ['fabric', 50], 120)] },
+  jam: { id: 'jam', name: 'Jam Kitchen', icon: '🍓', cost: 78000, upkeep: 90, spot: 6, wall: '#FBE3E3', roof: '#C8344A',
+    recipes: [R('jam', 'Strawberry jam', [['strawberry', 400], ['sugar', 100]], ['jam', 200], 90)] },
 };
 export const PLANT_IDS = Object.keys(PLANTS) as PlantId[];
 /** Upgrading a plant doubles its speed and costs 60 % of its price. */
@@ -56,4 +59,4 @@ export const UPGRADE_SHARE = 0.6;
 export const speedOf = (level: number) => (level >= 2 ? 2 : 1);
 
 /** A row of building plots south of the field lane, west of the pastures. */
-export const PLANT_SPOTS: Rect[] = Array.from({ length: 6 }, (_, i) => ({ x: 172 + i * 44, y: 824, w: 34, h: 32 }));
+export const PLANT_SPOTS: Rect[] = Array.from({ length: 7 }, (_, i) => ({ x: 172 + i * 44, y: 824, w: 34, h: 32 }));

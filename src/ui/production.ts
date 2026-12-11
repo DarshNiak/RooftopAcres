@@ -28,7 +28,7 @@ export function productionSheet(state: () => GameState, me: string, act: SheetAc
     }).join('');
     const steps = Math.round(s.capacity.root / CELLAR_STEP), full = steps >= CELLAR_COST.length;
     const cellar = `<div class="good shopitem pen ${!full && s.money < CELLAR_COST[steps] ? 'saving' : ''}"><span class="mico">🧅</span>
-          <span class="name">Root cellar<small>${s.capacity.root ? `Holds ${fmt(s.capacity.root)} L of potatoes and beet` : 'Needed to keep potatoes and sugar beet — without one they are sold the moment they are lifted'}</small></span>
+          <span class="name">Root cellar<small>${s.capacity.root ? `Holds ${fmt(s.capacity.root)} L of potatoes and beet` : 'Needed to keep potatoes, sugar beet and strawberries — without one they are sold the moment they are lifted'}</small></span>
           ${full ? '<span></span>' : confirm === 'cellar' ? '<button class="primary" data-act="cellar">Build it!</button>' : `<button class="${s.money < CELLAR_COST[steps] ? 'muted' : 'primary'}" data-act="ask" data-k="cellar" ${s.money < CELLAR_COST[steps] ? 'data-poor="1"' : ''}>${coin}${fmt(CELLAR_COST[steps])}</button>`}</div>`;
     return `${head('🏭 Production', `${coin}${fmt(s.money)} · sold ${coin}${fmt(s.production?.sold ?? 0)}`)}
       ${cards}

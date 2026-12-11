@@ -1,7 +1,7 @@
 // Jobs (§7.3/§7.6): pick machines, plan the drive (drop old tool → hitch →
 // road to field → lanes → park at the gate), run it tick by tick.
-import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isRoot, type CropId } from '../data/crops';
-import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
+import { feeOf, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
 import { rand } from './rng';
 import { store } from './market';
@@ -121,11 +121,12 @@ export function pausedJob(s: GameState, fieldId: number, kind: OpKind, crop?: Cr
 }
 
 function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: number): JobPlan {
+  if (isBerry(f.crop)) contractor = true;               // berries are picked by hand: only the crew does it
   const area = f.rect.w * f.rect.h;
   const gross = Math.round(expectedYield(f));
   if (contractor) {
-    const fee = Math.round(gross * CONTRACTOR_FEE);
-    const bill = { id: -1, model: 'h_contract', kind: 'harvester', pos: CONTRACT_SPAWN, dir: { x: -1, y: 0 } } as Vehicle;
+    const fee = Math.round(gross * feeOf(f.crop));
+    const bill = { id: -1, model: isBerry(f.crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: CONTRACT_SPAWN, dir: { x: -1, y: 0 } } as Vehicle;
     return { ok: true, cost: 0, seedCost: 0, runCost: 0, eta: estimate(s, bill, bill, f), area, litres: gross - fee, fee, contractor: true };
   }
   const root = isRoot(f.crop);
@@ -211,8 +212,8 @@ function startHarvest(s: GameState, by: FarmerId, f: Field, plan: JobPlan): stri
   let h: Vehicle;
   if (plan.contractor) {
     h = {
-      id: s.nextId++, model: 'h_contract', kind: 'harvester', pos: { ...CONTRACT_SPAWN }, dir: { x: -1, y: 0 }, speed: 0,
-      mode: 'driving', path: [], pathIdx: 0, lowered: false, parkedTick: s.tick, dirt: 0, user: 'Bill',
+      id: s.nextId++, model: isBerry(f.crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: { ...CONTRACT_SPAWN }, dir: { x: -1, y: 0 }, speed: 0,
+      mode: 'driving', path: [], pathIdx: 0, lowered: false, parkedTick: s.tick, dirt: 0, user: isBerry(f.crop) ? 'Pickers' : 'Bill',
     };
     s.vehicles.push(h);
   } else {
@@ -223,7 +224,7 @@ function startHarvest(s: GameState, by: FarmerId, f: Field, plan: JobPlan): stri
   const { cols, rows } = gridSize(f);
   // the real yield: §5.2 formula × 0.95..1.05 from the farm RNG, minus Bill's share
   const gross = Math.round(expectedYield(f) * (0.95 + rand(s) * 0.1));
-  const net = plan.contractor ? gross - Math.round(gross * CONTRACTOR_FEE) : gross;
+  const net = plan.contractor ? gross - Math.round(gross * feeOf(f.crop)) : gross;
   h.tank = { good: isGood(f.crop) ? f.crop : undefined, litres: h.tank?.litres ?? 0 };
   const job: Job = {
     id: s.nextId++, kind: 'harvest', fieldId: f.id, crop: f.crop ?? undefined,
@@ -423,7 +424,7 @@ function finishWork(s: GameState, job: Job, t: Vehicle, i: Vehicle, f: Field) {
     // the last few % "sweep-fill" (§7.1): the whole field's yield is ours
     credit(job, t, job.yieldL! - job.got!);
     const good = t.tank!.good!;
-    const gross = job.contractor ? Math.round(job.yieldL! / (1 - CONTRACTOR_FEE)) : job.yieldL!;
+    const gross = job.contractor ? Math.round(job.yieldL! / (1 - feeOf(job.crop))) : job.yieldL!;
     const yieldPerfect = f.perfect;
     f.harvest = { crop: f.crop!, litres: job.yieldL!, by: job.startedBy, day: s.clock.day, perfect: yieldPerfect };
     emit({ k: 'harvested', fieldId: f.id, good, litres: job.yieldL!, fee: gross - job.yieldL!, perfect: yieldPerfect, by: job.startedBy });

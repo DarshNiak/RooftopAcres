@@ -20,7 +20,7 @@ export interface FarmStats {
   /** animals (M9): times the pens were collected, animals named */
   animalCare?: number; animalsNamed?: number;
   /** root crop harvests (potatoes, beet) and strawberry pickings (M12) */
-  roots?: number; potatoes?: number; beets?: number;
+  roots?: number; potatoes?: number; beets?: number; berries?: number;
 }
 export function emptyStats(): FarmStats {
   return { workedM2: 0, tilled: 0, sown: 0, harvests: 0, handJobs: 0, perfects: 0, soldL: 0, deliveries: 0, orders: 0, machinesBought: 0, fieldsBought: 0, repaid: 0 };
@@ -71,12 +71,13 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'first_plant', icon: '🏭', name: 'Our own mill', text: 'Bought our first production building', coins: 500, done: s => (s.production?.plants.length ?? 0) >= 1 },
   { id: 'first_batch', icon: '📦', name: 'First batch', text: 'A building finished its first batch', coins: 300, done: s => (s.production?.plants ?? []).some(p => p.made >= 1) },
   { id: 'plants3', icon: '🏘️', name: 'Three buildings', text: 'Three production buildings running', coins: 2000, done: s => (s.production?.plants.length ?? 0) >= 3 },
-  { id: 'plants6', icon: '🏙️', name: 'Valley industries', text: 'Every production building built', coins: 6000, title: 'Valley industries', done: s => (s.production?.plants.length ?? 0) >= 6 },
+  { id: 'plants6', icon: '🏙️', name: 'Valley industries', text: 'Every production building built', coins: 6000, title: 'Valley industries', done: s => (s.production?.plants.length ?? 0) >= 7 },
   { id: 'batches50', icon: '⚙️', name: 'Fifty batches', text: 'Our buildings finished fifty batches', coins: 1500, done: s => (s.production?.plants ?? []).reduce((n, p) => n + p.made, 0) >= 50 },
   // root crops (M12)
   { id: 'first_potatoes', icon: '🥔', name: 'Spuds!', text: 'Lifted our first potato harvest', coins: 400, done: (_, t) => (t.potatoes ?? 0) >= 1 },
   { id: 'first_beet', icon: '🍬', name: 'Sweet beet', text: 'Lifted our first sugar beet harvest', coins: 400, done: (_, t) => (t.beets ?? 0) >= 1 },
   { id: 'root_farmer', icon: '🧅', name: 'Root farmer', text: 'Ten root-crop harvests', coins: 2000, title: 'Root farmer', done: (_, t) => (t.potatoes ?? 0) + (t.beets ?? 0) >= 10 },
+  { id: 'first_berries', icon: '🍓', name: 'Berry season', text: 'The pickers brought in our first strawberries', coins: 500, done: (_, t) => (t.berries ?? 0) >= 1 },
   // hired hands (M11)
   { id: 'first_helper', icon: '🧑‍🌾', name: 'A hand to help', text: 'Hired our first worker', coins: 300, done: s => (s.crew?.hired ?? 0) >= 1 },
   { id: 'first_routine', icon: '🔁', name: 'Doing it on its own', text: 'A routine finished its first task', coins: 300, done: s => (s.crew?.done ?? 0) >= 1 },

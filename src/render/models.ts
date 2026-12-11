@@ -490,6 +490,7 @@ const HAND: Record<string, Prim[]> = {
   t_huge: articulated('#E8B931', '#2E2A26', '#1F1D1B', '#2E2A26', 6.6, 1.35),
   // Co-op Gold 260: sleek gold luxury liner, dark roof, twin tyres, chrome grille
   t_gold: styled({ body: '#D9A21B', rim: '#2E2A26', trim: '#F2D066', roof: '#2E2A26', len: 5.0, s: 1.2, hood: 'slim', cab: 'tall', weights: 1, rack: true, stripe: '#F7E7A6', grille: '#C9CDD0', stack: 'twin', R: 0.92 }),
+  h_pickers: [...harvester('#D9434B', '#F3E6C8', 6, 6.4), box(-0.4, 0, 2.05, 4.4, 2.2, 0.22, '#F3E6C8')],
   h_root: harvester('#8A5A2E', '#E8E0D0', 4, 7.0),
   h_gold: harvester('#D9A21B', '#2E2A26', 8, 7.6),
 };

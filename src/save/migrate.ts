@@ -72,6 +72,11 @@ const STEPS: Record<number, (s: any) => void> = {
   9: () => {},
   // v10 → v11 (M11): hired hands are optional too
   10: () => {},
+  // v11 → v12 (M12): strawberries join the market — start a price history for them
+  11: s => {
+    s.market.trend.strawberry ??= 1;
+    s.market.history.strawberry ??= Array.from({ length: 24 }, () => 3200);
+  },
 };
 
 export function migrate(state: any): GameState {
