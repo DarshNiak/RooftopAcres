@@ -169,6 +169,12 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M9 (animals — optional)**: the 🐾 Animals tab lets you build a chicken coop, sheep pasture, cow barn or
+pig sty on the fenced pastures, buy animals, feed them from the silo, collect eggs / wool / milk / pork every morning
+(also while the game is closed), sell them, pet an animal once a day and give it a name. Nothing dies or gets ill — unfed
+animals simply stop making things. Tap a pen in the world to open it. Not yet: grass, hay, silage, bales, manure.
+Code: `src/data/animals.ts`, `src/sim/animals.ts`, `src/ui/animals.ts`, `src/render/animals3d.ts`; save format v9.
+
 **Crop growth pace** (⚙️ Sound & settings, set by the farm's owner for everyone): Quick (wheat ≈ 36 min, the default),
 Relaxed (≈ 2.4 h), Slow (≈ 6 h) or Real time (≈ 12 h). A slower pace is real time: crops also grow through the
 time you are away (up to a week). `settings.growth` is optional in saves (missing = Quick), so no format bump.
