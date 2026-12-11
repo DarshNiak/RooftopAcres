@@ -179,6 +179,7 @@ export class Juice {
         break;
       }
       case 'bills': if (e.interest) this.hud.toast(`🏦 Season interest −${fmt(e.interest)} · upkeep −${fmt(e.upkeep)}`); break;
+      case 'welcomeTractor': { const v = veh(e.id); if (v) this.fx.sparkleRect({ x: v.pos.x - 3, y: v.pos.y - 3, w: 6, h: 6 }, 24, 1); } break;
       case 'bought': if (e.what === 'machine') { const v = veh(e.id); if (v) { this.fx.sparkleRect({ x: v.pos.x - 3, y: v.pos.y - 3, w: 6, h: 6 }, 16, 1); } } break;
       case 'loaded': {
         const v = veh(e.vehicle);

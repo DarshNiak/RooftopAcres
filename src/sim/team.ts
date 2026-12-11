@@ -12,7 +12,7 @@
 import { CROPS, type CropId } from '../data/crops';
 import { MACHINES, type OpKind } from '../data/machines';
 import { type GoodId, GOODS } from '../data/goods';
-import { book } from './economy';
+import { book, freeSpot } from './economy';
 import { emit, type SimEvent } from './events';
 import { addXp } from './progression';
 import { log, wallWeek, DAY_MS } from './presence';
@@ -138,7 +138,27 @@ export function setOnline(s: GameState, users: FarmerId[]): string | null {
   s.online = list;
   // a farmer who dropped out leaves their cab; their machine waits where it stands
   for (const v of s.vehicles) if (v.drive && !list.includes(v.drive.by)) leaveCabOf(s, v);
+  for (const v of s.vehicles) if (v.rider && (!list.includes(v.rider) || !v.drive)) v.rider = undefined;
+  welcomeTractor(s);
   return null;
+}
+
+/**
+ * The welcome tractor (M8.6): the first time two farmers are on the farm together and it owns only
+ * one tractor, a second Old Rusty rolls up to the yard so both can drive. Given once per farm.
+ */
+export function welcomeTractor(s: GameState) {
+  if (s.helper || s.online.length < 2) return;
+  s.helper = true;
+  if (s.vehicles.filter(v => v.kind === 'tractor' && !MACHINES[v.model].npc).length >= 2) return;
+  const d = MACHINES.t_rusty;
+  const p = freeSpot(s, 6);
+  const v = {
+    id: s.nextId++, model: 't_rusty', kind: d.kind, pos: { ...p }, dir: { x: 1, y: 0 }, speed: 0, mode: 'parked' as const, path: [], pathIdx: 0,
+    lowered: false, parkedTick: s.tick, dirt: 0, boughtBy: s.online[0], boughtDay: s.clock.day,
+  };
+  s.vehicles.push(v);
+  emit({ k: 'welcomeTractor', id: v.id });
 }
 
 /** Give grain to the co-op seed store (prep: counts for the giver, and toward the contract). */

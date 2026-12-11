@@ -144,7 +144,7 @@ const SPOTS: { x: number; y: number }[] = (() => {
   for (const y of [740, 750, 760, 770, 780]) out.push({ x: 488, y });
   return out;
 })();
-function freeSpot(s: GameState, need: number): { x: number; y: number } {
+export function freeSpot(s: GameState, need: number): { x: number; y: number } {
   for (const p of SPOTS) {
     if (s.vehicles.every(v => { const dx = v.pos.x - p.x, dy = v.pos.y - p.y; return dx * dx + dy * dy > need * need; })) return p;
   }

@@ -91,7 +91,7 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   if (d.npc) return 'That machine isn’t ours';
   if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick the tractor to drive';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
-  for (const o of s.vehicles) if (o !== v && o.drive?.by === by) leaveCab(s, o);
+  for (const o of s.vehicles) { if (o !== v && o.drive?.by === by) leaveCab(s, o); if (o.rider === by) o.rider = undefined; }
   // taking over from the hired driver: work in progress becomes yours, the rest is called off
   const job = s.jobs.find(j => (j.tractor === v.id || j.implement === v.id) && !pausedManual(s, j));
   if (job) {
@@ -118,6 +118,7 @@ export function leaveCabOf(s: GameState, v: Vehicle) { leaveCab(s, v); }
 function leaveCab(s: GameState, v: Vehicle) {
   const by = v.drive?.by;
   v.drive = undefined;
+  v.rider = undefined;
   v.steerA = 0;
   park(s, v);
   if (by) v.lastDriver = by;
@@ -129,6 +130,31 @@ export function exitDrive(s: GameState, by: FarmerId, id: number): string | null
   const v = byId(s, id);
   if (!v?.drive || v.drive.by !== by) return 'You’re not driving that';
   leaveCab(s, v);
+  return null;
+}
+
+/** Driver or rider: either can work the tool. */
+function crew(s: GameState, by: FarmerId, id: number): Vehicle | string {
+  const v = byId(s, id);
+  if (v?.drive && (v.drive.by === by || v.rider === by)) return v;
+  return 'You’re not in that cab';
+}
+
+/** Ride along: sit beside whoever is driving (M8.6). */
+export function enterRide(s: GameState, by: FarmerId, id: number): string | null {
+  const v = byId(s, id);
+  if (!v?.drive) return 'Nobody is driving it';
+  if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Ride in a tractor or harvester';
+  if (v.drive.by === by) return 'You’re the driver';
+  if (v.rider && v.rider !== by) return `${v.rider} is already riding`;
+  for (const o of s.vehicles) { if (o.rider === by) o.rider = undefined; if (o.drive?.by === by) leaveCab(s, o); }
+  v.rider = by;
+  return null;
+}
+
+export function exitRide(s: GameState, by: FarmerId, id: number): string | null {
+  const v = byId(s, id);
+  if (v?.rider === by) v.rider = undefined;
   return null;
 }
 
@@ -172,7 +198,7 @@ export function hitchToggle(s: GameState, by: FarmerId, id: number): string | nu
 }
 
 export function lowerTool(s: GameState, by: FarmerId, id: number, down: boolean): string | null {
-  const v = mine(s, by, id);
+  const v = crew(s, by, id);
   if (typeof v === 'string') return v;
   const t = toolOf(s, v);
   if (!t) return v.implement !== undefined ? 'Trailers don’t lower' : 'Hitch an implement first';
@@ -183,7 +209,7 @@ export function lowerTool(s: GameState, by: FarmerId, id: number, down: boolean)
 }
 
 export function toolPower(s: GameState, by: FarmerId, id: number, on: boolean): string | null {
-  const v = mine(s, by, id);
+  const v = crew(s, by, id);
   if (typeof v === 'string') return v;
   const t = toolOf(s, v);
   if (!t || !needsPower(MACHINES[t.model].tool)) return 'This tool has nothing to switch on';
@@ -195,7 +221,7 @@ export function toolPower(s: GameState, by: FarmerId, id: number, on: boolean): 
 export function pickSeed(s: GameState, by: FarmerId, id: number, crop: CropId): string | null {
   // the seeder itself (from the job sheet), or the machine you're driving
   const direct = byId(s, id);
-  const v = direct && direct.kind === 'implement' ? direct : mine(s, by, id);
+  const v = direct && direct.kind === 'implement' ? direct : crew(s, by, id);
   if (typeof v === 'string') return v;
   const t = v.kind === 'implement' ? v : toolOf(s, v);
   const tool = t ? MACHINES[t.model].tool : undefined;

@@ -21,7 +21,7 @@ import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellPr
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
-import { driveInput, drivePose, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
+import { driveInput, drivePose, enterDrive, enterRide, exitDrive, exitRide, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
@@ -55,6 +55,8 @@ export type Command =
   | { type: 'sell'; by: FarmerId; good: GoodId; litres: number }
   // hand driving (§1a.2 / §7.4a)
   | { type: 'enterDrive'; by: FarmerId; vehicle: number }
+  | { type: 'ride'; by: FarmerId; vehicle: number }
+  | { type: 'unride'; by: FarmerId; vehicle: number }
   | { type: 'exitDrive'; by: FarmerId; vehicle: number }
   | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
   | { type: 'pose'; by: FarmerId; vehicle: number; p: number[] }
@@ -157,6 +159,8 @@ export function apply(s: GameState, c: Command): string | null {
     case 'sell':
       return sell(s, c.by, c.good, c.litres);
     case 'enterDrive': return enterDrive(s, c.by, c.vehicle);
+    case 'ride': return enterRide(s, c.by, c.vehicle);
+    case 'unride': return exitRide(s, c.by, c.vehicle);
     case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
     case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);
     case 'pose': return drivePose(s, c.by, c.vehicle, c.p);
