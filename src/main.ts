@@ -37,6 +37,7 @@ import { sfx } from './audio/sfx';
 import { setMusicMode } from './audio/music';
 import { stopEngines } from './audio/engines';
 import { Juice } from './juice';
+import { showLoading } from './ui/loading';
 import { MILESTONE } from './data/milestones';
 import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
@@ -90,9 +91,12 @@ async function cloudSync(me: string) {
     const r = await login(name, pin, create);
     if (!r.ok || !CLOUD_ON) return r;
     const id = userId(name);
-    const st = await within(cloud.signIn(id, pin), 8000);
-    if (st === 'wrong' && r.created) { accounts.forget(id); return { ok: false, error: `The name ${name.trim()} is taken online — pick another, or use its PIN` }; }
-    if (st === 'ok') await within(cloudSync(id), 8000);
+    const ld = showLoading(app, '☁️ Signing in', 'Signing in online…');
+    try {
+      const st = await within(cloud.signIn(id, pin), 8000);
+      if (st === 'wrong' && r.created) { accounts.forget(id); return { ok: false, error: `The name ${name.trim()} is taken online — pick another, or use its PIN` }; }
+      if (st === 'ok') { ld.say('Fetching your farms from the cloud…'); await within(cloudSync(id), 8000); }
+    } finally { ld.remove(); }
     return r;
   };
   accounts.logout = () => { logout(); cloud.signOut(); };
@@ -212,32 +216,30 @@ async function openGame(farmId: string, me: string): Promise<boolean> {
  */
 async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?: string }, me: string, bks: BackupRec[]) {
   const st = opened.state, code = st.netCode!;
-  const ui = document.createElement('div');
-  ui.className = 'finder';
-  ui.innerHTML = `<div class="fcard"><h2>🌐 ${escHtml(st.name)}</h2><p class="msg">Looking for farmers on the farm…</p><button class="ghost" data-off>Play offline instead</button></div>`;
-  app.append(ui);
-  const msg = (t: string) => { ui.querySelector('.msg')!.textContent = t; };
+  const ld = showLoading(app, `🌐 ${st.name}`, 'Connecting to the farm network…');
+  const msg = (t: string) => ld.say(t);
   let done = false;
   let g: GuestSession | null = null;
   const solo = (host?: { transport: Transport; code: string }) => {
     if (done) return;
-    done = true; ui.remove();
+    done = true; ld.remove();
     startGame(opened.state, opened.blob, me, bks, { restored: opened.restored, host });
   };
-  ui.querySelector('[data-off]')!.addEventListener('click', () => { g?.close(); solo(); });
+  ld.skip('Play offline instead', 7000, () => { g?.close(); solo(); });
   const t = openTransport(code);
   if (t instanceof TrysteroTransport) {
     const ok = await Promise.race([t.ready.then(() => true, () => false), new Promise<boolean>(r => setTimeout(() => r(false), 8000))]);
     if (!ok) { t.leave(); solo(); return; }
   }
   if (done) { t.leave(); return; }
+  msg('Looking for farmers on the farm…');
   // after handing the farm to another host we look a little longer (they are there)
   const yielded = sessionStorage.getItem('ra.yielded') === st.farmId;
   sessionStorage.removeItem('ra.yielded');
   const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
   const hooks: GuestHooks = {
-    start: (s, m) => { if (done) return; done = true; ui.remove(); void startGuest(g!, hooks, s, m, me); },
-    denied: r => { if (done) return; g?.close(); msg(r); ui.querySelector<HTMLButtonElement>('[data-off]')!.textContent = 'Play my copy offline'; },
+    start: (s, m) => { if (done) return; done = true; ld.remove(); void startGuest(g!, hooks, s, m, me); },
+    denied: r => { if (done) return; g?.close(); msg(r); ld.skip('Play my copy offline', 0, () => { g?.close(); solo(); }); },
     hostLost: () => {},
     pull: farmId => void saves.load(farmId).then(b => {
       const s = b && readState(b);
@@ -251,7 +253,12 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
 
 async function boot() {
   const s = accounts.session();
-  if (s && CLOUD_ON && cloud.signedIn && cloud.user === s.profileId) await within(cloudSync(s.profileId), 4000);
+  if (s && CLOUD_ON && cloud.signedIn && cloud.user === s.profileId) {
+    const ld = showLoading(app, '☁️ Your farms', 'Fetching your farms from the cloud…');
+    ld.skip('Continue without waiting', 3500, () => ld.remove());
+    await within(cloudSync(s.profileId), 4000);
+    ld.remove();
+  }
   if (s?.lastFarmId) {
     // already logged in with a career open last time: go straight to the farm
     try { if (await openGame(s.lastFarmId, s.profileId)) return; } catch { /* fall through to the menu */ }
