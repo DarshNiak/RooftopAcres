@@ -117,6 +117,13 @@ async function run(browser, r) {
           await shot(`shop-${k}`);
         }
         await page.click('.panel [data-tab=tractor]');
+        if (SHOTS && r.name === 'desktop') {
+          for (const id of await page.$$eval('.panel .fscard', cs => cs.map(c => c.dataset.sel))) {
+            await page.click(`.panel .fscard[data-sel=${id}]`);
+            await page.waitForTimeout(700);
+            await shot(`shop-tractor-${id}`);
+          }
+        }
       }
       if (name === 'orders') check((await page.$$('.panel .shopitem')).length === 3, 'three orders');
       if (name === 'shop' || name === 'land') {
