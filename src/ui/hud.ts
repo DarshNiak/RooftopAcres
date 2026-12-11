@@ -16,6 +16,7 @@ import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, ty
 import { animalsSheet } from './animals';
 import { productionSheet } from './production';
 import { crewSheet } from './crew';
+import { bookSheet } from './book';
 import { MILESTONE } from '../data/milestones';
 import { goalPill, type PillAct } from './goals';
 import { resale } from '../sim/economy';
@@ -237,7 +238,7 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book', arg?: string) {
     this.act.closeCard();
     this.panel?.close();
     const a = this.sheetActions(), done = () => { this.panel = null; };
@@ -247,6 +248,7 @@ export class Hud {
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
       : which === 'animals' ? animalsSheet(this.state, this.me, a, done)
+      : which === 'book' ? bookSheet(this.state, this.me, a, done)
       : which === 'crew' ? crewSheet(this.state, this.me, a, done)
       : which === 'production' ? productionSheet(this.state, this.me, a, done)
       : which === 'journal' ? journalSheet(this.state, this.me, a, () => { done(); this.markSeen(); }, (arg as 'notes') ?? 'journal')

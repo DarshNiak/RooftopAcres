@@ -205,6 +205,11 @@ async function run(browser, r) {
     check(await page.waitForSelector('.panel .goalnow', { timeout: 5000 }).then(() => true, () => false), 'goals sheet shows the pinned goal');
     check((await page.$$('.panel [data-pin]')).length >= 3, 'goals sheet suggests next goals');
     await shot('goals');
+    await page.click('.panel [data-book]');
+    check(await page.waitForSelector('.panel .legend', { timeout: 5000 }).then(() => true, () => false), 'Farm Book opens from the goals sheet');
+    check((await page.$$('.panel .bookpage')).length === 8, 'Farm Book has eight pages');
+    await page.click('.panel .bookpage:nth-of-type(2)');
+    await shot('farmbook');
     await page.click('.panel .close');
 
     // ---- drive mode: vehicle card → Drive → wheel, pedals, cruise, hide, exit

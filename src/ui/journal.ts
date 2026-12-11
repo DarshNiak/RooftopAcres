@@ -4,6 +4,7 @@ import { TEAM_NAME, type TeamKind } from '../sim/team';
 import type { GameState } from '../sim/state';
 import { GOODS, type GoodId } from '../data/goods';
 import { MILESTONE } from '../data/milestones';
+import { BOOK_BY_ID } from '../data/book';
 import { ANIMALS, PRODUCTS } from '../data/animals';
 import { DROP_NAME } from '../sim/deliveries';
 import { KEEPSAKE_NAME, NOTE_LEN, handoffs, weekProgress, type Keepsake, type PEntry } from '../sim/presence';
@@ -41,6 +42,7 @@ export function lineOf(e: PEntry, me: string): { icon: string; html: string } {
         : d.what === 'collect' ? `collected ${fmt(d.n)} ${pr?.name.toLowerCase()} from the ${a?.plural.toLowerCase()}` : `named a ${a?.name.toLowerCase()} “${esc(d.name)}”`;
       return { icon: a?.icon ?? '🐾', html: `${W} ${txt}` };
     }
+    case 'book': { const b = BOOK_BY_ID[d.id]; return { icon: b?.icon ?? '📖', html: `${W} stamped the Farm Book: <b>${esc(b?.name ?? d.id)}</b>` }; }
     case 'crew': {
       const n = `<b>${esc(d.worker)}</b>`;
       const DOING_C: Record<string, string> = { harvest: 'harvesting', plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing' };

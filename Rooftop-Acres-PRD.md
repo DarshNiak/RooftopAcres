@@ -1395,6 +1395,8 @@ Each milestone: code + tests + Playwright check + commit.
 | M10 | Production — optional branches you buy into | Each building is a purchase that opens its chain: mill, bakery, dairy, oil, sugar, spinnery, jam; pallets; auto-sell | any building can be bought first; each adds its own goods, orders and milestones — **built** (six plants, recipes, auto-sell, upgrade; jam, pallets and orders for made goods deferred, see §12 notes) |
 | M11 | Workers & routines — optional branch you buy into | Hiring a worker opens routines: hiring, tasks, routines, catch-up integration | a farm that hires can be largely automated; one that doesn't still plays fully by hand and with hired drivers — **built** (see §14 notes) |
 | M12 | Big-farm content — optional branches | Big machines, potato / beet / strawberry machines (each opens its crop), farm shop, house tiers, decorations, Farm Book, Valley Legend | every piece is something you buy into, not a stage you reach |
+
+> **M12 step 3 built (v0.17.0):** the Farm Book (`src/data/book.ts`, `src/sim/book.ts`, `src/ui/book.ts`) is a derived collection of ~85 entries that stamp themselves with `{id, day, by}` and pay small coins; the Valley Legend is a five-part checklist that fires the `valley_legend` milestone. Save format v13. The golden 3D sign is still to do.
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 

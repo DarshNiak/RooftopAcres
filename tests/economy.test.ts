@@ -16,12 +16,12 @@ describe('economy (§9, M5)', () => {
     s.money = 30000;
     expect(step(s, [{ type: 'buyMachine', by: ME, model: 'c_small' }])).toEqual([null]);
     const c = s.vehicles.find(v => v.model === 'c_small')!;
-    expect(s.money).toBe(30000 - MACHINES.c_small.price);
+    expect(s.money - milestoneCoins(s)).toBe(30000 - MACHINES.c_small.price);
     expect(c.home).toBeDefined();
     // parked somewhere free: nothing overlaps it
     expect(machineHit(s, c, c.pos, c.dir)).toBe(false);
     expect(step(s, [{ type: 'sellMachine', by: ME, vehicle: c.id }])).toEqual([null]);
-    expect(s.money).toBe(30000 - MACHINES.c_small.price + resale('c_small'));
+    expect(s.money - milestoneCoins(s)).toBe(30000 - MACHINES.c_small.price + resale('c_small'));
     expect(s.vehicles.some(v => v.model === 'c_small')).toBe(false);
   });
 

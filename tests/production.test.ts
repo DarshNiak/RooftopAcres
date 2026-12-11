@@ -1,3 +1,4 @@
+import { milestoneCoins } from '../src/sim/milestones';
 import { describe, expect, it } from 'vitest';
 import { createFarm, FORMAT_VERSION, type GameState } from '../src/sim/state';
 import { apply } from '../src/sim/commands';
@@ -55,8 +56,8 @@ describe('production (M10)', () => {
     expect(plantOf(s, 'mill')!.waiting).toMatch(/off/);
     run(s, { type: 'setRecipe', plant: 'mill', recipe: 'flour', on: true });
     run(s, { type: 'setAuto', plant: 'mill', auto: true });
-    const coins = s.money; tickProduction(s, 30);
-    expect(s.money).toBe(coins + Math.round(750 * 2.8 * 0.95)); expect(haveItem(s, 'flour')).toBe(750);
+    const coins = s.money - milestoneCoins(s); tickProduction(s, 30);
+    expect(s.money - milestoneCoins(s)).toBe(coins + Math.round(750 * 2.8 * 0.95)); expect(haveItem(s, 'flour')).toBe(750);
     expect(run(s, { type: 'sellMade', item: 'flour' })).toBeNull();
     expect(haveItem(s, 'flour')).toBe(0);
     expect(run(s, { type: 'sellMade', item: 'flour' })).toMatch(/No flour/);

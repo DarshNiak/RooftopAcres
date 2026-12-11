@@ -5,6 +5,8 @@ import { goldUnlocked, GOLD_TROPHIES } from '../sim/team';
 import { MACHINES, type MachineDef } from '../data/machines';
 import { CROPS } from '../data/crops';
 import { MILESTONE, MILESTONES } from '../data/milestones';
+import { BOOK } from '../data/book';
+import { bookDone } from '../sim/book';
 import { goalInfo, goalLeft, sameGoal, suggestGoals, type Goal } from '../sim/goals';
 import { stats } from '../sim/milestones';
 import { CAT_NAME, LOAN_STEP, dailyUpkeep, farmValue, maxLoan, recentIncome, seasonInterest, type Cat } from '../sim/economy';
@@ -28,7 +30,7 @@ export interface SheetActions {
   showField(num: number): void;
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
-  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew', arg?: string): void;
+  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book', arg?: string): void;
   sound(name: 'kaching' | 'error' | 'coin'): void;
 }
 
@@ -282,6 +284,7 @@ export function progressSheet(state: () => GameState, me: string, act: SheetActi
       .map(m => `<li class="ahead">${m.icon} ${m.name} <small>${m.text}</small></li>`).join('');
     const p = s.progression, need = xpToNext(p.level), st = stats(s);
     return `${head('🎯 Goals & milestones', `${s.title ? `🏷️ ${s.title} · ` : ''}${(st.workedM2 / 10000).toFixed(st.workedM2 < 100000 ? 2 : 0)} ha worked · ${fmt(st.soldL)} L sold`)}
+      <button class="primary" data-book style="width:100%;margin:6px 0 0">📖 Farm Book · ${bookDone(s)} / ${BOOK.length} stamps</button>
       <h3>Our goal</h3>${cur}
       <h3>Ideas for this farm</h3><div class="goods">${sug}</div>
       <div class="chips">${saves}</div>
@@ -290,6 +293,7 @@ export function progressSheet(state: () => GameState, me: string, act: SheetActi
       <p class="note">⭐ Reputation ${p.level} (${fmt(p.xp)} / ${fmt(need)}) — earned by farming, selling and daily tasks; it only sweetens daily rewards (+${Math.round((repMul(s) - 1) * 100)}%). Nothing in the valley is locked: money is the only gate.</p>`;
   }, el => {
     wirePins(el, state, me, act, () => panel);
+    el.querySelector('[data-book]')?.addEventListener('click', () => act.open('book'));
     el.querySelector('[data-clear]')?.addEventListener('click', async () => { await act.command({ type: 'setGoal', by: me, goal: null }); panel.refresh(true); });
     el.querySelector<HTMLElement>('[data-go]')?.addEventListener('click', e => {
       const g = JSON.parse((e.currentTarget as HTMLElement).dataset.go!) as Goal;

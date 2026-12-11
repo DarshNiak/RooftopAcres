@@ -2,6 +2,7 @@
 // small "look what we did" moment with a few coins or a cosmetic title. None of
 // them unlocks anything: money is the only gate.
 import type { GameState } from '../sim/state';
+import { legendDone } from '../sim/book';
 
 /** Running totals the farm keeps (lifetime, never reset). */
 export interface FarmStats {
@@ -21,6 +22,8 @@ export interface FarmStats {
   animalCare?: number; animalsNamed?: number;
   /** root crop harvests (potatoes, beet) and strawberry pickings (M12) */
   roots?: number; potatoes?: number; beets?: number; berries?: number;
+  /** litres harvested per crop, lifetime (Farm Book, M12) */
+  cropL?: Record<string, number>;
 }
 export function emptyStats(): FarmStats {
   return { workedM2: 0, tilled: 0, sown: 0, harvests: 0, handJobs: 0, perfects: 0, soldL: 0, deliveries: 0, orders: 0, machinesBought: 0, fieldsBought: 0, repaid: 0 };
@@ -78,6 +81,7 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'first_beet', icon: '🍬', name: 'Sweet beet', text: 'Lifted our first sugar beet harvest', coins: 400, done: (_, t) => (t.beets ?? 0) >= 1 },
   { id: 'root_farmer', icon: '🧅', name: 'Root farmer', text: 'Ten root-crop harvests', coins: 2000, title: 'Root farmer', done: (_, t) => (t.potatoes ?? 0) + (t.beets ?? 0) >= 10 },
   { id: 'first_berries', icon: '🍓', name: 'Berry season', text: 'The pickers brought in our first strawberries', coins: 500, done: (_, t) => (t.berries ?? 0) >= 1 },
+  { id: 'valley_legend', icon: '👑', name: 'Valley Legend', text: 'Every field, every building, fifty names, ten million coins and every page of the Farm Book', coins: 50000, title: 'Valley Legend', done: s => legendDone(s) },
   // hired hands (M11)
   { id: 'first_helper', icon: '🧑‍🌾', name: 'A hand to help', text: 'Hired our first worker', coins: 300, done: s => (s.crew?.hired ?? 0) >= 1 },
   { id: 'first_routine', icon: '🔁', name: 'Doing it on its own', text: 'A routine finished its first task', coins: 300, done: s => (s.crew?.done ?? 0) >= 1 },
