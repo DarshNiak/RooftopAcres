@@ -97,7 +97,9 @@ export interface GameState {
   /** Other usernames allowed to open / join this career (owner excluded). */
   members: FarmerId[];
   flag: { colour: string; emblem: number };
-  settings: { difficulty: Difficulty; wallet: 'shared' | 'separate'; openJoin: boolean; timeSpeed: 1 | 2 | 3 };
+  settings: { difficulty: Difficulty; wallet: 'shared' | 'separate'; openJoin: boolean; timeSpeed: 1 | 2 | 3;
+    /** how fast crops grow compared with the quick default (1): ¼, ⅒, or ½₀ ≈ real time (wheat ≈ 12 h). Missing = 1. */
+    growth?: number };
   tick: number;
   clock: { day: number; minute: number };
   rng: number;

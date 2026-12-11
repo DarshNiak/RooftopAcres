@@ -368,6 +368,7 @@ rounded to integer litres.
 
 ### 5.3 Growth
 - `growth += dt_days / crop.growthDays × seasonMul × weatherMul` where `seasonMul = 0.6` in winter else 1.0, `weatherMul = 1.1` on rain days.
+- **Growth pace (decided 2026-12-11, owner):** `× settings.growth` (1 Quick · ¼ Relaxed · ⅒ Slow · ½₀ Real time; wheat ≈ 36 min / 2.4 h / 6 h / 12 h), chosen by the farm's owner in ⚙️ settings (`setGrowth`). Below 1× the offline catch-up also grows crops through the real time away (up to 7 days); at Quick the 1 h = 1 game day (max 3) rule is unchanged. ⭐ Reputation stays as the light XP score. Tests: `tests/growth.test.ts`.
 - Stages: growth < 0.25 → GROW1 (sprouts), < 0.5 → GROW2 (leafy), < 1.0 → GROW3 (tall/colouring), ≥ 1.0 → READY.
 - Ready crops **wait forever** (never wither).
 
@@ -874,7 +875,7 @@ interface SaveProvider {
 ### 19.5 Migrations
 `formatVersion` integer. `migrate.ts` holds an ordered list `[fromVersion → fn]`. Every data-shape change bumps the version and adds a migration + test with a fixture save.
 
-> **Built in M6 (notes):** offline catch-up is the `catchUp` command (`src/sim/catchup.ts`), sent once when a farm opens with the real time since its last save — deterministic, ~0.5 ms for 3 game days. Hired jobs and freight trucks get the real time away (capped at 20 min) to finish; the calendar then advances in pieces so each crossed 06:00 bill (upkeep at 50%, §9.5) and midnight price move happens in order. Intermediate events are folded into one `away` event that drives the "While you were away" card (the friends' replay is M7). Backups add a 4th slot, `replaced`, holding the copy that lost an import or a restore, so nothing is silently deleted (§19.3). A restored backup counts as saved at the moment of restoring (no catch-up for going back in time); an imported file keeps its own save time, so the time a shared farm sat counts. Crop timers remain game-time (wheat ≈ 36 real min while playing); real-time 8–24 h growth (v0.6) stays an open question for the owner.
+> **Built in M6 (notes):** offline catch-up is the `catchUp` command (`src/sim/catchup.ts`), sent once when a farm opens with the real time since its last save — deterministic, ~0.5 ms for 3 game days. Hired jobs and freight trucks get the real time away (capped at 20 min) to finish; the calendar then advances in pieces so each crossed 06:00 bill (upkeep at 50%, §9.5) and midnight price move happens in order. Intermediate events are folded into one `away` event that drives the "While you were away" card (the friends' replay is M7). Backups add a 4th slot, `replaced`, holding the copy that lost an import or a restore, so nothing is silently deleted (§19.3). A restored backup counts as saved at the moment of restoring (no catch-up for going back in time); an imported file keeps its own save time, so the time a shared farm sat counts. Crop timers remain game-time (wheat ≈ 36 real min while playing); real-time growth is now the owner's farm setting (see §5.3).
 
 ---
 

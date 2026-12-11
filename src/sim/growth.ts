@@ -16,10 +16,19 @@ export function stageFor(f: Field): FieldStateName {
 
 const GROWING = new Set<FieldStateName>(['SOWN', 'GROW1', 'GROW2', 'GROW3', 'GRASS_SHORT', 'GRASS_MID']);
 
+/** Crop growth pace choices (the farm owner picks one): fraction of the quick default, and what it means for wheat. */
+export const GROWTH_PACES: { v: number; name: string; note: string }[] = [
+  { v: 1, name: 'Quick', note: 'wheat ≈ 36 min' },
+  { v: 0.25, name: 'Relaxed', note: 'wheat ≈ 2.4 h' },
+  { v: 0.1, name: 'Slow', note: 'wheat ≈ 6 h' },
+  { v: 0.05, name: 'Real time', note: 'wheat ≈ 12 h, even while you are away' },
+];
+export const paceOf = (s: Pick<GameState, 'settings'>): number => (GROWTH_PACES.some(p => p.v === s.settings.growth) ? s.settings.growth! : 1);
+
 /** Grow our fields by dtDays game days (NPC fields are scenery). */
 export function tickGrowth(s: GameState, dtDays: number) {
   const winter = Math.floor(((s.clock.day - 1) % 24) / 6) === 3;
-  const mul = winter ? 0.6 : 1;
+  const mul = (winter ? 0.6 : 1) * paceOf(s);
   for (const f of s.fields) {
     if (!f.owned || !f.crop || !GROWING.has(f.state)) continue;
     if (s.jobs.some(j => j.fieldId === f.id)) continue;
@@ -36,5 +45,5 @@ export function tickGrowth(s: GameState, dtDays: number) {
 export function daysToReady(s: GameState, f: Field): number {
   if (!f.crop || f.growth >= 1) return 0;
   const winter = Math.floor(((s.clock.day - 1) % 24) / 6) === 3;
-  return ((1 - f.growth) * CROPS[f.crop].growthDays) / (winter ? 0.6 : 1);
+  return ((1 - f.growth) * CROPS[f.crop].growthDays) / ((winter ? 0.6 : 1) * paceOf(s));
 }
