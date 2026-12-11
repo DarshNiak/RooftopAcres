@@ -3,8 +3,8 @@
 // tool draft, grip-limited turning, collisions that bounce and slide, trailed implements
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
-import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, turnRadius, type OpKind, type ToolType } from '../data/machines';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isRoot, type CropId } from '../data/crops';
+import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
 import { CELL, inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
 import { emit } from './events';
@@ -195,9 +195,11 @@ export function pickSeed(s: GameState, by: FarmerId, id: number, crop: CropId): 
   const v = direct && direct.kind === 'implement' ? direct : mine(s, by, id);
   if (typeof v === 'string') return v;
   const t = v.kind === 'implement' ? v : toolOf(s, v);
-  if (!t || MACHINES[t.model].tool !== 'seeder') return 'Hitch a seeder first';
+  const tool = t ? MACHINES[t.model].tool : undefined;
+  if (!t || (tool !== 'seeder' && tool !== 'planter')) return 'Hitch a seeder or planter first';
   if (!CROPS[crop]) return 'Unknown crop';
-  if (!SEEDER_CROPS.includes(crop)) return `${CROPS[crop].name} needs its own planting machine`;
+  if (!SEEDER_CROPS.includes(crop) && !PLANTER_CROPS.includes(crop)) return `${CROPS[crop].name} can’t be sown by machine yet`;
+  if (sowTool(crop) !== tool) return `${CROPS[crop].name} needs a ${sowTool(crop)}`;
   t.seed = crop;
   return null;
 }
@@ -384,12 +386,13 @@ function startHandJob(s: GameState, v: Vehicle, t: Vehicle, f: Field, kind: OpKi
   if (!opAllowed(f, kind)) return `Can’t ${kind} a field that is ${f.state.toLowerCase().replace('_', ' ')}`;
   const team = parcelRule(s, f, kind, false);
   if (team) return team;
-  const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? 'wheat') : undefined;
+  const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? (MACHINES[t.model].tool === 'planter' ? 'potato' : 'wheat')) : undefined;
   const area = f.rect.w * f.rect.h;
   // the co-op pays fuel and seed on its own fields (team jobs)
   const cost = isParcel(s, f) ? 0 : Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
   if (s.money < cost) return `Needs ${cost} coins`;
-  if (OP_TOOL[kind] !== MACHINES[t.model].tool) return 'Wrong tool';
+  if ((kind === 'sow' ? sowTool(crop) : OP_TOOL[kind]) !== MACHINES[t.model].tool) return 'Wrong tool';
+  if (kind === 'harvest' && !!MACHINES[t.model].roots !== isRoot(f.crop)) return isRoot(f.crop) ? 'Roots need a root harvester' : 'A root harvester only lifts potatoes and beet';
   const { cols, rows } = gridSize(f);
   const job: Job = {
     id: s.nextId++, kind, fieldId: f.id, crop, tractor: v.id, implement: t.id, by, startedBy: by,

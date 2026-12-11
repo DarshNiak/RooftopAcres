@@ -1,5 +1,5 @@
 // The crew sheet (§14, M11): hire hands, give each up to three routine cards, see what they are doing.
-import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { KEEP_LITRES, MAX_ROUTINES, MAX_WORKERS, PER_WORKER, RULES, RULE_KINDS, SELL_PCTS, WORKER_WAGE, type RuleKind, type RuleSpec } from '../data/workers';
 import { crewOf, routineCount, type Routine, type Worker } from '../sim/workers';
@@ -9,7 +9,7 @@ import { Panel, head, type SheetActions } from './sheets';
 
 const coin = '<i class="coin"></i>';
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const SOW: CropId[] = SEEDER_CROPS.filter(c => c !== 'grass');
+const SOW: CropId[] = [...SEEDER_CROPS, ...PLANTER_CROPS].filter(c => c !== 'grass');
 
 export function crewSheet(state: () => GameState, me: string, act: SheetActions, onClose = () => {}): Panel {
   let confirm = '';

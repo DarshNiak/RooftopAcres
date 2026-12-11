@@ -6,7 +6,7 @@
 import type { Command } from '../sim/commands';
 import type { GameState, Vehicle } from '../sim/state';
 import { MACHINES, OP_VERB } from '../data/machines';
-import { CROP_LIST, CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
+import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
 import { fmt } from '../render/world';
 import { DROP_NAME, dropAt, nearSilo, trailerOf } from '../sim/deliveries';
@@ -254,8 +254,9 @@ export class DriveUI {
     const v = this.v(); if (!v) return;
     const s = this.state();
     const t = toolOf(s, v);
-    const list = CROP_LIST.filter(c => c.id !== 'grass' && SEEDER_CROPS.includes(c.id));
-    const i = list.findIndex(c => c.id === (t?.seed ?? 'wheat'));
+    const planter = !!t && MACHINES[t.model].tool === 'planter';
+    const list = CROP_LIST.filter(c => c.id !== 'grass' && (planter ? PLANTER_CROPS : SEEDER_CROPS).includes(c.id));
+    const i = Math.max(0, list.findIndex(c => c.id === (t?.seed ?? (planter ? 'potato' : 'wheat'))));
     void this.cmd({ type: 'pickSeed', by: this.me, vehicle: this.id, crop: list[(i + 1) % list.length].id as CropId });
   }
 
@@ -377,7 +378,7 @@ export class DriveUI {
     this.bPower.style.display = powered ? '' : 'none';
     this.label(this.bPower, t?.on ? 'On' : 'Off');
     this.bPower.classList.toggle('on', !!t?.on);
-    this.bSeed.style.display = td?.tool === 'seeder' ? '' : 'none';
+    this.bSeed.style.display = td?.tool === 'seeder' || td?.tool === 'planter' ? '' : 'none';
     this.bLoad.style.display = canLoad ? '' : 'none';
     this.bLoad.classList.toggle('ready', canLoad);
     this.bDeliver.style.display = load && atDrop ? '' : 'none';

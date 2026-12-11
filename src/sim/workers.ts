@@ -2,7 +2,7 @@
 // Field routines start the same auto-driven jobs a hired driver does (so machines, fuel, seed and wages work
 // exactly as before); morning routines feed and collect, and sell at a price the owner chose. Everything is a
 // command or part of the clock — offline catch-up lets the hands carry on in the time the farm sat closed.
-import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { GOODS, GOOD_IDS, QUICK_SELL } from '../data/goods';
 import { MADE_IDS } from '../data/production';
 import { CHECK_TICKS, MAX_ROUTINES, MAX_WORKERS, PER_WORKER, RULES, SELL_PCTS, KEEP_LITRES, WORKER_FACES, WORKER_NAMES, WORKER_WAGE, type RuleSpec } from '../data/workers';
@@ -67,7 +67,7 @@ export function addRoutine(s: GameState, _by: FarmerId, workerId: number, spec: 
     case 'field': {
       const f = fieldById(s, Number(spec.field));
       if (!f?.owned) return 'Pick one of our fields';
-      if (!spec.crop || !CROPS[spec.crop] || !SEEDER_CROPS.includes(spec.crop) || spec.crop === 'grass') return 'Pick a crop the seeder can sow';
+      if (!spec.crop || !CROPS[spec.crop] || (!SEEDER_CROPS.includes(spec.crop) && !PLANTER_CROPS.includes(spec.crop)) || spec.crop === 'grass') return 'Pick a crop that can be sown by machine';
       if (crewOf(s).some(x => x.routines.some(q => q.kind === 'field' && q.field === f.id))) return 'Someone already looks after that field';
       r.field = f.id; r.crop = spec.crop;
       break;

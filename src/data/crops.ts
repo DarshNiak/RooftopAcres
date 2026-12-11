@@ -26,6 +26,9 @@ export const CROPS: Record<CropId, CropDef> = {
 };
 export const CROP_LIST = Object.values(CROPS);
 
+/** Root crops (M12): sown with a planter and lifted by a root harvester instead of a seeder and a combine. */
+export const PLANTER_CROPS: CropId[] = ['potato', 'sugarbeet'];
+export const isRoot = (c: CropId | null | undefined): boolean => !!c && PLANTER_CROPS.includes(c);
 /** Crops a seeder sows and a combine harvests (all open from the start, §1b). Root crops and
  *  strawberries need their own machines, which come with a later branch you buy into. */
 export const SEEDER_CROPS: CropId[] = ['wheat', 'barley', 'oats', 'canola', 'corn', 'sunflower', 'soybean', 'grass'];

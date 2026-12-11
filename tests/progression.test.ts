@@ -28,7 +28,7 @@ describe('no level locks (§1b)', () => {
       expect(p.ok, crop).toBe(true);
       expect(p.wage).toBeGreaterThan(0);
     }
-    expect(planJob(s, 'sow', f1.id, 'potato').error).toMatch(/own planting machine/);
+    expect(planJob(s, 'sow', f1.id, 'potato').error).toMatch(/planter/);
   });
 
   it('reputation never gates anything, it only sweetens daily rewards (≤ +30%)', () => {
