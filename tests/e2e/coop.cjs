@@ -71,6 +71,18 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     const moved = await A.evaluate(p => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return { d: Math.hypot(t.pos.x - p.x, t.pos.y - p.y), remote: !!t.drive?.remote }; }, p0);
     check(moved.d > 2 && moved.remote, `friend's driving on the host: moved ${moved.d.toFixed(1)} m, remote ${moved.remote}`);
 
+    // the welcome tractor: two farmers online, so a second Old Rusty rolled in on both copies
+    const tc = p => p.evaluate(() => window.ra.state.vehicles.filter(v => v.kind === 'tractor').length);
+    check((await tc(A)) === 2 && (await tc(B)) === 2, `welcome tractor: host ${await tc(A)}, friend ${await tc(B)}`);
+    // the host hops in beside the friend (ride along) and works the tool; the friend's tab sees it
+    const rr = await A.evaluate(async () => { const ra = window.ra, t = ra.state.vehicles.find(v => v.model === 't_rusty'); await ra.enterRide(t.id); return { id: t.id, active: ra.ride.active }; });
+    await A.waitForTimeout(900);
+    const rv = await B.evaluate(id => window.ra.state.vehicles.find(v => v.id === id).rider, rr.id);
+    check(rr.active && rv === 'yumpri', `ride along: host sees active ${rr.active}, friend's copy has rider ${rv}`);
+    await A.evaluate(async () => { await window.ra.exitRide(); });
+    await A.waitForTimeout(900);
+    check(await B.evaluate(id => window.ra.state.vehicles.find(v => v.id === id).rider, rr.id) === undefined, 'ride along: rider cleared after hopping out');
+
     // both copies equal at the same tick
     const a = await A.evaluate(() => ({ t: window.ra.state.tick, j: JSON.stringify(window.ra.state) }));
     let same = 'not reached';

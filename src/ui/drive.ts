@@ -21,7 +21,7 @@ export interface DriveActions {
 }
 
 import { settings } from '../audio/core';
-const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
+export const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
 /** Wheel turn options, lock to lock (a real tractor is about 720°); the setting lives in ⚙️ Sound & settings. */
 export const STEER_LOCKS = [90, 180, 360, 720];
@@ -32,7 +32,7 @@ const GAUGE = 40;
 
 // line icons (24 × 24, drawn with currentColor)
 const svg = (d: string, extra = '') => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" ${extra}>${d}</svg>`;
-const ICON = {
+export const ICON = {
   hitch: svg('<path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/>'),
   lower: svg('<path d="M12 3v11"/><path d="M7 9.5l5 5 5-5"/><path d="M4 20h16"/>'),
   raise: svg('<path d="M12 20V9"/><path d="M7 13.5l5-5 5 5"/><path d="M4 4h16"/>'),
@@ -94,7 +94,7 @@ function gaugeSvg(): string {
 }
 
 /** Big round game button: icon + label. */
-const gbtn = (cls: string, icon: string, label: string) => h('button', `gbtn ${cls}`, `<span class="face">${icon}</span><small>${label}</small>`) as HTMLButtonElement;
+export const gbtn = (cls: string, icon: string, label: string) => h('button', `gbtn ${cls}`, `<span class="face">${icon}</span><small>${label}</small>`) as HTMLButtonElement;
 
 type HideMode = 'none' | 'hud' | 'controls';
 

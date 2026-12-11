@@ -34,6 +34,8 @@ import { journalSheet, lineOf, who, ago as agoW } from './journal';
 import { KEEPSAKES, KEEPSAKE_NAME, unseen, type Keepsake, type PEntry } from '../sim/presence';
 
 export interface HudActions {
+  /** sit beside the driver (M8.6) */
+  ride(id: number): void;
   album: AlbumActions;
   recenter(): void;
   rotate(dir: 1 | -1): void;
@@ -459,10 +461,11 @@ export class Hud {
     const tank = v.tank && (m.tank ?? 0) < 1e8 ? ` · tank ${fmt(v.tank.litres)} / ${fmt(m.tank!)} L` : '';
     const spec = m.npc ? (m.kind === 'harvester' ? 'Contractor · keeps 25% of the crop' : 'Delivery to town') : m.kind === 'harvester' ? `${m.hp} hp · ${m.width} m header${tank}` : m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
     const truck = s.trucks.find(t => t.vehicle === v.id);
-    const status = truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : 'Parked';
+    const status = truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : v.drive ? `Driven by ${v.drive.by === this.me ? 'you' : v.drive.by}${v.rider ? ` · ${v.rider === this.me ? 'you ride along' : `${v.rider} rides along`}` : ''}` : 'Parked';
     const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
     // which machine the Drive button climbs into: this one, or the tractor pulling this implement
     const cab = v.kind === 'tractor' || v.kind === 'harvester' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
+    const rideable = cab && cab.drive && cab.drive.by !== this.me && !cab.rider && (s.online ?? []).includes(this.me) ? cab.id : 0;
     const drivable = cab && !MACHINES[cab.model].npc && (!cab.drive || cab.drive.by === this.me) ? cab.id : 0;
     this.card.innerHTML = `
       <div class="grip"></div>
@@ -474,7 +477,7 @@ export class Hud {
       ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
       ${job ? this.jobHtml(job) : ''}
       ${v.tank && v.kind === 'harvester' && (m.tank ?? 0) < 1e8 ? `<div class="jobprog"><p>Grain tank</p><span class="bar"><span style="width:${Math.min(100, (v.tank.litres / m.tank!) * 100)}%"></span></span></div>` : ''}
-      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${job && job.phase !== 'manual' ? 'Take over' : 'Drive'}</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}</div>
+      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${job && job.phase !== 'manual' ? 'Take over' : 'Drive'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}</div>
       ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;
     this.wireCard();
     this.card.classList.add('open');
@@ -486,6 +489,7 @@ export class Hud {
     this.card.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.act.follow(Number(b.dataset.follow)); this.act.closeCard(); }));
     this.card.querySelectorAll<HTMLButtonElement>('[data-cancel]').forEach(b => b.addEventListener('click', () => void this.cancel(Number(b.dataset.cancel))));
     this.card.querySelectorAll<HTMLButtonElement>('[data-drive]').forEach(b => b.addEventListener('click', () => this.act.drive(Number(b.dataset.drive))));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-ride]').forEach(b => b.addEventListener('click', () => this.act.ride(Number(b.dataset.ride))));
     this.card.querySelector<HTMLButtonElement>('[data-sellm]')?.addEventListener('click', async e => {
       const b = e.currentTarget as HTMLButtonElement;
       if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to sell'; b.classList.add('warn'); return; }

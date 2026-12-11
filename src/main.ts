@@ -42,6 +42,7 @@ import { playIntro } from './ui/intro3d';
 import { MILESTONE } from './data/milestones';
 import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
+import { RideUI } from './ui/ride';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
 document.addEventListener('pointerdown', e => {
@@ -367,6 +368,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     team: () => coop.openTeam(),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
+    ride: id => void enterRide(id),
     showField: num => {
       const f = state.fields.find(f => f.num === num);
       if (!f) return;
@@ -589,6 +591,38 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     toast: t => hud.toast(t),
   });
   app.append(drive.root);
+  // ---- ride along (M8.6): sit beside the driver and work the tool
+  const ride = new RideUI(getState, me, {
+    command: c => command(c),
+    exit: () => void exitRide(),
+    toggleCamera: () => {
+      if (world.chase !== null) { world.chase = null; world.cam.chaseAz = null; world.follow = ride.vehicleId; world.cam.zoom = topZoom; }
+      else { topZoom = world.cam.zoom; world.follow = null; world.chase = ride.vehicleId; }
+      world.dirty = true;
+    },
+  });
+  app.append(ride.root);
+  async function enterRide(id: number) {
+    const r = await command({ type: 'ride', by: me, vehicle: id });
+    if (r) { hud.toast(r); sfx('error'); return; }
+    select(null);
+    world.follow = null;
+    world.chase = id;
+    world.cam.chaseLook = 0;
+    ride.open(id);
+    sfx('clank');
+    hud.toast('You’re riding along! 🧑‍🤝‍🧑');
+  }
+  async function exitRide() {
+    const id = ride.vehicleId;
+    ride.close();
+    world.chase = null; world.cam.chaseAz = null; world.follow = null;
+    world.dirty = true;
+    if (id < 0) return;
+    const v = state.vehicles.find(v => v.id === id);
+    if (v) { world.cam.x = v.pos.x; world.cam.y = v.pos.y; world.cam.zoom = Math.max(world.cam.zoom, 1.4); }
+    if (v?.rider === me) await command({ type: 'unride', by: me, vehicle: id });
+  }
   async function enterDrive(id: number) {
     const r = await command({ type: 'enterDrive', by: me, vehicle: id });
     if (r) { hud.toast(r); sfx('error'); return; }
@@ -628,7 +662,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   const input = new PointerInput(canvas, world.cam, {
     changed: () => { world.dirty = true; },
     tap: (sx, sy) => {
-      if (drive.active) return;
+      if (drive.active || ride.active) return;
       const vid = world.vehicleAt(sx, sy);
       if (vid !== null) { selectVehicle(vid); return; }
       const [x, y] = world.cam.toWorld(sx, sy);
@@ -639,9 +673,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
     },
-    escape: () => { if (drive.active) void exitDrive(); else select(null); },
-    keysBlocked: () => drive.active,
-    userMoved: () => { if (!drive.active) world.follow = null; }, // while driving the camera always follows
+    escape: () => { if (drive.active) void exitDrive(); else if (ride.active) void exitRide(); else select(null); },
+    keysBlocked: () => drive.active || ride.active,
+    userMoved: () => { if (!drive.active && !ride.active) world.follow = null; }, // while driving the camera always follows
   });
 
   // ---- sim events → paint, toasts (§21.6 juice)
@@ -690,8 +724,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         notify('🏆 Team job done!', `${name}: +${fmt(e.coins)} for ${state.name}`, 'team');
         sfx('kaching'); hud.update(); void save();
       } else if (e.k === 'team') hud.refresh(true);
+      else if (e.k === 'welcomeTractor') { hud.toast('🚜 A second Old Rusty rolled into the yard — one each!'); sfx('kaching'); hud.refresh(true); void save(); }
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
-      else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active && !replay && !document.querySelector('.away')) hud.openPanel('farm'); }, 900); }
+      else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active && !ride.active && !replay && !document.querySelector('.away')) hud.openPanel('farm'); }, 900); }
       else if ((e.k === 'taskDone' || e.k === 'chestReady' || e.k === 'chest' || e.k === 'bills' || e.k === 'bought' || e.k === 'soldMachine')) { hud.update(); hud.refresh(true); if (e.k !== 'bills') void save(); }
     }
   };
@@ -755,6 +790,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
       drive.update(dt);
+      ride.update();
       replay?.update(dt);
       if (world.dirty) world.render();
     }
@@ -799,7 +835,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, command, coop, get net() { return net; }, drive, enterDrive, exitDrive, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, command, coop, get net() { return net; }, drive, ride, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

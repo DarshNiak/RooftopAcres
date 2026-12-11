@@ -51,6 +51,8 @@ export interface Vehicle {
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
   /** remote: a guest in a live session drives it on their own phone and sends `pose` (M8) */
   drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean };
+  /** ride along (M8.6): a second farmer sitting in the cab; they work the tool, the driver steers */
+  rider?: FarmerId;
   /** actual front-wheel steer -1..1 (follows the wheel) */
   steerA?: number;
   /** auto driving: part of an angle unit of turn carried to the next tick */
@@ -143,6 +145,8 @@ export interface GameState {
   presence: Presence;
   /** live session (§18, M8): farmers online together right now (set by the host's `online` command) */
   online: FarmerId[];
+  /** the welcome tractor for the second farmer has been given (M8.6) */
+  helper?: boolean;
   /** join keys per farmer (trust on first use, §18.2a): a hash derived from their PIN */
   netKeys: Record<FarmerId, string>;
   /** the farm's permanent online code (M8): set once it goes online; whoever opens it joins or runs it */
