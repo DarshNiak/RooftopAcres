@@ -22,6 +22,9 @@ import type { Job, Vehicle } from '../sim/state';
 import type { CropId } from '../data/crops';
 import type { AwaySummary } from '../sim/catchup';
 import { ago, SLOT_NAME } from './files';
+import { askNotify } from './notify';
+import { journalSheet, lineOf, who, ago as agoW } from './journal';
+import { KEEPSAKES, KEEPSAKE_NAME, unseen, type Keepsake, type PEntry } from '../sim/presence';
 
 export interface HudActions {
   recenter(): void;
@@ -90,6 +93,7 @@ const STATE_TEXT: Record<Field['state'], string> = {
   GRASS_SHORT: 'Grass (short)', GRASS_MID: 'Grass (growing)', GRASS_READY: 'Grass ready to mow',
 };
 
+const esc = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const h = (tag: string, cls = '', html = '') => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -105,6 +109,7 @@ export class Hud {
   private card = h('div', 'card');
   private toasts = h('div', 'toasts');
   private menu = h('div', 'sheet-backdrop');
+  private journalBtn!: HTMLButtonElement;
 
   private strip = h('div', 'presence');
   private market: MarketSheet | null = null;
@@ -128,7 +133,9 @@ export class Hud {
     const strip = this.strip;
     strip.append(h('span', 'farmers'));
     const tools = h('span', 'tools');
-    tools.append(this.btn('📖', 'icon-btn', () => this.toast('Journal arrives with Presence (M7)')),
+    this.journalBtn = this.btn('📖', 'icon-btn journalbtn', () => this.openPanel('journal'));
+    this.journalBtn.setAttribute('aria-label', 'Farm journal');
+    tools.append(this.journalBtn,
       this.btn('📷', 'icon-btn', () => this.toast('Photos arrive with the Album (M13)')));
     strip.append(tools);
 
@@ -200,6 +207,10 @@ export class Hud {
     const farmTab = this.root.querySelector<HTMLElement>('.tabbar [data-tab=farm]');
     farmTab?.classList.toggle('badge', !!d && (d.chest === 'ready' || d.tasks.some(t => !t.done)));
     farmTab?.classList.toggle('gift', d?.chest === 'ready');
+    // the journal wears a count of friends' news and gifts waiting (§17.4)
+    const news = unseen(s, this.me).length + (s.presence?.gifts.filter(g => g.to === this.me).length ?? 0);
+    const label = news ? String(Math.min(news, 99)) : '';
+    if (this.journalBtn.dataset.n !== label) { this.journalBtn.dataset.n = label; this.journalBtn.classList.toggle('news', !!news); }
   }
 
   private sheetActions(): SheetActions {
@@ -214,7 +225,7 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal', arg?: string) {
     this.act.closeCard();
     this.panel?.close();
     const a = this.sheetActions(), done = () => { this.panel = null; };
@@ -223,9 +234,19 @@ export class Hud {
       : which === 'finance' ? financeSheet(this.state, this.me, a, done)
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
+      : which === 'journal' ? journalSheet(this.state, this.me, a, () => { done(); this.markSeen(); }, (arg as 'notes') ?? 'journal')
       : progressSheet(this.state, this.me, a, done);
     this.root.append(this.panel.root);
     sfx('open_card');
+  }
+
+  /** Everything in the journal so far counts as seen by me. */
+  /** Mark friends' news as read; resolves once the command has been applied. */
+  async markSeen(): Promise<boolean> {
+    const p = this.state().presence;
+    if (!p || (p.seen[this.me] ?? 0) >= p.seq) return false;
+    await this.act.command({ type: 'seen', by: this.me, upTo: p.seq });
+    return true;
   }
 
   get cardSubject() { return this.subject; }
@@ -287,8 +308,10 @@ export class Hud {
       </div>
       <p class="state">${f.owned ? '🏡 Ours' : '🧑‍🌾 Neighbour’s field'} · ${STATE_TEXT[f.state]}${crop ? ' · ' + crop : ''}</p>
       ${extra}
-      <div class="actions">${actions}</div>`;
+      ${(s.presence?.notes ?? []).filter(n => !n.done && n.field === f.num).map(n => `<p class="note fieldnote">📌 ${who(n.by, this.me, true)}: “${esc(n.text)}”${n.claimedBy ? ` <small>· ${who(n.claimedBy, this.me)} is on it</small>` : ''}</p>`).join('')}
+      <div class="actions">${actions}${f.owned ? '<button data-fnote>📌 Note</button>' : ''}</div>`;
     this.wireCard();
+    this.card.querySelector('[data-fnote]')?.addEventListener('click', () => this.openPanel('journal', 'notes'));
     this.card.querySelectorAll<HTMLButtonElement>('[data-op]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.why) { this.toast(b.dataset.why); return; }
       this.confirmJob(f, b.dataset.op as OpKind);
@@ -550,31 +573,53 @@ export class Hud {
     if (marker?.isConnected) render(bks); // still on this page (not Back already)
   }
 
-  /** "While you were away" (§4.4 summary; the full replay with friends comes in M7). */
-  away(sum: AwaySummary) {
-    const s = this.state();
-    const hrs = sum.awayMs / 3_600_000;
-    const away = hrs < 1 ? `${Math.round(sum.awayMs / 60000)} minutes` : hrs < 48 ? `${Math.round(hrs)} hour${Math.round(hrs) === 1 ? '' : 's'}` : `${Math.round(hrs / 24)} days`;
+  /**
+   * "While you were away…" (§4.4, §17.1): what the farm did by itself (catch-up) and what
+   * friends did since I last looked, most personal first (thanks and gifts for me).
+   */
+  welcome(o: { summary?: AwaySummary; news: PEntry[]; replay?: () => void; onClose?: () => void }) {
+    const s = this.state(), sum = o.summary, me = this.me;
     const lines: string[] = [];
-    lines.push(`🌙 You were away ${away} — ${sum.days < 1 ? `${Math.round(sum.days * 24)} game hours` : `${sum.days.toFixed(sum.days % 1 ? 1 : 0)} game day${sum.days === 1 ? '' : 's'}`} passed${sum.capped ? ' (the farm naps at most 3 days)' : ''}`);
-    for (const j of sum.jobs) lines.push(`🚜 ${j.by === this.me ? 'Your' : `${j.by}’s`} ${OP_VERB[j.kind as OpKind] ?? j.kind} on Field ${j.field} ${j.done ? 'finished' : 'is still going'}`);
-    if (sum.ready.length) lines.push(`🌾 Field${sum.ready.length > 1 ? 's' : ''} ${sum.ready.join(', ')} ${sum.ready.length > 1 ? 'are' : 'is'} ready to harvest`);
-    const growing = s.fields.filter(f => f.owned && f.crop && f.growth < 1 && !sum.ready.includes(f.num)).length;
-    if (growing) lines.push(`🌱 ${growing} field${growing > 1 ? 's' : ''} grew on`);
-    if (sum.sold) lines.push(`🚚 Valley Freight paid <i class="coin"></i>${fmt(sum.sold)}`);
-    if (sum.upkeep || sum.interest) lines.push(`🧾 Upkeep (half while away) −${fmt(sum.upkeep)}${sum.interest ? ` · loan interest −${fmt(sum.interest)}` : ''}`);
-    for (const id of sum.milestones) { const m = MILESTONE[id]; if (m) lines.push(`${m.icon} Milestone: ${m.name}`); }
-    const o = h('div', 'sheet-backdrop open away');
-    o.innerHTML = `<div class="sheet"><h2>While you were away…</h2>
+    let coins = sum?.coins ?? 0;
+    if (sum) {
+      const hrs = sum.awayMs / 3_600_000;
+      const away = hrs < 1 ? `${Math.round(sum.awayMs / 60000)} minutes` : hrs < 48 ? `${Math.round(hrs)} hour${Math.round(hrs) === 1 ? '' : 's'}` : `${Math.round(hrs / 24)} days`;
+      lines.push(`🌙 You were away ${away} — ${sum.days < 1 ? `${Math.round(sum.days * 24)} game hours` : `${sum.days.toFixed(sum.days % 1 ? 1 : 0)} game day${sum.days === 1 ? '' : 's'}`} passed${sum.capped ? ' (the farm naps at most 3 days)' : ''}`);
+      for (const j of sum.jobs) lines.push(`🚜 ${j.by === me ? 'Your' : `${j.by}’s`} ${OP_VERB[j.kind as OpKind] ?? j.kind} on Field ${j.field} ${j.done ? 'finished' : 'is still going'}`);
+      if (sum.ready.length) lines.push(`🌾 Field${sum.ready.length > 1 ? 's' : ''} ${sum.ready.join(', ')} ${sum.ready.length > 1 ? 'are' : 'is'} ready to harvest`);
+      const growing = s.fields.filter(f => f.owned && f.crop && f.growth < 1 && !sum.ready.includes(f.num)).length;
+      if (growing) lines.push(`🌱 ${growing} field${growing > 1 ? 's' : ''} grew on`);
+      if (sum.sold) lines.push(`🚚 Valley Freight paid <i class="coin"></i>${fmt(sum.sold)}`);
+      if (sum.upkeep || sum.interest) lines.push(`🧾 Upkeep (half while away) −${fmt(sum.upkeep)}${sum.interest ? ` · loan interest −${fmt(sum.interest)}` : ''}`);
+      for (const id of sum.milestones) { const m = MILESTONE[id]; if (m) lines.push(`${m.icon} Milestone: ${m.name}`); }
+    }
+    // friends: thanks and gifts for me first, then the farm's big moments, newest first
+    const rank = (e: PEntry) => (e.k === 'thanks' && e.d.to === me) || (e.k === 'gift' && e.d.to === me) ? 0
+      : ['harvest', 'weekGoal', 'milestone', 'join', 'buy', 'deliver', 'sale'].includes(e.k) ? 1 : 2;
+    const news = o.news.slice().sort((a, b) => rank(a) - rank(b) || b.id - a.id);
+    const MAX = 7;
+    for (const e of news.slice(0, MAX)) { const l = lineOf(e, me); lines.push(`${l.icon} ${l.html}${e.w ? ` <small>· ${agoW(e.w)}</small>` : ''}`); }
+    if (news.length > MAX) lines.push(`📖 +${news.length - MAX} more in the journal`);
+    for (const e of o.news) if (e.k === 'sale' || e.k === 'deliver' || e.k === 'sellMachine' || e.k === 'chest') coins += e.d.coins ?? 0;
+    for (const e of o.news) if (e.k === 'weekGoal') coins += e.d.reward ?? 0;
+    const friends = [...new Set(o.news.map(e => e.who).filter(w => w !== me))];
+    const el = h('div', 'sheet-backdrop open away');
+    el.innerHTML = `<div class="sheet"><h2>While you were away…</h2>
+      ${friends.length ? `<p class="sub">${friends.slice(0, 4).map(f => who(f, me, true)).join(', ')}${friends.length > 4 ? ` and ${friends.length - 4} more` : ''} ${friends.length > 1 ? 'were' : 'was'} on the farm 🌻</p>` : ''}
       <ul class="upcoming">${lines.map((l, i) => `<li style="animation-delay:${i * 0.25}s">${l}</li>`).join('')}</ul>
-      <p class="awaytotal">${sum.coins >= 0 ? 'The farm earned' : 'The farm spent'} <b><i class="coin"></i>${fmt(Math.abs(sum.coins))}</b> while you were away</p>
+      ${coins ? `<p class="awaytotal">${coins >= 0 ? 'The farm earned' : 'The farm spent'} <b><i class="coin"></i>${fmt(Math.abs(coins))}</b> while you were away</p>` : ''}
+      <div class="actions">${o.replay ? '<button data-k="replay">🔁 Replay</button>' : ''}${o.news.length ? '<button data-k="journal">📖 Journal</button>' : ''}</div>
       <button class="primary big" data-k="ok">▶ Back to farming</button></div>`;
-    const close = () => o.remove();
-    o.addEventListener('click', e => { if (e.target === o) close(); });
-    o.addEventListener('pointerdown', e => e.stopPropagation());
-    o.querySelector('[data-k=ok]')!.addEventListener('click', close);
-    this.root.append(o);
+    const close = () => { el.remove(); o.onClose?.(); };
+    el.addEventListener('click', e => { if (e.target === el) close(); });
+    el.addEventListener('pointerdown', e => e.stopPropagation());
+    el.querySelector('[data-k=ok]')!.addEventListener('click', close);
+    el.querySelector('[data-k=replay]')?.addEventListener('click', () => { el.remove(); o.replay!(); });
+    el.querySelector('[data-k=journal]')?.addEventListener('click', () => { close(); this.openPanel('journal'); });
+    this.root.append(el);
   }
+  /** Kept for callers of the M6 card. */
+  away(sum: AwaySummary) { this.welcome({ summary: sum, news: [] }); }
 
   private openMenu() {
     const s = this.state();
@@ -617,12 +662,12 @@ export class Hud {
     const sheet = this.menu.querySelector('.sheet')!;
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
-        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}
+        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
       </div>
       <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
     sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('input', () => {
@@ -631,6 +676,11 @@ export class Hud {
     sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('change', () => sfx(i.dataset.vol === 'music' ? 'chime' : 'coin')));
     sheet.querySelectorAll<HTMLInputElement>('[data-tog]').forEach(i => i.addEventListener('change', () => {
       settings[i.dataset.tog as 'muted'] = i.checked; applySettings();
+      if (i.dataset.tog === 'notify' && i.checked) void askNotify().then(ok => {
+        if (ok) return;
+        i.checked = false; settings.notify = false; applySettings();
+        this.toast('Notifications are blocked for this site in the browser');
+      });
     }));
     sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
   }
@@ -638,7 +688,20 @@ export class Hud {
   private openMembers(err = '') {
     const s = this.state();
     const sheet = this.menu.querySelector('.sheet')!;
-    sheet.innerHTML = membersHtml(s.owner, s.members, this.me) + '<div class="menu-list"><button data-k2="back" class="primary">Back</button></div>';
+    const p = s.presence, mine = p?.keepsakes[this.me];
+    const info = (id: string) => {
+      const k = p?.keepsakes[id], played = p?.played[id];
+      return `<span class="minfo">${k ? KEEPSAKE_NAME[k].split(' ')[0] : ''}${played ? ` <small>${Date.now() - played < 86_400_000 ? 'played today' : `played ${agoW(played)}`}</small>` : ''}</span>`;
+    };
+    sheet.innerHTML = membersHtml(s.owner, s.members, this.me, info)
+      + `<h3>Your keepsake on the porch</h3><p class="hint">Something of yours by the farmhouse door — it glows on days you play.</p>
+        <div class="keeps">${KEEPSAKES.map(k => `<button type="button" class="chip ${mine === k ? 'on' : ''}" data-keep="${k}">${KEEPSAKE_NAME[k]}</button>`).join('')}</div>`
+      + '<div class="menu-list"><button data-k2="back" class="primary">Back</button></div>';
+    sheet.querySelectorAll<HTMLButtonElement>('[data-keep]').forEach(b => b.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'keepsake', by: this.me, item: b.dataset.keep! });
+      if (!r) this.toast(`${KEEPSAKE_NAME[b.dataset.keep as Keepsake]} is on the porch 🏡`);
+      this.openMembers(r ?? '');
+    }));
     const e = sheet.querySelector('.err'); if (e) e.textContent = err;
     sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
     sheet.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.addEventListener('click', async () => {

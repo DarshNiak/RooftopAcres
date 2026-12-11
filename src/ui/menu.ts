@@ -237,14 +237,14 @@ export class Menu {
 }
 
 /** Members dialog content (owner can add / remove by exact username). */
-export function membersHtml(owner: string, members: string[], me: string): string {
+export function membersHtml(owner: string, members: string[], me: string, info: (id: string) => string = () => ''): string {
   const isOwner = owner === me;
   return `
     <h2>👥 Farmers</h2>
     <p class="sub">Only these usernames can open and join this farm.</p>
     <ul class="members">
-      <li>${avatar(owner)} <span class="tag">👑 Owner</span></li>
-      ${members.map(m => `<li>${avatar(m)} ${isOwner ? `<button type="button" class="ghost small" data-remove="${esc(m)}">Remove</button>` : ''}</li>`).join('')}
+      <li>${avatar(owner)} <span class="tag">👑 Owner</span>${info(owner)}</li>
+      ${members.map(m => `<li>${avatar(m)}${info(m)} ${isOwner ? `<button type="button" class="ghost small" data-remove="${esc(m)}">Remove</button>` : ''}</li>`).join('')}
     </ul>
     ${isOwner ? `<form class="form inline" autocomplete="off">
       <input name="user" maxlength="16" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Friend's username">

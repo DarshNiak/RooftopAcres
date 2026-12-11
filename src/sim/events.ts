@@ -11,7 +11,7 @@ export type SimEvent =
   | { k: 'power'; vehicle: Id; on: boolean }
   | { k: 'bump'; vehicle: Id; strength: number }
   | { k: 'lower'; vehicle: Id; down: boolean }
-  | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number }
+  | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number; fin?: string }
   | { k: 'jobDone'; jobId: Id; fieldId: Id; tractor: Id }
   | { k: 'error'; by: string; text: string }
   | { k: 'stage'; fieldId: Id; state: string }
@@ -35,7 +35,9 @@ export type SimEvent =
   | { k: 'loaded'; vehicle: Id; good: GoodId; litres: number }
   | { k: 'delivered'; by: string; drop: string; good: GoodId; litres: number; coins: number; tip: number; stars: number; order?: string; xp: number }
   | { k: 'hired'; by: string; wage: number }
-  | { k: 'away'; by: string; summary: AwaySummary };
+  | { k: 'away'; by: string; summary: AwaySummary }
+  | { k: 'member'; by: string; user: string }
+  | { k: 'weekGoal'; reward: number; farmers: string[] };
 
 export const simEvents: SimEvent[] = [];
 export function emit(e: SimEvent) { simEvents.push(e); }

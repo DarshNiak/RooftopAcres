@@ -145,6 +145,27 @@ Milestone **M6 (save system)** — close the game any time; the farm carries on 
   slowing for headland turns, backing up a little to reach a point beside them).
 - Saves stay format v6; the migrations scaffold (`src/save/migrate.ts`) upgrades any older save on open or import.
 
+Milestone **M7 (together while apart)** — friends who play at different times feel each other on the farm:
+- **Farm journal** (📖 by the camera button, badge = friends' news + gifts waiting): who did what, grouped by day,
+  with each farmer in their colour and filter chips per farmer. **Hand-offs** link the steps of one field
+  (🔗 vortex ploughed → hsay sowed → you harvested). Tap 🙏 on a friend's line to say thanks; it shows up for them.
+- **"While you were away…"** now lists friends' news (thanks and gifts for you first, then harvests, goals and sales)
+  and the coins the farm earned. **🔁 Replay** plays a short ghost time-lapse of friends' machines driving their
+  routes since you last looked (6–15 s, name tags in their colour, a caption of what they did; Skip any time).
+- **Notice board**: short notes, optionally pinned to a field (📌 on its sign and its field card). Friends can
+  "I'll do it", then ✓ done (which thanks the writer's note automatically) or remove.
+- **Gifts**: a free flower once a day, or goods from storage, left on the porch for one friend; unwrapping puts
+  goods back in storage. Waiting gifts stand as little crates in front of the farmhouse.
+- **Keepsakes** (☰ → Farmers): each farmer picks a mug, cap, guitar, kite… that stands on the porch on a ring in
+  their colour and glows softly if they played in the last day. Farmers list shows "played today" too.
+- **Traces**: field signs say who sowed it and when ("🌱 hsay · D3", growth bar, ✨ ready); soil is faintly tinted in
+  the colour of whoever worked it last.
+- **Shared weekly farm goal** (odd weeks sell N litres, even weeks work N hectares, sized to the farm) with a bar
+  showing each farmer's share; the reward goes to the farm when it fills.
+- **Optional notifications** (☰ → Settings, off by default): field ready, freight paid, goal reached, hired job done,
+  friends' news — only while the game is open in a background tab.
+- Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
+
 ## Develop
 ```bash
 npm install
@@ -163,10 +184,13 @@ npm run e2e:full   # same with real 3D rendering + screenshots in test-results/ 
   and M5.9 progression (`tests/progression.test.ts`: no level locks, farm-value loans, goals and suggestions,
   farm-shaped tasks and orders, milestones, the v4 → v5 save migration) and the M6 save system
   (`tests/saves.test.ts`: catch-up cap, ripening, jobs, trucks, half upkeep, speed and determinism; revisions,
-  lineage and backups; opening a damaged save; restore; newer / older / forked copies; `.farm` files; imports).
+  lineage and backups; opening a damaged save; restore; newer / older / forked copies; `.farm` files; imports)
+  and M7 (`tests/presence.test.ts`: two-farmer journal and hand-offs, relay lines, thanks, notice board, gifts,
+  keepsakes, the weekly goal, the log bound, the v6 → v7 migration).
 - **The browser smoke test** (`tests/e2e/smoke.cjs`) checks the UI only: login and careers, field card and
   confirm sheet, every sheet (and no 🔒 level buttons in Shop/Land), pinning a goal and the goal pill, drive mode (wheel, pedals, cruise, hide, exit), ☰ Saves & backups and
-  export, My farms import / storage note, a 5-hour absence shows the "While you were away" card, reload restores the career,
+  export, My farms import / storage note, a keepsake from ☰ → Farmers, the journal, a 5-hour absence shows the "While you were away" card with a friend's
+  news (and not twice), reload restores the career,
   no console errors. Game time is fast-forwarded with `window.ra.step(n)` instead of waited for.
 - **`?test` mode** (add `?test` to the URL): no shadows, grass carpet or crop shells, tiny resolution and at
   most ~2 rendered frames a second; the sim, HUD and input run normally. `SHOTS=1` saves screenshots.

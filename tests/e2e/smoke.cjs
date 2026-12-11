@@ -233,7 +233,24 @@ async function run(browser, r) {
     await page.fill('.sheet input', 'Vortex');
     await page.click('.sheet button[type=submit]');
     await page.waitForFunction(() => window.ra.state.members.join() === 'vortex');
+    // M7: pick my keepsake for the porch
+    await page.click('[data-keep=mug]');
+    check(await page.waitForFunction(() => window.ra.state.presence.keepsakes[window.ra.me] === 'mug', null, { timeout: 5000 }).then(() => true, () => false), 'keepsake picked (☰ → Farmers)');
     await page.click('[data-k2=back]');
+    // M7: the journal opens and shows my own lines
+    await page.click('[data-k=close]').catch(() => {});
+    await page.click('.journalbtn');
+    check(await page.waitForSelector('.panel .journal', { timeout: 5000 }).then(() => true, () => false), 'farm journal opens');
+    await page.click('.panel .close');
+    // M7: while I'm away, Vortex leaves a note and a flower for me
+    await page.evaluate(async () => {
+      const ra = window.ra;
+      await ra.command({ type: 'hello', by: 'vortex', now: Date.now() - 3600e3 });
+      await ra.command({ type: 'note', by: 'vortex', text: 'Barley next?' });
+      await ra.command({ type: 'gift', by: 'vortex', to: ra.me });
+      ra.step(2);
+    });
+    await openMenu();
     await page.click('[data-k=home]');
     await page.waitForSelector('.career');
     check(await page.textContent('.career h3') === 'Sunny Acres', 'career listed');
@@ -252,15 +269,20 @@ async function run(browser, r) {
     }));
     await page.click('[data-play]');
     await page.waitForSelector('canvas.world');
-    check(await page.waitForSelector('.away', { timeout: 5000 }).then(() => true, () => false), 'while-you-were-away card');
+    check(await page.waitForSelector('.away', { timeout: 8000 }).then(() => true, () => false), 'while-you-were-away card');
+    check(/vortex/i.test(await page.textContent('.away')), 'welcome card lists a friend\'s news');
     check(await page.evaluate(() => window.ra.state.clock.day) === day0 + 3, 'catch-up: 3 game days passed (capped)');
     if (SHOTS) await page.waitForTimeout(2000);
     await shot('away');
     await page.click('.away [data-k=ok]');
+    // friends' news is marked read (and saved) when the card closes, so it isn't shown twice
+    check(await page.waitForFunction(() => { const p = window.ra.state.presence; return p.seen[window.ra.me] >= p.seq; }, null, { timeout: 5000 }).then(() => true, () => false), 'news marked read');
+    await page.waitForTimeout(500);
     await page.reload();
     await page.waitForSelector('canvas.world');
     check(await page.evaluate(() => window.ra.state.name) === 'Sunny Acres', 'reload restores the career');
     check(await page.evaluate(() => window.ra.state.fields.find(f => f.num === 1).state) === 'PLOUGHED', 'progress saved');
+    check(await page.$('.away') === null, 'no welcome card twice');
     await closeDaily();
 
     // ---- other users

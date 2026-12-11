@@ -8,6 +8,7 @@
 import { dailyUpkeep, morningBills } from './economy';
 import { emit, simEvents } from './events';
 import { tickGrowth } from './growth';
+import { record } from './presence';
 import { tickJobs } from './jobs';
 import { dailyMarket, tickTrucks } from './market';
 import type { FarmerId, GameState } from './state';
@@ -97,7 +98,9 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
     sold, upkeep, interest, coins: s.money - money0,
     milestones: (s.milestones ?? []).slice(nMilestones).map(r => r.id),
   };
+  // the journal keeps what happened (credited to whoever started it); the screen gets
   // one calm "while you were away" instead of a burst of toasts and sounds
+  record(s, simEvents, mark, true);
   simEvents.splice(mark);
   emit({ k: 'away', by, summary });
   return null;

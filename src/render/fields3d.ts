@@ -77,7 +77,7 @@ function lookFor(v: FieldView): Look {
 
 interface FieldObj {
   num: number; soil: Mesh; shell: Mesh; mask: DataTexture; cols: number; rows: number;
-  key: string; base: CanvasTexture | null; pend: CanvasTexture | null;
+  key: string; tint?: string; base: CanvasTexture | null; pend: CanvasTexture | null;
   su: Record<string, { value: any }>; gu: Record<string, { value: any }>;
 }
 
@@ -212,6 +212,13 @@ export class Fields3D {
       o.su.uMaxH.value = Math.max(a.h, b.h);
       o.shell.visible = o.su.uMaxH.value > 0;
       if (!v.pending) { o.mask.image.data!.fill(0); o.mask.needsUpdate = true; }
+    }
+    // the soil keeps a faint (8 %) trace of the colour of whoever last worked it (§17.2)
+    if (v.tint !== o.tint) {
+      o.tint = v.tint;
+      const m = o.soil.material as MeshLambertMaterial;
+      m.color.set('#ffffff');
+      if (v.tint) m.color.lerp(new Color(v.tint), 0.08);
     }
     // mask from the job (full refresh is cheap: one byte per 1 × 1 m cell)
     if (v.mask) {

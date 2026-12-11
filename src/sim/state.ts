@@ -12,7 +12,7 @@ import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 
-export const FORMAT_VERSION = 6;
+export const FORMAT_VERSION = 7;
 
 export type Id = number;
 export type FarmerId = string;
@@ -84,6 +84,8 @@ export interface Job {
 
 export type Difficulty = 'relaxed' | 'standard' | 'tough';
 
+import type { Presence } from './presence';
+
 export interface GameState {
   formatVersion: number;
   farmId: string;
@@ -127,6 +129,8 @@ export interface GameState {
   event?: MarketEvent;
   /** delivery orders on the board: one each for the Mill, the Co-op and town (§10.1) */
   orders: Order[];
+  /** presence (§17, M7): journal, drive tracks, notes, gifts, keepsakes, weekly goal */
+  presence: Presence;
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }
@@ -170,6 +174,7 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
     finance: { days: [], life: { in: 0, out: 0 } },
     daily: {},
     orders: [],
+    presence: { seq: 0, wall: 0, log: [], tracks: [], seen: {}, played: {}, keepsakes: {}, notes: [], gifts: [], flowers: {} },
   };
   for (const d of FIELDS) {
     const growing = d.startState.startsWith('GROW');

@@ -11,6 +11,8 @@ import { deliver, loadTrailer } from './deliveries';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
+import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
+import { emit } from './events';
 import { driveInput, enterDrive, exitDrive, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
@@ -43,7 +45,16 @@ export type Command =
   | { type: 'claimChest'; by: FarmerId }
   // delivery runs (§1a.5)
   | { type: 'loadTrailer'; by: FarmerId; vehicle: number; good: GoodId }
-  | { type: 'deliver'; by: FarmerId; vehicle: number };
+  | { type: 'deliver'; by: FarmerId; vehicle: number }
+  // presence (§17, M7)
+  | { type: 'hello'; by: FarmerId; now: number }
+  | { type: 'seen'; by: FarmerId; upTo: number }
+  | { type: 'thanks'; by: FarmerId; ref: number }
+  | { type: 'keepsake'; by: FarmerId; item: string }
+  | { type: 'note'; by: FarmerId; text: string; field?: number }
+  | { type: 'noteAct'; by: FarmerId; id: number; act: 'claim' | 'done' | 'remove' }
+  | { type: 'gift'; by: FarmerId; to: FarmerId; good?: GoodId; litres?: number }
+  | { type: 'openGift'; by: FarmerId; id: number };
 
 export const USER_RE = /^[a-z0-9_]{3,16}$/;
 
@@ -56,6 +67,7 @@ export function apply(s: GameState, c: Command): string | null {
       if (u === s.owner || s.members.includes(u)) return `${u} is already on this farm`;
       if (s.members.length >= 15) return 'A farm can have up to 16 farmers';
       s.members.push(u);
+      emit({ k: 'member', by: c.by, user: u });
       return null;
     }
     case 'removeMember': {
@@ -97,5 +109,13 @@ export function apply(s: GameState, c: Command): string | null {
     case 'claimChest': return claimChest(s, c.by);
     case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);
     case 'deliver': return deliver(s, c.by, c.vehicle);
+    case 'hello': return hello(s, c.by, c.now);
+    case 'seen': return seen(s, c.by, c.upTo);
+    case 'thanks': return thanks(s, c.by, c.ref);
+    case 'keepsake': return setKeepsake(s, c.by, c.item);
+    case 'note': return addNote(s, c.by, c.text, c.field);
+    case 'noteAct': return noteAction(s, c.by, c.id, c.act);
+    case 'gift': return giveGift(s, c.by, c.to, c.good, c.litres);
+    case 'openGift': return openGift(s, c.by, c.id);
   }
 }

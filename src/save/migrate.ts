@@ -58,6 +58,10 @@ const STEPS: Record<number, (s: any) => void> = {
       if (typeof j.swept === 'number') j.swept *= 4;
     }
   },
+  // v6 → v7 (M7): presence — the journal starts empty; nothing older is invented
+  6: s => {
+    s.presence = { seq: 0, wall: 0, log: [], tracks: [], seen: {}, played: {}, keepsakes: {}, notes: [], gifts: [], flowers: {} };
+  },
 };
 
 export function migrate(state: any): GameState {

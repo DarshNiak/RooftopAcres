@@ -408,3 +408,65 @@ body.drive-noctl .dhint { bottom: calc(28px + var(--safe-b)); }
 .career-actions button.danger { background: #E8735A; color: #fff; }
 .reconcile .choice button { text-align: left; line-height: 1.4; }
 .reconcile .choice small { display: block; font-weight: 600; opacity: 0.8; }
+
+/* M7 · presence: journal, notice board, gifts, weekly goal */
+.journalbtn { position: relative; }
+.journalbtn.news::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+  background: var(--coral); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; border: 2px solid var(--panel); }
+.panel .tabs { display: flex; gap: 6px; margin: 8px 0 10px; overflow-x: auto; }
+.panel .tabs .tab { flex: 1 0 auto; min-height: 38px; border-radius: 19px; font-size: 13px; padding: 4px 12px; }
+.panel .tabs .tab.on { background: var(--green); color: #fff; }
+.panel .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.panel .chip { min-height: 32px; padding: 3px 10px; border-radius: 16px; font-size: 13px; }
+.panel .chip.on { background: #E7F5DD; border-color: var(--green); }
+.journal { list-style: none; margin: 4px 0 10px; padding: 0; }
+.journal li { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px dashed #0001; font-size: 14px; line-height: 1.35; user-select: text; -webkit-user-select: text; }
+.journal li.day { font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .6; border: none; padding-top: 12px; }
+.journal li.new { background: #FFF1C9; border-radius: 10px; }
+.journal li.handoff { font-size: 13px; padding: 4px 10px 8px 34px; color: #6A5440; }
+.journal .ji { flex: none; width: 24px; text-align: center; font-size: 17px; }
+.journal .jt { flex: 1; min-width: 0; }
+.journal .jt small { display: block; opacity: .6; font-size: 12px; }
+.journal .who { font-weight: 800; }
+.journal .thx { flex: none; min-height: 34px; min-width: 40px; padding: 2px 8px; border-radius: 17px; font-size: 16px; }
+.journal .thx.done { opacity: .45; border: none; background: none; }
+.journal .nbtn { display: flex; gap: 6px; flex: none; }
+.journal .nbtn button, .journal .giftcard button { min-height: 34px; padding: 2px 10px; font-size: 13px; }
+.journal .x { flex: none; border: none; background: none; min-height: 30px; font-size: 14px; opacity: .5; }
+.journal .notecard.done { opacity: .6; }
+.panel .pinned { display: block; width: 100%; text-align: left; margin: 0 0 6px; background: #FFF1C9; font-size: 14px; }
+.noteform, .giftform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+.noteform input { flex: 1 1 180px; min-height: 40px; border-radius: 10px; border: 2px solid #0002; padding: 0 10px; font: inherit; }
+.noteform select, .giftform select, .giftform input { min-height: 40px; border-radius: 10px; border: 2px solid #0002; padding: 0 6px; font: inherit; background: #fff; }
+.giftform input { width: 90px; }
+.weekgoal { background: #fff; border: 2px solid #0001; border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
+.weekgoal.done { background: #E7F5DD; }
+.weekgoal p { margin: 4px 0; font-size: 14px; }
+.weekgoal .wg-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.weekgoal .wg-bar { display: flex; height: 12px; border-radius: 6px; background: #0001; overflow: hidden; margin: 6px 0; }
+.weekgoal .wg-bar span { height: 100%; }
+.weekgoal .wg-who { font-size: 13px; }
+.away .sub .who { font-weight: 800; }
+.away .actions { display: flex; gap: 8px; justify-content: center; margin: 0 0 10px; }
+.away .actions:empty { display: none; }
+.replay { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+.replay::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 120px 40px rgba(40, 30, 60, .45); }
+.replay-title { position: absolute; top: calc(var(--safe-t) + 16px); left: 50%; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--outline);
+  border-radius: 18px; padding: 6px 16px; font-weight: 800; font-size: 17px; white-space: nowrap; }
+.replay-cap { position: absolute; top: calc(var(--safe-t) + 64px); left: 50%; transform: translateX(-50%); max-width: min(92vw, 520px); text-align: center;
+  background: rgba(255, 247, 230, .94); border-radius: 14px; padding: 6px 12px; font-size: 14px; }
+.replay-cap:empty { display: none; }
+.replay-cap.pop { animation: capPop .4s ease; }
+@keyframes capPop { from { transform: translate(-50%, 6px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.replay-who { position: absolute; bottom: calc(var(--safe-b) + 84px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+.replay-who span { background: var(--c, #fff); color: #fff; font-weight: 800; border-radius: 12px; padding: 3px 10px; font-size: 13px; border: 2px solid #fff; }
+.replay-skip { position: absolute; bottom: calc(var(--safe-b) + 24px); left: 50%; transform: translateX(-50%); pointer-events: auto; min-width: 140px; }
+.ghosttag { position: absolute; left: 0; top: 0; background: var(--c); color: #fff; font-weight: 800; font-size: 12px; padding: 2px 8px; border-radius: 10px;
+  border: 2px solid #fff; white-space: nowrap; box-shadow: 0 2px 6px #0003; }
+.who, .wg-who b, .away .sub b { filter: brightness(.78) saturate(1.3); }
+body.replaying .hud > :not(.replay) { visibility: hidden; }
+.members .minfo { margin-left: 6px; font-size: 16px; }
+.members .minfo small { font-size: 12px; opacity: .65; }
+.keeps { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.keeps .chip { min-height: 36px; padding: 3px 10px; border-radius: 18px; font-size: 13px; }
+.keeps .chip.on { background: var(--green); color: #fff; }

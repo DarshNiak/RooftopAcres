@@ -4,6 +4,10 @@ import { Accounts } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, openFarm, restoreBackup } from './save/session';
 import { shareOrDownload } from './ui/files';
+import { Replay, replayPlan, type ReplayPlan } from './ui/replay';
+import { unseen } from './sim/presence';
+import { notify } from './ui/notify';
+import type { AwaySummary } from './sim/catchup';
 import { createFarm, type GameState } from './sim/state';
 import { step } from './sim/tick';
 import type { Command } from './sim/commands';
@@ -127,7 +131,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   const saveTimer = setInterval(save, 10_000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void save(); });
   window.addEventListener('pagehide', () => void save());
-  const stopSaving = async () => { clearInterval(saveTimer); await save(); stopped = true; await saver.flush(); };
+  const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; await saver.flush(); };
   const leave = async (logout: boolean) => {
     await stopSaving();
     stopEngines(); setMusicMode('off');
@@ -184,7 +188,29 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   app.append(hud.root);
   const command = (c: Command) => new Promise<string | null>(done => pending.push({ c, done }));
   // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
+  // presence (§17): tell the farm who is here and what time it is, now and every minute
+  void command({ type: 'hello', by: me, now: Date.now() });
+  const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now() }); }, 60_000);
   if (!opts.fresh) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
+  // ---- "While you were away…" (§17.1): the farm's own catch-up plus friends' news, with a
+  // ghost replay of their driving when there is some. Shown once just after opening.
+  let welcoming = !opts.fresh;
+  let awaySum: AwaySummary | undefined;
+  let replay: Replay | null = null;
+  const play = (plan: ReplayPlan, then: () => void) => {
+    replay = new Replay(world, plan, me, () => { replay = null; then(); });
+    hud.root.append(replay.root);
+  };
+  const showWelcome = (sum?: AwaySummary) => {
+    const news = unseen(state, me);
+    if (!sum && !news.length) return;
+    const plan = replayPlan(state, me, news);
+    const friends = [...new Set(news.map(e => e.who))];
+    if (friends.length) notify(`🌻 ${state.name}`, `${friends.slice(0, 3).join(', ')} ${friends.length > 1 ? 'were' : 'was'} on the farm while you were away`, 'news');
+    const card = () => hud.welcome({ summary: sum, news, replay: plan ? () => play(plan, card) : undefined, onClose: () => void hud.markSeen().then(read => { if (read) void save(); }) });
+    if (plan) play(plan, card); else card();
+  };
+  if (welcoming) setTimeout(() => { welcoming = false; if (!stopped) showWelcome(awaySum); }, 500);
   if (opts.restored) {
     setTimeout(() => hud.toast('💾 The last save was damaged — your farm was restored from its latest backup'), 1200);
     void save();
@@ -267,7 +293,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         if (!f) continue;
         world.invalidateFields(f.rect);
         const who = e.by === me ? '' : ` by ${e.by}`;
-        if (e.kind !== 'harvest') hud.toast(`Field ${f.num} ${e.kind === 'plough' ? 'ploughed' : e.kind === 'cultivate' ? 'cultivated' : 'sown'}${who} ${e.perfect ? '✨ Perfect!' : '✅'}`);
+        const did = e.kind === 'plough' ? 'ploughed' : e.kind === 'cultivate' ? 'cultivated' : e.kind === 'sow' ? 'sown' : 'harvested';
+        if (e.kind !== 'harvest') hud.toast(`Field ${f.num} ${did}${who} ${e.perfect ? '✨ Perfect!' : '✅'}`);
+        if (!e.hand) notify('🚜 Hired work done', `Field ${f.num} ${did}${who}`, `done${f.num}`);
         hud.refresh(true);
       } else if (e.k === 'jobDone') {
         const t = state.vehicles.find(v => v.id === e.tractor);
@@ -279,7 +307,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       else if (e.k === 'stage') {
         const f = state.fields.find(f => f.id === e.fieldId);
         if (f) world.invalidateFields(f.rect);
-        if (f && e.state === 'READY') hud.toast(`Field ${f.num} is ready to harvest ✨`);
+        if (f && e.state === 'READY') { hud.toast(`Field ${f.num} is ready to harvest ✨`); notify('🌾 Ready to harvest', `Field ${f.num} on ${state.name} is ripe`, `ready${f.num}`); }
         hud.refresh(true);
       } else if (e.k === 'harvested') {
         const f = state.fields.find(f => f.id === e.fieldId);
@@ -287,13 +315,14 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         if (e.fee) hud.toast(`Bill kept ${fmt(e.fee)} L as his fee 🤝`);
       } else if (e.k === 'full') hud.toast('Tank full! Off to the silo 🏚️');
       else if (e.k === 'overflow') hud.toast(`Silo full — sold ${fmt(e.litres)} L extra for ${fmt(e.coins)} coins`);
-      else if (e.k === 'sold') { hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
+      else if (e.k === 'sold') { notify('🚚 Valley Freight paid', `+${fmt(e.coins)} for ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`, 'sold'); hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
       else if (e.k === 'truck') hud.update();
       else if (e.k === 'reputation' || e.k === 'goal') hud.update();
-      else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) hud.away(e.summary); void save(); }
+      else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) { if (welcoming) awaySum = e.summary; else showWelcome(e.summary); } void save(); }
+      else if (e.k === 'weekGoal') { notify('🏅 Weekly farm goal reached!', `+${fmt(e.reward)} for everyone on ${state.name}`, 'week'); hud.toast(`🏅 Weekly farm goal reached! +${fmt(e.reward)} for everyone`); hud.update(); void save(); }
       else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
       else if (e.k === 'newDay') { hud.update(); hud.refresh(true); }
-      else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active) hud.openPanel('farm'); }, 900); }
+      else if (e.k === 'daily' && e.by === me) { hud.update(); setTimeout(() => { if (!drive.active && !replay && !document.querySelector('.away')) hud.openPanel('farm'); }, 900); }
       else if ((e.k === 'taskDone' || e.k === 'chestReady' || e.k === 'chest' || e.k === 'bills' || e.k === 'bought' || e.k === 'soldMachine')) { hud.update(); hud.refresh(true); if (e.k !== 'bills') void save(); }
     }
   };
@@ -346,6 +375,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
       drive.update(dt);
+      replay?.update(dt);
       if (world.dirty) world.render();
     }
     requestAnimationFrame(frame);
@@ -356,7 +386,10 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   document.addEventListener('visibilitychange', () => {
     last = performance.now(); acc = 0;
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && !stopped) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
+    if (hiddenAt && !stopped) {
+      void command({ type: 'hello', by: me, now: Date.now() });
+      void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - hiddenAt) });
+    }
     hiddenAt = 0;
   });
 

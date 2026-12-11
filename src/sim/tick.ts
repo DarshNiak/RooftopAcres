@@ -6,7 +6,8 @@ import { tickJobs } from './jobs';
 import { tickManual } from './manual';
 import { tickGrowth } from './growth';
 import { dailyMarket, tickTrucks } from './market';
-import { emit } from './events';
+import { emit, simEvents } from './events';
+import { record, sampleTracks } from './presence';
 import { morningBills } from './economy';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
@@ -18,6 +19,7 @@ export const MINUTES_PER_DAY = 1440;
 
 /** Advance one tick. Returns one error (or null) per command, in order. */
 export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
+  const mark = simEvents.length;
   const results = cmds.map(c => apply(s, c));
   s.tick++;
   tickJobs(s, TICK_SECONDS * s.settings.timeSpeed);
@@ -38,5 +40,8 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
     // 06:00: upkeep, and interest at the start of each season (§9.4/§9.5)
     if (before < 360 && s.clock.minute >= 360) morningBills(s);
   }
+  // presence (§17): journal lines from this step's events, and where farmers drove
+  record(s, simEvents, mark);
+  sampleTracks(s);
   return results;
 }

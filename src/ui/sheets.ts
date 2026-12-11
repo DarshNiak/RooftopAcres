@@ -26,7 +26,7 @@ export interface SheetActions {
   showField(num: number): void;
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
-  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders', arg?: string): void;
+  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal', arg?: string): void;
   sound(name: 'kaching' | 'error' | 'coin'): void;
 }
 
@@ -75,7 +75,7 @@ function wirePins(el: HTMLElement, state: () => GameState, me: string, act: Shee
   }));
 }
 
-const head = (title: string, sub: string) => `<div class="card-head"><div><h2>${title}</h2><p class="sub">${sub}</p></div><button class="icon-btn close" aria-label="Close">✕</button></div>`;
+export const head = (title: string, sub: string) => `<div class="card-head"><div><h2>${title}</h2><p class="sub">${sub}</p></div><button class="icon-btn close" aria-label="Close">✕</button></div>`;
 
 // ------------------------------------------------------------------ shop
 type ShopTab = 'tractor' | 'harvester' | 'implement' | 'trailer';

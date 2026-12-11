@@ -362,8 +362,8 @@ function finishHand(s: GameState, job: Job, v: Vehicle, t: Vehicle, f: Field) {
   addXp(s, xp);
   s.jobs.splice(s.jobs.indexOf(job), 1);
   t.lowered = false;
-  emit({ k: 'fieldDone', fieldId: f.id, kind: job.kind, perfect, by: job.startedBy, hand: true, xp });
   const who = v.drive?.by ?? job.by;
+  emit({ k: 'fieldDone', fieldId: f.id, kind: job.kind, perfect, by: job.startedBy, hand: true, xp, fin: who });
   noteStat(s, who, 'handJobs');
   if (perfect) noteStat(s, who, 'perfects');
   dailyProgress(s, who, job.kind === 'sow' ? 'handSow' : job.kind === 'harvest' ? 'handHarvest' : 'handTill');

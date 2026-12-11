@@ -9,6 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
+import { Keepsakes3D } from './keepsakes3d';
 import { Fx } from './fx';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
@@ -35,6 +36,8 @@ export interface FieldView {
   farmColour: string; cropGreen: string; cropRipe: string; cropRipeDark: string;
   /** while a job works the field: what covered cells look like, and which are covered */
   pending?: FieldView; mask?: number[];
+  /** colour of the farmer who last worked it: the soil carries a faint trace of them (§17.2) */
+  tint?: string;
 }
 
 function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop']): FieldView {
@@ -46,6 +49,7 @@ function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop
 }
 export function fieldView(s: GameState, f: Field): FieldView {
   const v = view(f, s, f.state, f.crop);
+  if (f.owned && f.lastWorkedBy) v.tint = colourFor(f.lastWorkedBy);
   // covered cells show the result while the job is on the field (incl. a harvester's silo trips)
   const job = s.jobs.find(j => j.fieldId === f.id && !j.finished && (j.phase === 'work' || j.phase === 'manual' || (j.covered > 0 && (j.phase === 'toSilo' || j.phase === 'unload' || j.phase === 'return'))));
   if (job) {
@@ -78,6 +82,7 @@ export class WorldRenderer {
   private fields: Fields3D;
   private props: Props3D;
   private particles: Particles3D;
+  private keep: Keepsakes3D;
   private vobjs = new Map<number, VehicleObj>();
   /** per machine: where its ground roughness was last looked up (refreshed every couple of metres) */
   private rough = new Map<number, { x: number; y: number; r: number }>();
@@ -133,6 +138,7 @@ export class WorldRenderer {
     this.fields = new Fields3D(this.scene);
     this.props = new Props3D(this.scene, mobile);
     this.particles = new Particles3D(this.scene);
+    this.keep = new Keepsakes3D(this.scene);
     this.scene.add(this.ring);
     const fm = new MeshBasicMaterial({ color: '#FFF7E6', transparent: true, opacity: 0.95, depthWrite: false });
     for (let i = 0; i < 4; i++) this.fieldFrame.add(new Mesh(new BoxGeometry(1, 1, 1), fm));
@@ -286,6 +292,7 @@ export class WorldRenderer {
     // low chase camera looks across the crop: fewer shell layers, far less overdraw
     this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
+    this.keep.sync(s, Date.now());
 
     // vehicles
     const seen = new Set<number>();
@@ -352,8 +359,21 @@ export class WorldRenderer {
       if (d > cam.dist * 3.2) continue;
       const [sx, sy] = cam.toScreen(cx, cy, 1);
       if (sx < -60 || sy < -30 || sx > cam.W + 60 || sy > cam.H + 30) continue;
-      const text = f.owned ? `F${f.num} · Ours` : cam.zoom >= 0.8 ? `F${f.num} · ${fmt(f.price)}` : `F${f.num}`;
-      pill(ctx, sx, sy, text, f.owned ? s.flag.colour : PAL.outline, fs);
+      // field sign (§17.2): who sowed it and when, and how far it has grown
+      const ready = f.state === 'READY' || f.state === 'GRASS_READY';
+      const growing = f.owned && !!f.crop && !ready && f.growth < 1 && f.state.startsWith('GROW');
+      const near = cam.zoom >= 0.8;
+      const text = !f.owned ? (near ? `F${f.num} · ${fmt(f.price)}` : `F${f.num}`)
+        : ready ? `F${f.num} · ✨ ready`
+        : near && f.sownBy && growing ? `F${f.num} · 🌱 ${f.sownBy} · D${f.sownDay}`
+        : `F${f.num} · Ours`;
+      const noted = f.owned && s.presence?.notes.some(n => !n.done && n.field === f.num);
+      pill(ctx, sx, sy, noted ? `📌 ${text}` : text, f.owned ? (f.sownBy && growing ? colourFor(f.sownBy) : s.flag.colour) : PAL.outline, fs);
+      if (growing && near) {
+        const w = Math.max(36, ctx.measureText(text).width * 0.6), y = sy + fs * 1.15;
+        ctx.fillStyle = 'rgba(255,247,230,0.94)'; ctx.beginPath(); ctx.roundRect(sx - w / 2, y - 3, w, 6, 3); ctx.fill();
+        ctx.fillStyle = '#5BAA45'; ctx.beginPath(); ctx.roundRect(sx - w / 2, y - 3, w * Math.max(0.05, f.growth), 6, 3); ctx.fill();
+      }
     }
     if (cam.zoom < 1.6) {
       ctx.font = `800 ${fs + 1}px -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -365,6 +385,17 @@ export class WorldRenderer {
         ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(62,47,34,0.85)'; ctx.lineJoin = 'round'; ctx.strokeText(p.name, sx, sy);
         ctx.fillStyle = '#FFF7E6'; ctx.fillText(p.name, sx, sy);
       }
+    }
+    // whose keepsake is whose, close up on the porch (§17.2)
+    if (cam.zoom >= 2) for (const k of this.keep.spots) {
+      if (!cam.inFront(k.x, k.y, 1.6)) continue;
+      const [x, y] = cam.toScreen(k.x, k.y, 1.8);
+      if (x < -40 || y < -20 || x > cam.W + 40 || y > cam.H + 20) continue;
+      ctx.font = `700 11px -apple-system, "Segoe UI", Roboto, sans-serif`;
+      const label = k.recent ? `${k.who} ✨` : k.who;
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = colourFor(k.who); ctx.beginPath(); ctx.roundRect(x - w / 2, y - 8, w, 16, 8); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(label, x, y + 0.5);
     }
     // name tags and tank gauges
     ctx.font = `700 ${Math.round(Math.max(10, Math.min(13, 8 + cam.zoom * 2)))}px -apple-system, "Segoe UI", Roboto, sans-serif`;

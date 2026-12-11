@@ -9,10 +9,10 @@ import { goalBought } from './goals';
 import { noteStat } from './milestones';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones';
+export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals';
 export const CAT_NAME: Record<Cat, string> = {
   sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
-  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones',
+  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
 export const BOOK_DAYS = 24;
