@@ -160,6 +160,8 @@ export interface GameState {
   book?: BookRec[];
   /** farmhouse upgrades bought (0 = the starting cottage), M12 */
   house?: number;
+  /** decoration ids bought (M12) */
+  decor?: string[];
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }

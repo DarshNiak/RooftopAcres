@@ -1,3 +1,4 @@
+import { DECOR_BY_ID } from '../data/decor';
 import { HOUSE_TIERS } from '../data/house';
 // Production (§12, M10): buy a plant, it turns raw goods into dearer ones by itself — also while the game
 // is closed. Everything is a command or part of the clock; nothing here uses real time.
@@ -93,6 +94,17 @@ export function upgradeHouse(s: GameState, by: FarmerId): string | null {
   if (err) return err;
   s.house = n + 1;
   emit({ k: 'plantBuilt', plant: 'house', by });
+  checkMilestones(s, by);
+  return null;
+}
+export function buyDecor(s: GameState, by: FarmerId, id: string): string | null {
+  const d = DECOR_BY_ID[id];
+  if (!d) return 'Unknown decoration';
+  if (s.decor?.includes(id)) return `We already have the ${d.name.toLowerCase()}`;
+  const err = spend(s, 'decor', d.cost);
+  if (err) return err;
+  (s.decor ??= []).push(id);
+  emit({ k: 'plantBuilt', plant: 'decor', by });
   checkMilestones(s, by);
   return null;
 }

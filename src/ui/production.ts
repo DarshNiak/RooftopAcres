@@ -1,5 +1,6 @@
 // The production sheet (§12, M10): build processing plants, pick recipes, watch batches, sell what they make.
 import { CELLAR_COST, CELLAR_STEP, SHOP_COST, MADE, MADE_IDS, PLANTS, PLANT_IDS, UPGRADE_SHARE, type PlantId } from '../data/production';
+import { DECOR } from '../data/decor';
 import { HOUSE_START, HOUSE_TIERS } from '../data/house';
 import { haveItem, madeRate, itemIcon, itemName, plantOf, type Plant } from '../sim/production';
 import type { GameState } from '../sim/state';
@@ -39,11 +40,17 @@ export function productionSheet(state: () => GameState, me: string, act: SheetAc
     const houseCard = `<div class="good shopitem pen ${hnext && s.money < hnext.cost ? 'saving' : ''}"><span class="mico">${hnow.icon}</span>
           <span class="name">Farmhouse: ${hnow.name}<small>${hnext ? `Next: ${hnext.name} — ${hnext.text}. The bank counts half of it as farm worth.` : 'The grandest house in the valley'}</small></span>
           ${!hnext ? '<span class="stamp">✔</span>' : confirm === 'house' ? '<button class="primary" data-act="house">Build it!</button>' : `<button class="${s.money < hnext.cost ? 'muted' : 'primary'}" data-act="ask" data-k="house" ${s.money < hnext.cost ? 'data-poor="1"' : ''}>${coin}${fmt(hnext.cost)}</button>`}</div>`;
+    const decorRows = DECOR.map(d => {
+      const own = s.decor?.includes(d.id), poor = s.money < d.cost;
+      return `<div class="good shopitem pen ${!own && poor ? 'saving' : ''}"><span class="mico">${d.icon}</span><span class="name">${d.name}<small>${d.text}</small></span>
+        ${own ? '<span class="stamp">✔</span>' : confirm === `decor:${d.id}` ? `<button class="primary" data-act="decor" data-p="${d.id}">Place it!</button>` : `<button class="${poor ? 'muted' : 'primary'}" data-act="ask" data-k="decor:${d.id}" ${poor ? 'data-poor="1"' : ''}>${coin}${fmt(d.cost)}</button>`}</div>`;
+    }).join('');
     return `${head('🏭 Production', `${coin}${fmt(s.money)} · sold ${coin}${fmt(s.production?.sold ?? 0)}`)}
       ${cards}
       ${cellar}
       ${shopCard}
       ${houseCard}
+      <h3>🌷 Yard decorations (${s.decor?.length ?? 0} / ${DECOR.length})</h3>${decorRows}
       ${stock ? `<h3>In the store</h3>${stock}` : ''}
       <p class="note">Plants take crops from the silo, animal goods from the pens, and run on their own while the farm is away. Every plant is optional. Turn on auto-sell to turn each batch straight into coins.</p>`;
   }, el => {
@@ -59,6 +66,7 @@ export function productionSheet(state: () => GameState, me: string, act: SheetAc
         if (b.dataset.poor) { act.toast('Not enough coins yet — sell some crops or take a loan 🏦'); act.sound('error'); return; }
         confirm = b.dataset.k!; panel.refresh(true); return;
       }
+      if (a === 'decor') return void run({ type: 'buyDecor', by: me, id: b.dataset.p! }, '🌷 Looks lovely!');
       if (a === 'house') return void run({ type: 'upgradeHouse', by: me }, '🏡 The farmhouse grows!');
       if (a === 'shop') return void run({ type: 'buyFarmShop', by: me }, '🏪 The Farm Shop is open!');
       if (a === 'cellar') return void run({ type: 'buyRootStore', by: me }, '🧅 Bigger root cellar!');

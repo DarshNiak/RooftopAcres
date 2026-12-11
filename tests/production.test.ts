@@ -1,3 +1,4 @@
+import { DECOR, DECOR_BY_ID } from '../src/data/decor';
 import { maxLoan } from '../src/sim/economy';
 import { MADE } from '../src/data/production';
 import { milestoneCoins } from '../src/sim/milestones';
@@ -123,5 +124,21 @@ describe('Farmhouse upgrades (M12)', () => {
     expect(s.house).toBe(3);
     expect(maxLoan(s)).toBeGreaterThan(l0);
     s.money = 10; expect(run({ ...s, house: 1 } as GameState, { type: 'upgradeHouse' })).toMatch(/Needs/);
+  });
+});
+
+describe('Decorations (M12)', () => {
+  it('each decoration is bought once, for its price, and counts for the Farm Book', () => {
+    const s = farm();
+    const a = s.money - milestoneCoins(s);
+    expect(run(s, { type: 'buyDecor', id: 'flowers' })).toBeNull();
+    expect(run(s, { type: 'buyDecor', id: 'flowers' })).toMatch(/already/);
+    expect(run(s, { type: 'buyDecor', id: 'nope' })).toMatch(/Unknown/);
+    expect(s.money - milestoneCoins(s)).toBe(a - DECOR_BY_ID.flowers.cost);
+    expect(s.book?.some(r => r.id === 'decor_1')).toBe(true);
+  });
+  it('spots are unique and inside the farmyard', () => {
+    expect(new Set(DECOR.map(d => `${d.x},${d.y}`)).size).toBe(DECOR.length);
+    for (const d of DECOR) { expect(d.x).toBeGreaterThan(476); expect(d.x).toBeLessThan(600); expect(d.y).toBeGreaterThan(640); expect(d.y).toBeLessThan(790); }
   });
 });
