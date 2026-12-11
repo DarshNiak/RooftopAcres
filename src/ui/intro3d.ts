@@ -8,6 +8,7 @@ import {
 } from 'three';
 import { VehicleObj } from '../render/vehicles3d';
 import { GAME_NAME } from '../config';
+import type { Vehicle } from '../sim/state';
 
 const DURATION = 8.2;           // seconds until the fade-out starts
 const FADE = 0.7;
@@ -101,6 +102,8 @@ function build(scene: Scene) {
   return { clouds, smoke, tractor };
 }
 
+const fakeTractor = { mode: 'driving', lowered: false } as unknown as Vehicle;
+
 function shade(hex: string, amt: number): string {
   const c = new Color(hex); c.offsetHSL(0, 0, amt); return `#${c.getHexString()}`;
 }
@@ -140,7 +143,7 @@ export function playIntro(parent: HTMLElement): Promise<void> {
     const dawn = new Color('#F6C9A0'), day = new Color('#A9DBF5');
     const sunLow = new Color('#FFB36B'), sunHigh = new Color('#FFF1D0');
 
-    let raf = 0, t0 = 0, ended = false;
+    let raf = 0, t0 = 0, lastNow = 0, ended = false;
     const finish = () => {
       if (ended) return; ended = true;
       cancelAnimationFrame(raf);
@@ -156,8 +159,8 @@ export function playIntro(parent: HTMLElement): Promise<void> {
 
     const frame = (now: number) => {
       if (ended) return;
-      if (!t0) t0 = now;
-      const t = (now - t0) / 1000;
+      if (!t0) { t0 = now; lastNow = now - 16; }
+      const t = (now - t0) / 1000, dt = Math.min(0.1, Math.max(0.001, (now - lastNow) / 1000)); lastNow = now;
       const u = ease(Math.min(1, t / DURATION));
       const sunUp = ease(Math.min(1, t / 6));
       cam.position.copy(bez(P[0], P[1], P[2], u));
@@ -176,8 +179,8 @@ export function playIntro(parent: HTMLElement): Promise<void> {
       });
       // the tractor drives left→right along the lane, a little rocking on its tyres
       const tx = lerp(-55, 14, Math.min(1, t / (DURATION + 1)));
-      w.tractor.root.position.set(tx, 0.05 + Math.sin(t * 9) * 0.02, 24);
-      w.tractor.root.rotation.set(0, 0, Math.sin(t * 7) * 0.006);   // models face +x, the way the lane runs
+      // VehicleObj.update places it and rolls the wheels with the distance travelled
+      w.tractor.update(fakeTractor, { x: tx, y: 24 }, { x: 1, y: 0 }, dt, 0, { x: 0, y: 0 });
       renderer.render(scene, cam);
       // title: fades in around 4 s, holds; the whole screen fades after DURATION
       root.style.setProperty('--title', String(Math.max(0, Math.min(1, (t - 3.8) / 1.3))));
