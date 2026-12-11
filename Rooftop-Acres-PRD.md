@@ -1401,6 +1401,8 @@ Each milestone: code + tests + Playwright check + commit.
 > **M12 step 4 built (v0.18.0):** Farm Shop = `production.shop` flag (60 000 coins, Plants tab); products sell at 1.05× list instead of 0.95×, auto-sell included. No save bump (optional field).
 >
 > **M12 step 5 built (v0.19.0):** `state.house` (0–3) with tiers in `src/data/house.ts`, command `upgradeHouse`, 3D in `src/render/house3d.ts`; half the spend counts in `farmValue` for the loan limit. Three steps rather than the five tiers sketched in §15.
+>
+> **M12 step 6 built (v0.20.0):** `state.decor` (ids), 11 decorations with fixed spots in `src/data/decor.ts`, command `buyDecor`, 3D in `src/render/decor3d.ts`; the golden Valley Legend sign (canvas texture with the farmers' names) stands by the gate once `legendDone`. Free placement is not built.
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 

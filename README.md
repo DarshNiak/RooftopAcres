@@ -169,6 +169,9 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M12, step 6 (decorations)**: eleven yard decorations in the Plants tab, plus a golden Valley Legend sign by the gate
+once the Legend is finished.
+
 Milestone **M12, step 5 (farmhouse upgrades)**: Plants tab → Farmhouse. Farmhouse, Big House and Manor each add something
 visible to the house in 3D, and the bank counts half of the spend as farm worth.
 

@@ -13,10 +13,10 @@ import { plantUpkeep } from './production';
 import { crewWages } from './workers';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'crew' | 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team' | 'house';
+export type Cat = 'crew' | 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team' | 'house' | 'decor';
 export const CAT_NAME: Record<Cat, string> = {
   crew: 'Hired hands', plants: 'Production', animals: 'Animals', sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
-  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', house: 'Farmhouse', team: 'Team jobs',
+  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', house: 'Farmhouse', decor: 'Decorations', team: 'Team jobs',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
 export const BOOK_DAYS = 24;
