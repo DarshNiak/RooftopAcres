@@ -34,6 +34,7 @@ export interface MilestoneDef {
 }
 
 const ownedFields = (s: GameState) => s.fields.filter(f => f.owned).length;
+const animalCount = (s: GameState) => (s.animals?.pens ?? []).reduce((n, p) => n + p.count, 0);
 const ownedMachines = (s: GameState) => s.vehicles.filter(v => v.model !== 'npc_truck' && v.model !== 'h_contract').length;
 
 export const MILESTONES: MilestoneDef[] = [
@@ -58,5 +59,11 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'fields5', icon: '🗺️', name: 'Five fields', text: 'Own five fields', coins: 600, done: s => ownedFields(s) >= 5 },
   { id: 'fields10', icon: '🗺️', name: 'Ten fields', text: 'Own ten fields', coins: 2000, title: 'Landholders', done: s => ownedFields(s) >= 10 },
   { id: 'fleet8', icon: '🏚️', name: 'A full shed', text: 'Own eight machines', coins: 600, done: s => ownedMachines(s) >= 8 },
+  // animals (M9): optional, so these only ever appear for farms that keep any
+  { id: 'first_animals', icon: '🐔', name: 'Animals on the farm', text: 'Welcomed our first animals', coins: 300, done: s => animalCount(s) >= 1 },
+  { id: 'first_name', icon: '✏️', name: 'A name of their own', text: 'Named an animal', coins: 100, done: (_, t) => (t.animalsNamed ?? 0) >= 1 },
+  { id: 'animal_care10', icon: '🧺', name: 'Daily rounds', text: 'Collected from the pens ten times', coins: 400, done: (_, t) => (t.animalCare ?? 0) >= 10 },
+  { id: 'all_pens', icon: '🐄', name: 'A full farmyard', text: 'Chickens, sheep, cows and pigs all live here', coins: 1500, title: 'Old MacDonald’s', done: s => (s.animals?.pens.filter(p => p.count > 0).length ?? 0) >= 4 },
+  { id: 'animals50', icon: '🐑', name: 'Fifty animals', text: 'Fifty animals on the farm', coins: 1000, done: s => animalCount(s) >= 50 },
 ];
 export const MILESTONE: Record<string, MilestoneDef> = Object.fromEntries(MILESTONES.map(m => [m.id, m]));

@@ -11,6 +11,7 @@ import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
 import { Keepsakes3D } from './keepsakes3d';
+import { Animals3D } from './animals3d';
 import { Fx } from './fx';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
@@ -84,6 +85,7 @@ export class WorldRenderer {
   private props: Props3D;
   private particles: Particles3D;
   private keep: Keepsakes3D;
+  private animals: Animals3D;
   private vobjs = new Map<number, VehicleObj>();
   /** per machine: where its ground roughness was last looked up (refreshed every couple of metres) */
   private rough = new Map<number, { x: number; y: number; r: number }>();
@@ -140,6 +142,7 @@ export class WorldRenderer {
     this.props = new Props3D(this.scene, mobile);
     this.particles = new Particles3D(this.scene);
     this.keep = new Keepsakes3D(this.scene);
+    this.animals = new Animals3D(this.scene);
     this.scene.add(this.ring);
     const fm = new MeshBasicMaterial({ color: '#FFF7E6', transparent: true, opacity: 0.95, depthWrite: false });
     for (let i = 0; i < 4; i++) this.fieldFrame.add(new Mesh(new BoxGeometry(1, 1, 1), fm));
@@ -300,6 +303,7 @@ export class WorldRenderer {
     this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
     this.keep.sync(s, Date.now());
+    this.animals.sync(s); this.animals.update(Date.now());
 
     // vehicles
     const seen = new Set<number>();

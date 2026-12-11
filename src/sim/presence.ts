@@ -26,7 +26,7 @@ export const KEEPSAKE_NAME: Record<Keepsake, string> = {
   kite: '🪁 Kite', headphones: '🎧 Headphones', teddy: '🧸 Teddy', book: '📕 Book', camera: '📷 Camera',
 };
 
-export type PKind = 'work' | 'harvest' | 'sale' | 'deliver' | 'buy' | 'sellMachine' | 'milestone' | 'chest'
+export type PKind = 'work' | 'harvest' | 'sale' | 'deliver' | 'buy' | 'sellMachine' | 'animal' | 'milestone' | 'chest'
   | 'slept' | 'thanks' | 'note' | 'noteDone' | 'gift' | 'opened' | 'keepsake' | 'join' | 'weekGoal' | 'team';
 /** One journal line. `w` = wall-clock ms (from the last hello), `who` = the farmer it's about. */
 export interface PEntry { id: number; t: number; day: number; w: number; who: FarmerId; k: PKind; d: Record<string, any> }
@@ -100,6 +100,10 @@ export function record(s: GameState, events: SimEvent[], from = 0, offline = fal
         break;
       }
       case 'soldMachine': log(s, e.by, 'sellMachine', { name: MACHINES[e.model]?.name ?? e.model, coins: e.coins }); break;
+      case 'penBuilt': log(s, e.by, 'animal', { what: 'pen', animal: e.animal }); break;
+      case 'animalsBought': log(s, e.by, 'animal', { what: 'buy', animal: e.animal, n: e.n }); break;
+      case 'collected': log(s, e.by, 'animal', { what: 'collect', animal: e.animal, product: e.product, n: e.n }); break;
+      case 'animalNamed': log(s, e.by, 'animal', { what: 'name', animal: e.animal, name: e.name }); break;
       case 'milestone': log(s, e.by, 'milestone', { id: e.id, title: e.title }); break;
       case 'chest': log(s, e.by, 'chest', { coins: e.coins }); break;
       case 'member': log(s, e.user, 'join', { by: e.by }); break;

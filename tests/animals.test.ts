@@ -95,3 +95,20 @@ describe('animals (M9)', () => {
     expect(hashState(a)).toBe(hashState(b));
   });
 });
+
+describe('animals: milestones, daily task, journal', () => {
+  it('first animals and a name earn milestones; collecting counts for the daily task', () => {
+    const s = farm(); s.storage.wheat = 100;
+    s.daily[ME] = { date: 1, tasks: [{ kind: 'animals', need: 1, have: 0, coins: 100, xp: 10, done: false }], chest: 'locked', streak: 1, grace: false };
+    run(s, { type: 'buyPen', animal: 'chicken' }); run(s, { type: 'buyAnimals', animal: 'chicken', n: 3 });
+    expect(s.milestones.some(m => m.id === 'first_animals')).toBe(true);
+    step(s, [{ type: 'nameAnimal', by: ME, animal: 'chicken', slot: 0, name: 'Clucky' }]); drainEvents();
+    expect(s.milestones.some(m => m.id === 'first_name')).toBe(true);
+    run(s, { type: 'feedPen', animal: 'chicken' }); morning(s);
+    const m0 = s.money;
+    expect(run(s, { type: 'collectPens' })).toBeNull();
+    expect(s.daily[ME].tasks[0].done).toBe(true);
+    expect(s.money).toBeGreaterThan(m0);
+    expect(s.presence.log.some(e => e.k === 'animal' && e.d.what === 'name' && e.d.name === 'Clucky')).toBe(true);
+  });
+});

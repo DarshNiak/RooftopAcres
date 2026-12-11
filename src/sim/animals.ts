@@ -2,6 +2,8 @@
 // Everything is a command; the day's work happens at 06:00 (also while the farm was closed).
 import { ANIMALS, ANIMAL_IDS, BASKET_DAYS, FEED_GRAINS, PRODUCTS, TROUGH_DAYS, VISIBLE, type AnimalId, type ProductId } from '../data/animals';
 import { book, spend } from './economy';
+import { dailyProgress } from './daily';
+import { checkMilestones } from './milestones';
 import { emit } from './events';
 import { addXp } from './progression';
 import type { FarmerId, GameState } from './state';
@@ -45,6 +47,7 @@ export function buyPen(s: GameState, by: FarmerId, a: AnimalId): string | null {
   if (err) return err;
   st.pens.push({ animal: a, tier: 0, count: 0, trough: 0, basket: 0, happy: 60, names: {}, petted: {}, fedLast: 0 });
   emit({ k: 'penBuilt', animal: a, by });
+  checkMilestones(s, by);
   return null;
 }
 export function upgradePen(s: GameState, by: FarmerId, a: AnimalId): string | null {
@@ -66,6 +69,7 @@ export function buyAnimals(s: GameState, by: FarmerId, a: AnimalId, n: number): 
   if (err) return err;
   p.count += n;
   emit({ k: 'animalsBought', animal: a, n, by });
+  checkMilestones(s, by);
   return null;
 }
 
@@ -105,6 +109,8 @@ export function collectPens(s: GameState, by: FarmerId, a?: AnimalId): string | 
   }
   if (!any) return 'Nothing to collect yet';
   s.stats.animalCare = (s.stats.animalCare ?? 0) + 1;
+  dailyProgress(s, by, 'animals');
+  checkMilestones(s, by);
   return null;
 }
 
@@ -142,6 +148,7 @@ export function nameAnimal(s: GameState, by: FarmerId, a: AnimalId, slot: number
   p.names[slot] = { name: n, by };
   if (!had) { ensure(s).named++; s.stats.animalsNamed = (s.stats.animalsNamed ?? 0) + 1; }
   emit({ k: 'animalNamed', animal: a, slot, name: n, by });
+  checkMilestones(s, by);
   return null;
 }
 
