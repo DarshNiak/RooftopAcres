@@ -3,9 +3,11 @@
 // ambience / engines sub-buses, simple positional helpers and a voice limit.
 // Everything is synthesised: no audio files to download.
 
-export interface AudioSettings { master: number; music: number; sfx: number; ambience: number; engines: number; muted: boolean; haptics: boolean; reduceMotion: boolean; notify: boolean }
+export interface AudioSettings { master: number; music: number; sfx: number; ambience: number; engines: number; muted: boolean; haptics: boolean; reduceMotion: boolean; notify: boolean;
+  /** steering wheel turn from lock to lock, in degrees (90 / 180 / 360 / 720); on-screen wheel only */
+  steerLock: number }
 const KEY = 'ra.settings';
-const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false };
+const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360 };
 
 export const settings: AudioSettings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }

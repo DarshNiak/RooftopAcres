@@ -20,10 +20,13 @@ export interface DriveActions {
   toast(text: string): void;
 }
 
+import { settings } from '../audio/core';
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
-/** Full lock is this many degrees of wheel turn either way. */
-const LOCK = 160;
+/** Wheel turn options, lock to lock (a real tractor is about 720°); the setting lives in ⚙️ Sound & settings. */
+export const STEER_LOCKS = [90, 180, 360, 720];
+/** Full lock is this many degrees of wheel turn either way (half of the lock-to-lock setting). */
+const lockDeg = () => (STEER_LOCKS.includes(settings.steerLock) ? settings.steerLock : 360) / 2;
 /** The gauge reads 0…GAUGE km/h over a 240° sweep. */
 const GAUGE = 40;
 
@@ -167,6 +170,7 @@ export class DriveUI {
       let d = a - this.grab.a;
       if (d > 180) d -= 360; else if (d < -180) d += 360;
       this.grab.a = a;
+      const LOCK = lockDeg();
       this.wheelDeg = Math.max(-LOCK, Math.min(LOCK, this.wheelDeg + d));
     });
     const release = (e: PointerEvent) => { if (this.grab?.id === e.pointerId) { this.grab = null; wheel.classList.remove('held'); } };
@@ -307,6 +311,7 @@ export class DriveUI {
     if (left !== right) this.keySteer = Math.max(-1, Math.min(1, this.keySteer + (right ? 1 : -1) * dt * 2.2));
     else this.keySteer += (0 - this.keySteer) * Math.min(1, dt * 6);
     if (!this.grab) this.wheelDeg += (0 - this.wheelDeg) * Math.min(1, dt * 5);
+    const LOCK = lockDeg();
     const steer = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
     const shownDeg = (steer * LOCK).toFixed(1);
     if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
