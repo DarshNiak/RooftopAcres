@@ -75,7 +75,8 @@ export class Cloud {
     const k = `?key=${this.cfg.apiKey}`, u = 'https://identitytoolkit.googleapis.com/v1/accounts:';
     try {
       let r = await this.post(`${u}signInWithPassword${k}`, { email, password, returnSecureToken: true });
-      if (!r.ok && /EMAIL_NOT_FOUND/.test(r.json?.error?.message ?? '')) r = await this.post(`${u}signUp${k}`, { email, password, returnSecureToken: true });
+      // Firebase answers an unknown name and a wrong PIN alike, so try to create the account: "exists" means a wrong PIN
+      if (!r.ok && /EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(r.json?.error?.message ?? '')) r = await this.post(`${u}signUp${k}`, { email, password, returnSecureToken: true });
       if (r.ok) { this.take(r.json, id); return 'ok'; }
       const m = r.json?.error?.message ?? '';
       return /INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_EXISTS|TOO_MANY_ATTEMPTS/.test(m) ? 'wrong' : 'offline';
@@ -122,6 +123,12 @@ export class Cloud {
       farmId: S(blob.farmId), name: S(m.name), owner: S(m.owner), members: A(members), day: N(m.day), rev: N(blob.rev), revBy: S(blob.revBy),
       lineage: S(JSON.stringify(blob.lineage)), savedAt: N(blob.wallClockSavedAt), data: S(data),
     } } });
+  }
+  /** Delete this farmer's online login (used by the live test to clean up after itself). */
+  async deleteAccount(): Promise<void> {
+    const t = await this.token();
+    await this.post(`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${this.cfg.apiKey}`, { idToken: t });
+    this.signOut();
   }
   /** The farms this farmer can open online (no save data yet). */
   async myFarms(): Promise<CloudMeta[]> {

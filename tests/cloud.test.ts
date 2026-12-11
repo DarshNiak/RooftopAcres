@@ -111,8 +111,8 @@ function fakeFirebase() {
     log.push(`${init.method ?? 'GET'} ${u.pathname}`);
     if (u.pathname.endsWith('accounts:signInWithPassword') || u.pathname.endsWith('accounts:signUp')) {
       const { email, password } = body; const signUp = u.pathname.endsWith('signUp');
-      if (!signUp && !users.has(email)) return json({ error: { message: 'EMAIL_NOT_FOUND' } }, 400);
-      if (!signUp && users.get(email) !== password) return json({ error: { message: 'INVALID_PASSWORD' } }, 400);
+      if (!signUp && users.get(email) !== password) return json({ error: { message: 'INVALID_LOGIN_CREDENTIALS' } }, 400); // same answer for unknown name and wrong PIN
+      if (signUp && users.has(email)) return json({ error: { message: 'EMAIL_EXISTS' } }, 400);
       if (signUp) users.set(email, password);
       return json({ idToken: `id${++tokenN}`, refreshToken: 'r1', expiresIn: '3600' });
     }
