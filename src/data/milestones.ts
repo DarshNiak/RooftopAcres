@@ -65,5 +65,11 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'animal_care10', icon: '🧺', name: 'Daily rounds', text: 'Collected from the pens ten times', coins: 400, done: (_, t) => (t.animalCare ?? 0) >= 10 },
   { id: 'all_pens', icon: '🐄', name: 'A full farmyard', text: 'Chickens, sheep, cows and pigs all live here', coins: 1500, title: 'Old MacDonald’s', done: s => (s.animals?.pens.filter(p => p.count > 0).length ?? 0) >= 4 },
   { id: 'animals50', icon: '🐑', name: 'Fifty animals', text: 'Fifty animals on the farm', coins: 1000, done: s => animalCount(s) >= 50 },
+  // production (M10)
+  { id: 'first_plant', icon: '🏭', name: 'Our own mill', text: 'Bought our first production building', coins: 500, done: s => (s.production?.plants.length ?? 0) >= 1 },
+  { id: 'first_batch', icon: '📦', name: 'First batch', text: 'A building finished its first batch', coins: 300, done: s => (s.production?.plants ?? []).some(p => p.made >= 1) },
+  { id: 'plants3', icon: '🏘️', name: 'Three buildings', text: 'Three production buildings running', coins: 2000, done: s => (s.production?.plants.length ?? 0) >= 3 },
+  { id: 'plants6', icon: '🏙️', name: 'Valley industries', text: 'Every production building built', coins: 6000, title: 'Valley industries', done: s => (s.production?.plants.length ?? 0) >= 6 },
+  { id: 'batches50', icon: '⚙️', name: 'Fifty batches', text: 'Our buildings finished fifty batches', coins: 1500, done: s => (s.production?.plants ?? []).reduce((n, p) => n + p.made, 0) >= 50 },
 ];
 export const MILESTONE: Record<string, MilestoneDef> = Object.fromEntries(MILESTONES.map(m => [m.id, m]));

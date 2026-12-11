@@ -12,6 +12,7 @@ import { teamRecord } from './team';
 import { morningBills } from './economy';
 import { animalMorning } from './animals';
 import { tickLoading } from './deliveries';
+import { tickProduction } from './production';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
 export const TICK_SECONDS = 0.1;
@@ -29,6 +30,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   // hand driving runs at real speed whatever the clock speed (you can't steer at 3×)
   tickManual(s, TICK_SECONDS);
   tickLoading(s, TICK_SECONDS);
+  tickProduction(s, MINUTES_PER_TICK * s.settings.timeSpeed);
   tickTrucks(s, TICK_SECONDS * s.settings.timeSpeed);
   tickGrowth(s, (MINUTES_PER_TICK * s.settings.timeSpeed) / MINUTES_PER_DAY);
   // integer tenths of a minute keep the clock exact (0.2 has no exact binary form)

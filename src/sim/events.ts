@@ -31,6 +31,9 @@ export type SimEvent =
   | { k: 'fed'; animal: string; litres: number }
   | { k: 'collected'; animal: string; product: string; n: number; by: string }
   | { k: 'soldProduct'; product: string; n: number; coins: number; by: string }
+  | { k: 'plantBuilt'; plant: string; by: string }
+  | { k: 'made'; plant: string; item: string; n: number }
+  | { k: 'soldMade'; item: string; n: number; coins: number; by: string }
   | { k: 'pet'; animal: string; slot: number; by: string }
   | { k: 'animalNamed'; animal: string; slot: number; name: string; by: string }
   | { k: 'bills'; upkeep: number; interest: number }

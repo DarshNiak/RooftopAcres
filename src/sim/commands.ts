@@ -12,6 +12,8 @@ import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
 import { GROWTH_PACES } from './growth';
+import type { MadeId, PlantId } from '../data/production';
+import { buildPlant, sellMade, setAuto, setRecipe, upgradePlant } from './production';
 import type { AnimalId, ProductId } from '../data/animals';
 import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellProduct, upgradePen } from './animals';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
@@ -24,6 +26,11 @@ export type Command =
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
   | { type: 'setGrowth'; by: FarmerId; pace: number }
+  | { type: 'buildPlant'; by: FarmerId; plant: PlantId }
+  | { type: 'upgradePlant'; by: FarmerId; plant: PlantId }
+  | { type: 'setRecipe'; by: FarmerId; plant: PlantId; recipe: string; on: boolean }
+  | { type: 'setAuto'; by: FarmerId; plant: PlantId; auto: boolean }
+  | { type: 'sellMade'; by: FarmerId; item: MadeId; amount?: number }
   | { type: 'buyPen'; by: FarmerId; animal: AnimalId }
   | { type: 'upgradePen'; by: FarmerId; animal: AnimalId }
   | { type: 'buyAnimals'; by: FarmerId; animal: AnimalId; n: number }
@@ -97,6 +104,11 @@ export function apply(s: GameState, c: Command): string | null {
       s.members.splice(i, 1);
       return null;
     }
+    case 'buildPlant': return buildPlant(s, c.by, c.plant);
+    case 'upgradePlant': return upgradePlant(s, c.by, c.plant);
+    case 'setRecipe': return setRecipe(s, c.by, c.plant, c.recipe, c.on);
+    case 'setAuto': return setAuto(s, c.by, c.plant, c.auto);
+    case 'sellMade': return sellMade(s, c.by, c.item, c.amount);
     case 'buyPen': return buyPen(s, c.by, c.animal);
     case 'upgradePen': return upgradePen(s, c.by, c.animal);
     case 'buyAnimals': return buyAnimals(s, c.by, c.animal, c.n);
