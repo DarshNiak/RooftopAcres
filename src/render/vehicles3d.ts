@@ -7,7 +7,9 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { modelOf, type Box, type Cyl } from './models';
+import { modelOf, trailerBed, type Box, type Cyl } from './models';
+import { GOODS } from '../data/goods';
+import { MACHINES } from '../data/machines';
 import { colored } from './props3d';
 import { glowTexture } from './textures';
 import { relief } from './relief';
@@ -173,6 +175,9 @@ export class VehicleObj {
   private lamps: Mesh[] = [];
   private toolY = 0;
   private pipeOpen = 0;
+  private load: Mesh | null = null;
+  private bed: { x: number; l: number; w: number; floor: number; h: number } | null = null;
+  private loadKey = '';
   private last: { x: number; y: number } | null = null;
   readonly t: Template;
 
@@ -200,6 +205,16 @@ export class VehicleObj {
       g.add(this.pipeTip);
       this.body.add(g);
       (this as { pipe: Group | null }).pipe = g;
+    }
+    // a trailer shows its grain: a heap in the bed that grows as it fills
+    const bed = trailerBed(model);
+    if (bed) {
+      const g = new CylinderGeometry(0.62, 1, 1, 4, 1);
+      g.rotateY(Math.PI / 4);
+      this.load = new Mesh(g, new MeshStandardMaterial({ color: '#E8C35A', roughness: 0.95 }));
+      this.load.castShadow = true; this.load.visible = false;
+      this.body.add(this.load);
+      this.bed = bed;
     }
     // soft contact shadow so machines sit on the ground even far from the sun's shadow box
     const blob = new Mesh(new PlaneGeometry(t.length * 1.15, t.width * 1.5 + 0.8), blobMat);
@@ -296,6 +311,22 @@ export class VehicleObj {
     const target = v.lowered ? -0.32 : 0;
     this.toolY += (target - this.toolY) * Math.min(1, dt * 5);
     if (this.tool) this.tool.position.y = this.toolY;
+    // grain in a trailer: heap height follows the fill, colour follows the crop
+    if (this.load && this.bed) {
+      const cap = MACHINES[this.model].capacity ?? 1, f = Math.min(1, (v.tank?.litres ?? 0) / cap);
+      this.load.visible = f > 0.004;
+      if (this.load.visible) {
+        const b = this.bed, h = Math.max(0.06, f * (b.h + 0.2));
+        const key = `${f.toFixed(3)}${v.tank?.good}`;
+        if (key !== this.loadKey) {
+          this.loadKey = key;
+          const half = Math.SQRT1_2 * 1;                      // a 4-sided cylinder of radius 1 is a square of side √2
+          this.load.scale.set(b.l * 0.96 / (2 * half) , h, b.w * 0.92 / (2 * half));
+          this.load.position.set(b.x, b.floor + h / 2 - 0.02, 0);
+          (this.load.material as MeshStandardMaterial).color.set(GOODS[v.tank?.good as 'wheat']?.colour ?? '#E8C35A');
+        }
+      }
+    }
     // harvester pipe swings out toward the silo while unloading
     if (this.pipe) {
       const open = v.mode === 'unloading' ? 1 : 0;

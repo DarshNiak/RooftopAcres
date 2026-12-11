@@ -71,14 +71,41 @@ export function loadTrailer(s: GameState, by: FarmerId, id: number, good: GoodId
   const cap = MACHINES[tr.model].capacity ?? 0;
   const cur = tr.tank?.litres ?? 0;
   if (cur > 0 && tr.tank!.good !== good) return 'The trailer has something else in it';
-  const n = Math.min(have, cap - cur);
-  if (n <= 0) return have <= 0 ? `No ${GOODS[good].name.toLowerCase()} in the silo` : 'Trailer is full';
-  s.storage[good] = have - n;
-  if (!s.storage[good]) delete s.storage[good];
-  tr.tank = { good, litres: cur + n };
+  if (tr.loading) return 'Already loading';
+  if (Math.min(have, cap - cur) <= 0) return have <= 0 ? `No ${GOODS[good].name.toLowerCase()} in the silo` : 'Trailer is full';
+  // the grain now runs from the silo into the trailer over a few seconds (tickLoading), as long as we stay put
+  tr.loading = { good, sofar: 0 };
+  if (!tr.tank || !tr.tank.litres) tr.tank = { good, litres: 0 };
   tr.trip = { bumps: 0, start: s.tick };
-  emit({ k: 'loaded', vehicle: tr.id, good, litres: n });
   return null;
+}
+
+/** Litres per second that flow from the silo into a trailer. */
+export const LOAD_RATE = 1200;
+/**
+ * Fill trailers that are being loaded: grain leaves the silo and the trailer fills a little every tick.
+ * Driving off (or leaving the silo) stops it with whatever has been loaded so far.
+ */
+export function tickLoading(s: GameState, dt: number) {
+  for (const tr of s.vehicles) {
+    const ld = tr.loading;
+    if (!ld) continue;
+    const tractor = s.vehicles.find(v => v.implement === tr.id);
+    const cap = MACHINES[tr.model].capacity ?? 0;
+    const have = s.storage[ld.good] ?? 0, cur = tr.tank?.litres ?? 0;
+    const away = !tractor || !nearSilo(tractor) || Math.abs(tractor.speed) > 0.5;
+    const n = away ? 0 : Math.min(Math.round(LOAD_RATE * dt), have, cap - cur);
+    if (n > 0) {
+      s.storage[ld.good] = have - n;
+      if (!(s.storage[ld.good]! > 0)) delete s.storage[ld.good];
+      tr.tank = { good: ld.good, litres: cur + n };
+      ld.sofar += n;
+    }
+    if (away || n <= 0 || cur + n >= cap - 1e-6 || have - n <= 0) {
+      tr.loading = undefined;
+      if (ld.sofar > 0) emit({ k: 'loaded', vehicle: tr.id, good: ld.good, litres: ld.sofar });
+    }
+  }
 }
 
 /** 1–3 stars: no bumps = 3, a couple = 2, more = 1. */
@@ -88,6 +115,7 @@ export function deliver(s: GameState, by: FarmerId, id: number): string | null {
   const v = byId(s, id);
   if (!v?.drive || v.drive.by !== by) return 'You’re not driving that';
   const tr = trailerOf(s, v);
+  if (tr?.loading) return 'Wait until the trailer is loaded';
   if (!tr || !tr.tank?.good || tr.tank.litres <= 0) return 'The trailer is empty';
   const drop = dropAt(tr.pos.x, tr.pos.y) ?? dropAt(v.pos.x, v.pos.y);
   if (!drop) return 'Drive to the Mill, the Co-op or town';
