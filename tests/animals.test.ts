@@ -1,3 +1,4 @@
+import { milestoneCoins } from '../src/sim/milestones';
 import { describe, expect, it } from 'vitest';
 import { createFarm, FORMAT_VERSION, type GameState } from '../src/sim/state';
 import { apply } from '../src/sim/commands';
@@ -31,7 +32,7 @@ describe('animals (M9)', () => {
     const s = farm(); const m0 = s.money;
     expect(run(s, { type: 'buyAnimals', animal: 'chicken', n: 1 })).toMatch(/pen first/);
     expect(run(s, { type: 'buyPen', animal: 'chicken' })).toBeNull();
-    expect(s.money).toBe(m0 - 9000);
+    expect(s.money - milestoneCoins(s)).toBe(m0 - 9000);
     expect(run(s, { type: 'buyPen', animal: 'chicken' })).toMatch(/already/);
     expect(run(s, { type: 'buyAnimals', animal: 'chicken', n: 21 })).toMatch(/room for 20/);
     expect(run(s, { type: 'buyAnimals', animal: 'chicken', n: 10 })).toBeNull();

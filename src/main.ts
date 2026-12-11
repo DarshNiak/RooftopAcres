@@ -6,6 +6,7 @@ import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relati
 import { Predictor } from './net/predict';
 import { inRect } from './data/map';
 import { penRect } from './data/animals';
+import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile } from './save/cloudsync';
@@ -646,6 +647,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) { if (welcoming) awaySum = e.summary; else showWelcome(e.summary); } void save(); }
       else if (e.k === 'weekGoal') { notify('🏅 Weekly farm goal reached!', `+${fmt(e.reward)} for everyone on ${state.name}`, 'week'); hud.toast(`🏅 Weekly farm goal reached! +${fmt(e.reward)} for everyone`); hud.update(); void save(); }
       else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
+      else if (e.k === 'book') { if (e.by === me) hud.toast(`📖 Farm Book: ${BOOK_BY_ID[e.id]?.name ?? 'a new stamp'}${e.coins ? ` +${fmt(e.coins)} 🪙` : ''}`); hud.update(); }
       else if (e.k === 'teamDone') {
         const name = TEAM_NAME[e.kind as keyof typeof TEAM_NAME]?.name ?? 'Team job';
         hud.toast(`🏆 ${name} done together! +${fmt(e.coins)} and a trophy`);

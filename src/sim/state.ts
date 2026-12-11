@@ -12,8 +12,9 @@ import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 import type { CrewState } from './workers';
+import type { BookRec } from './book';
 
-export const FORMAT_VERSION = 12;
+export const FORMAT_VERSION = 13;
 
 export type Id = number;
 export type FarmerId = string;
@@ -155,6 +156,8 @@ export interface GameState {
   production?: ProductionState;
   /** hired hands and their routines (M11); absent until the first hire */
   crew?: CrewState;
+  /** Farm Book stamps: who earned each entry, and when (M12) */
+  book?: BookRec[];
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }

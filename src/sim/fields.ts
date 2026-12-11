@@ -4,7 +4,7 @@ import { CROPS, type CropId } from '../data/crops';
 import type { Field, FieldStateName, GameState, Job, Vec, Vehicle } from './state';
 import type { MachineDef } from '../data/machines';
 import { seasonOf } from './state';
-import { noteStat } from './milestones';
+import { noteStat, stats } from './milestones';
 
 export function gridSize(f: Field): { cols: number; rows: number } {
   return { cols: Math.round(f.rect.w / CELL), rows: Math.round(f.rect.h / CELL) };
@@ -93,6 +93,7 @@ export function completeOp(s: GameState, f: Field, job: Job, perfect = job.cover
   }
   // farm history (§1b): what got done, whoever drove
   noteStat(s, job.startedBy, job.kind === 'harvest' ? 'harvests' : job.kind === 'sow' ? 'sown' : 'tilled');
+  if (lifted && job.yieldL) { const t = stats(s); (t.cropL ??= {})[lifted] = (t.cropL[lifted] ?? 0) + job.yieldL; }
   if (lifted === 'potato') noteStat(s, job.startedBy, 'potatoes');
   if (lifted === 'sugarbeet') noteStat(s, job.startedBy, 'beets');
   if (lifted === 'strawberry') noteStat(s, job.startedBy, 'berries');

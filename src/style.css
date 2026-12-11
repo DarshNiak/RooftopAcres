@@ -568,3 +568,17 @@ body.portrait .tabbar .tab { min-width: 0; flex: 1; padding: 4px 1px; font-size:
 body.portrait .fs-stage { grid-template-columns: 1fr; }
 body.portrait .pv-slot { min-height: 170px; }
 @media (max-height: 460px) { .pv-slot { min-height: 140px; } .fscard img { height: 50px; } .fscard { flex-basis: 104px; } }
+/* Farm Book */
+.legend { background: #FFF1CF; border: 2px solid #E9C25A; border-radius: 16px; padding: 4px 12px 10px; margin: 8px 0; text-align: left; }
+.legend.done { background: linear-gradient(#FFE9A3, #F6CB4F); }
+.legend h3 { margin: 6px 0 2px; }
+.legrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; padding: 4px 0; }
+.legrow .bar { grid-column: 1 / 3; height: 6px; border-radius: 3px; background: rgba(0,0,0,.1); overflow: hidden; display: block; }
+.legrow .bar i { display: block; height: 100%; background: var(--green); }
+.legrow.ok b::after { content: ' ✔'; color: var(--green); }
+.bookpage { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; margin-top: 6px; border-radius: 12px; min-height: 42px; text-align: left; }
+.bookpage.on { background: var(--green); color: #fff; }
+.entry { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: center; padding: 6px 8px; text-align: left; opacity: .6; }
+.entry.got { opacity: 1; }
+.entry .name { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; } .entry .name small { font-weight: 500; font-size: 12px; opacity: .7; }
+.entry .mico { font-size: 20px; text-align: center; } .entry .stamp { color: var(--green); font-weight: 900; font-size: 18px; }

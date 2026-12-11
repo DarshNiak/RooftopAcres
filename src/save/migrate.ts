@@ -73,6 +73,8 @@ const STEPS: Record<number, (s: any) => void> = {
   // v10 → v11 (M11): hired hands are optional too
   10: () => {},
   // v11 → v12 (M12): strawberries join the market — start a price history for them
+  // v12 → v13 (M12): the Farm Book starts empty and fills at the next check
+  12: () => {},
   11: s => {
     s.market.trend.strawberry ??= 1;
     s.market.history.strawberry ??= Array.from({ length: 24 }, () => 3200);
