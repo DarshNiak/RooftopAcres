@@ -12,6 +12,8 @@ import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
 import { GROWTH_PACES } from './growth';
+import type { AnimalId, ProductId } from '../data/animals';
+import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellProduct, upgradePen } from './animals';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
@@ -22,6 +24,14 @@ export type Command =
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
   | { type: 'setGrowth'; by: FarmerId; pace: number }
+  | { type: 'buyPen'; by: FarmerId; animal: AnimalId }
+  | { type: 'upgradePen'; by: FarmerId; animal: AnimalId }
+  | { type: 'buyAnimals'; by: FarmerId; animal: AnimalId; n: number }
+  | { type: 'feedPen'; by: FarmerId; animal: AnimalId }
+  | { type: 'collectPens'; by: FarmerId; animal?: AnimalId }
+  | { type: 'sellProduct'; by: FarmerId; product: ProductId; amount?: number }
+  | { type: 'petAnimal'; by: FarmerId; animal: AnimalId; slot: number }
+  | { type: 'nameAnimal'; by: FarmerId; animal: AnimalId; slot: number; name: string }
   | { type: 'startJob'; by: FarmerId; kind: OpKind; fieldId: number; crop?: CropId; tractor?: number; implement?: number }
   | { type: 'cancelJob'; by: FarmerId; jobId: number }
   | { type: 'hireContractor'; by: FarmerId; fieldId: number }
@@ -87,6 +97,14 @@ export function apply(s: GameState, c: Command): string | null {
       s.members.splice(i, 1);
       return null;
     }
+    case 'buyPen': return buyPen(s, c.by, c.animal);
+    case 'upgradePen': return upgradePen(s, c.by, c.animal);
+    case 'buyAnimals': return buyAnimals(s, c.by, c.animal, c.n);
+    case 'feedPen': return feedPen(s, c.by, c.animal);
+    case 'collectPens': return collectPens(s, c.by, c.animal);
+    case 'sellProduct': return sellProduct(s, c.by, c.product, c.amount);
+    case 'petAnimal': return petAnimal(s, c.by, c.animal, c.slot);
+    case 'nameAnimal': return nameAnimal(s, c.by, c.animal, c.slot, c.name);
     case 'setGrowth': {
       if (c.by !== s.owner) return 'Only the owner can change how fast crops grow';
       if (!GROWTH_PACES.some(p => p.v === c.pace)) return 'Unknown growth pace';

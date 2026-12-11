@@ -10,9 +10,9 @@ import { goalBought } from './goals';
 import { noteStat } from './milestones';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
+export type Cat = 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
 export const CAT_NAME: Record<Cat, string> = {
-  sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
+  animals: 'Animals', sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
   interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', team: 'Team jobs',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
@@ -34,7 +34,7 @@ export function book(s: GameState, cat: Cat, amount: number) {
 }
 
 /** Spend coins (blocked when we can't afford it). */
-function spend(s: GameState, cat: Cat, amount: number): string | null {
+export function spend(s: GameState, cat: Cat, amount: number): string | null {
   if (s.money < 0) return 'We’re in the red — sell something first';
   if (s.money < amount) return `Needs ${amount} coins`;
   s.money -= amount;

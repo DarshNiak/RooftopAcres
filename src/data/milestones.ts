@@ -17,6 +17,8 @@ export interface FarmStats {
   machinesBought: number; fieldsBought: number;
   /** coins of loan paid back */
   repaid: number;
+  /** animals (M9): times the pens were collected, animals named */
+  animalCare?: number; animalsNamed?: number;
 }
 export function emptyStats(): FarmStats {
   return { workedM2: 0, tilled: 0, sown: 0, harvests: 0, handJobs: 0, perfects: 0, soldL: 0, deliveries: 0, orders: 0, machinesBought: 0, fieldsBought: 0, repaid: 0 };
