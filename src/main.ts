@@ -37,6 +37,8 @@ import { sfx } from './audio/sfx';
 import { setMusicMode } from './audio/music';
 import { stopEngines } from './audio/engines';
 import { Juice } from './juice';
+import { MILESTONE } from './data/milestones';
+import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
@@ -304,7 +306,34 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     location.reload();
   };
 
+  // ---- the farm album (§17.7, M13): photos live on this device, not in the save
+  const albumStore = makeAlbum();
+  let lastAuto = 0;
+  const snap = async (why: string, caption: string): Promise<Photo | null> => {
+    try {
+      const day = state.clock.day, who = [...new Set([me, ...state.online])].slice(0, 3).join(', ');
+      const p: Photo = {
+        id: randomHex(8), farmId: state.farmId, at: Date.now(), day, why, by: me, starred: false,
+        caption: `Day ${day} · ${caption}${who ? ` · ${who}` : ''}`.slice(0, 60), img: world.photo(`Day ${day} · ${caption}`),
+      };
+      await addPhoto(albumStore, p);
+      return p;
+    } catch (err) { console.warn('photo', err); return null; }
+  };
+  /** an automatic photo for a big moment — at most one every two real minutes */
+  const autoPhoto = (caption: string) => {
+    if (TEST_MODE || Date.now() - lastAuto < 120_000) return;
+    lastAuto = Date.now();
+    void snap('auto', caption).then(p => { if (p) hud.toast('📸 A photo for the album'); });
+  };
   const hud = new Hud(getState, me, {
+    album: {
+      store: albumStore,
+      take: async () => {
+        if (manualToday(await albumStore.list(state.farmId), me) >= MAX_MANUAL_PER_DAY) return null;
+        return snap('manual', 'Our farm');
+      },
+    },
     recenter: () => { world.follow = null; world.cam.x = HOME.x; world.cam.y = HOME.y; world.cam.zoom = HOME.zoom; world.dirty = true; },
     rotate: dir => { world.cam.rotate(dir); world.dirty = true; },
     zoom: f => { world.cam.zoomAt(f, world.cam.W / 2, world.cam.H / 2); world.dirty = true; },
@@ -646,7 +675,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       else if (e.k === 'reputation' || e.k === 'goal') hud.update();
       else if (e.k === 'away') { world.invalidateFields(); hud.update(); hud.refresh(true); if (e.by === me) { if (welcoming) awaySum = e.summary; else showWelcome(e.summary); } void save(); }
       else if (e.k === 'weekGoal') { notify('🏅 Weekly farm goal reached!', `+${fmt(e.reward)} for everyone on ${state.name}`, 'week'); hud.toast(`🏅 Weekly farm goal reached! +${fmt(e.reward)} for everyone`); hud.update(); void save(); }
-      else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); }
+      else if (e.k === 'milestone') { hud.update(); hud.refresh(true); void save(); if (e.by === me) autoPhoto(MILESTONE[e.id]?.title ?? 'A big day'); }
       else if (e.k === 'book') { if (e.by === me) hud.toast(`📖 Farm Book: ${BOOK_BY_ID[e.id]?.name ?? 'a new stamp'}${e.coins ? ` +${fmt(e.coins)} 🪙` : ''}`); hud.update(); }
       else if (e.k === 'teamDone') {
         const name = TEAM_NAME[e.kind as keyof typeof TEAM_NAME]?.name ?? 'Team job';

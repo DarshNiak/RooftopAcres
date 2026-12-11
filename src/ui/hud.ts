@@ -17,6 +17,7 @@ import { animalsSheet } from './animals';
 import { productionSheet } from './production';
 import { crewSheet } from './crew';
 import { bookSheet } from './book';
+import { albumSheet, type AlbumActions } from './album';
 import { MILESTONE } from '../data/milestones';
 import { goalPill, type PillAct } from './goals';
 import { resale } from '../sim/economy';
@@ -32,6 +33,7 @@ import { journalSheet, lineOf, who, ago as agoW } from './journal';
 import { KEEPSAKES, KEEPSAKE_NAME, unseen, type Keepsake, type PEntry } from '../sim/presence';
 
 export interface HudActions {
+  album: AlbumActions;
   recenter(): void;
   rotate(dir: 1 | -1): void;
   zoom(f: number): void;
@@ -145,7 +147,7 @@ export class Hud {
     this.journalBtn = this.btn('📖', 'icon-btn journalbtn', () => this.openPanel('journal'));
     this.journalBtn.setAttribute('aria-label', 'Farm journal');
     tools.append(this.journalBtn,
-      this.btn('📷', 'icon-btn', () => this.toast('Photos arrive with the Album (M13)')));
+      this.btn('📷', 'icon-btn', () => this.openPanel('album')));
     strip.append(tools);
 
     const cam = h('div', 'cambtns');
@@ -238,7 +240,7 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album', arg?: string) {
     this.act.closeCard();
     this.panel?.close();
     const a = this.sheetActions(), done = () => { this.panel = null; };
@@ -248,6 +250,7 @@ export class Hud {
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
       : which === 'animals' ? animalsSheet(this.state, this.me, a, done)
+      : which === 'album' ? albumSheet(this.state, this.me, a, this.act.album, done)
       : which === 'book' ? bookSheet(this.state, this.me, a, done)
       : which === 'crew' ? crewSheet(this.state, this.me, a, done)
       : which === 'production' ? productionSheet(this.state, this.me, a, done)
