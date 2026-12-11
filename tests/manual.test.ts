@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { onRoad } from '../src/data/map';
 import { createFarm, type GameState, type PathPt, type Vehicle } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { hashState } from '../src/sim/hash';
 import { planLanes } from '../src/sim/lanes';
 import { drainEvents, type SimEvent } from '../src/sim/events';
 import { trailOf } from '../src/sim/vehicles';
-import { HAND_XP } from '../src/sim/manual';
+import { HAND_XP, topSpeed } from '../src/sim/manual';
 import { fieldOpXp } from '../src/sim/progression';
 import { MACHINES, turnRadius } from '../src/data/machines';
 import { planJob } from '../src/sim/jobs';
@@ -47,7 +48,8 @@ function driver(s: GameState, t: Vehicle, path: PathPt[]) {
     const err = Math.atan2(cross, dot);
     const steer = Math.max(-100, Math.min(100, err * 260));
     const last = idx === path.length - 1;
-    const throttle = last && l < 3 ? -100 : Math.abs(err) > 0.9 ? 60 : 100;
+    const raised = (s.vehicles.find(v => v.id === t.implement)?.lowered ?? false) === false;
+    const throttle = last && l < 3 ? -100 : Math.abs(err) > 0.9 ? 60 : raised ? 65 : 100; // headland turns with the tool up are taken gently
     const out: Command[] = [{ type: 'drive', by: ME, vehicle: t.id, steer, throttle }];
     const down = (path[idx].low ?? 0) === 1;
     const tool = s.vehicles.find(v => v.id === t.implement);
@@ -58,6 +60,19 @@ function driver(s: GameState, t: Vehicle, path: PathPt[]) {
 }
 
 describe('hand driving (§1a.2)', () => {
+  it('driving across grass or soil with the tool up is nearly as quick as the road', () => {
+    const s = farm(), t = rusty(s);
+    t.pos = { x: 460, y: 500 };
+    const road = topSpeed(s, t);
+    // somewhere off every road
+    let spot = { x: 300, y: 600 };
+    for (let x = 100; x < 900; x += 7) if (!onRoad(x, 650, 3) && !onRoad(x, 640, 3)) { spot = { x, y: 645 }; break; }
+    t.pos = spot;
+    expect(topSpeed(s, t)).toBeLessThan(road); // really off the road
+    expect(topSpeed(s, t)).toBeGreaterThan(road * 0.88);
+    expect(topSpeed(s, t)).toBeLessThanOrEqual(road);
+  });
+
   it('enter, accelerate with momentum, coast and exit', () => {
     const s = farm(), t = rusty(s);
     expect(step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }])).toEqual([null]);
