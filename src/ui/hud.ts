@@ -149,6 +149,25 @@ export class Hud {
     tools.append(this.journalBtn,
       this.btn('📷', 'icon-btn', () => this.openPanel('album')));
     strip.append(tools);
+    // the top row scrolls sideways by finger: done by hand because iOS Safari ignores native panning under the game's touch-action: none
+    {
+      let x0 = 0, s0 = 0, moved = false, last = 0, lastT = 0, vel = 0, raf = 0;
+      strip.addEventListener('touchstart', e => {
+        cancelAnimationFrame(raf);
+        x0 = e.touches[0].clientX; s0 = strip.scrollLeft; moved = false; last = x0; lastT = e.timeStamp; vel = 0;
+      }, { passive: true });
+      strip.addEventListener('touchmove', e => {
+        const x = e.touches[0].clientX, dx = x0 - x;
+        if (Math.abs(dx) > 6) moved = true;
+        if (moved) strip.scrollLeft = s0 + dx;
+        const dt = e.timeStamp - lastT; if (dt > 0) vel = (last - x) / dt;
+        last = x; lastT = e.timeStamp;
+      }, { passive: true });
+      const glide = () => { if (Math.abs(vel) < 0.02) return; strip.scrollLeft += vel * 16; vel *= 0.93; raf = requestAnimationFrame(glide); };
+      strip.addEventListener('touchend', e => { if (moved && e.timeStamp - lastT < 80) glide(); }, { passive: true });
+      // a swipe that began on a button must not also press it
+      strip.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    }
 
     const cam = h('div', 'cambtns');
     cam.append(

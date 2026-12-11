@@ -591,7 +591,27 @@ body.portrait .pv-slot { min-height: 170px; }
 .polaroid.big { transform: none; margin: 8px 0; }
 .capin { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; font: inherit; border-radius: 8px; border: 2px solid #D9C9A3; }
 /* the top row scrolls sideways when the buttons do not fit (narrow phones) */
-.presence { overflow-x: auto; overflow-y: hidden; padding: 3px 3px 7px; margin: -3px -3px 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x; }
+.presence { overflow-x: auto; overflow-y: hidden; padding: 3px 3px 7px; margin: -3px -3px 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; pointer-events: auto; }
 .presence::-webkit-scrollbar { display: none; }
 .presence > *, .presence .tools > *, .presence .farmers > * { flex-shrink: 0; }
 .presence .tools { margin-left: auto; padding-right: 2px; }
+
+/* ---- calm HUD (v0.22): soft frosted panels, thin light borders, pale sage and cream ---- */
+:root { --panel: #FBF8EF; --outline: #DCCFB4; --text: #43382C; --green: #6DB35A; }
+.topbar, .tabbar, .presence .avatar, .goalpill, .jobchip, .toast {
+  background: rgba(254, 252, 246, 0.92); -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.75); box-shadow: 0 2px 12px rgba(60, 70, 40, 0.14), inset 0 0 0 1px rgba(200, 185, 150, 0.35); }
+.topbar { border-radius: 22px; padding: 4px 8px; }
+.tabbar { border-radius: 24px; padding: 5px 6px; }
+.tabbar .tab { color: #6A5D4C; font-weight: 600; border-radius: 16px; transition: background 120ms; }
+.tabbar .tab:active { background: rgba(109, 179, 90, 0.16); transform: none; }
+.hud .icon-btn, .hud .gbtn {
+  background: rgba(254, 252, 246, 0.92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.75); box-shadow: 0 2px 10px rgba(60, 70, 40, 0.14), inset 0 0 0 1px rgba(200, 185, 150, 0.35); border-radius: 16px; }
+.topbar .icon-btn { background: transparent; box-shadow: none; border: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.cambtns .icon-btn, .cambtns button { width: 40px; height: 40px; min-height: 40px; border-radius: 14px; font-size: 18px; color: #6A5D4C; }
+.presence { gap: 8px; }
+.presence .avatar { border-radius: 18px; }
+
+.hud .topbar button, .hud .topbar .icon-btn { background: transparent; box-shadow: none; border: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 14px; }
+.topbar .level .bar { background: #E8E2D0; }
