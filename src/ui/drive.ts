@@ -104,6 +104,9 @@ export class DriveUI {
   private gas = h('button', 'pedal gas', '<i class="led"></i><span>GAS</span>');
   private brake = h('button', 'pedal brake', '<i class="led"></i><span>BRAKE</span>');
   private bCruise = gbtn('cruise small', ICON.cruise, 'Cruise');
+  /** gear lever: F = the gas goes forward, R = the gas reverses; the brake only brakes (tap to shift) */
+  private bGear = h('button', 'gearbtn', '<b>F</b><small>forward</small>');
+  private gear: 'F' | 'R' = 'F';
   private bHitch = gbtn('', ICON.hitch, 'Hitch');
   private bLower = gbtn('', ICON.lower, 'Lower');
   private bPower = gbtn('', ICON.power, 'On');
@@ -122,6 +125,7 @@ export class DriveUI {
   private gasOn = 0; private brakeOn = 0;
   private keys = new Set<string>();
   private keySteer = 0;
+  private vHeld = false;
   private sent = { steer: 0, throttle: 0, at: 0 };
   /** cruise control: target speed (m/s) or null; while you hold the gas it lets you drive, then holds the new speed */
   private cc: CruiseState = newCruise();
@@ -146,8 +150,8 @@ export class DriveUI {
     const tools = h('div', 'dtools');
     tools.append(this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
-    pedals.append(this.bCruise, this.brake, this.gas);
-    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
+    pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
+    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> gear F/R · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
     try { const m = localStorage.getItem('ra.driveHide') as HideMode | null; if (m === 'hud' || m === 'controls') this.hide = m; } catch { /* private mode */ }
     // nothing in the drive layer pans the map
@@ -196,6 +200,7 @@ export class DriveUI {
     this.bLoad.addEventListener('click', () => this.doLoad());
     this.bDeliver.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id }); });
     this.bCruise.addEventListener('click', () => this.toggleCruise());
+    this.bGear.addEventListener('click', () => this.shift());
 
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
@@ -210,6 +215,7 @@ export class DriveUI {
     this.wheelDeg = 0; this.keySteer = 0; this.gasOn = 0; this.brakeOn = 0; this.keys.clear();
     this.sent = { steer: 0, throttle: 0, at: 0 };
     this.cc = newCruise();
+    this.gear = 'F'; this.paintGear();
     this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
     this.root.classList.add('open');
     document.body.classList.add('driving');
@@ -235,8 +241,22 @@ export class DriveUI {
     this.bHide.querySelector('.face')!.innerHTML = this.hide === 'none' ? ICON.eye : ICON.eyeOff;
     this.bHide.classList.toggle('on', this.hide !== 'none');
   }
+  /** Change gear (F ⇄ R). Cruise only works going forward, so it switches off. */
+  private shift() {
+    this.gear = this.gear === 'F' ? 'R' : 'F';
+    this.cc = newCruise();
+    this.paintGear();
+    this.act.toast(this.gear === 'R' ? 'Reverse gear ⏪' : 'Forward gear ⏩');
+  }
+  private paintGear() {
+    this.bGear.innerHTML = `<b>${this.gear}</b><small>${this.gear === 'F' ? 'forward' : 'reverse'}</small>`;
+    this.bGear.classList.toggle('rev', this.gear === 'R');
+    this.lastCruise = '';
+  }
+
   private toggleCruise() {
     const v = this.v(); if (!v) return;
+    if (this.gear === 'R') { this.act.toast('No cruise in reverse'); return; }
     this.cc = toggleCruise(this.cc, v.speed, topSpeed(this.state(), v));
     this.act.toast(this.cc.target === null ? 'Cruise off' : `Cruise on · ${Math.round(this.cc.target * 3.6)} km/h — steer and enjoy 🌾`);
   }
@@ -305,6 +325,7 @@ export class DriveUI {
     const v = this.v();
     if (!v || v.drive?.by !== this.me) { this.act.exit(); return; }
     const k = this.keys;
+    if (k.has('v') && !this.vHeld) { this.vHeld = true; this.shift(); } else if (!k.has('v')) this.vHeld = false;
     const left = k.has('a') || k.has('arrowleft'), right = k.has('d') || k.has('arrowright');
     const fwd = k.has('w') || k.has('arrowup'), back = k.has('s') || k.has('arrowdown') || k.has(' ');
     // keyboard steering ramps in and self-centres; the on-screen wheel springs back when let go
@@ -315,13 +336,17 @@ export class DriveUI {
     const steer = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
     const shownDeg = (steer * LOCK).toFixed(1);
     if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
-    const gas = Math.max(this.gasOn, fwd ? 1 : 0), brk = Math.max(this.brakeOn, back ? 1 : 0);
-    const manual = gas > 0 && brk === 0 ? gas : brk > 0 ? -brk : 0;
+    // the gear decides where the gas goes; the on-screen brake only brakes, while S / space keep their "brake, then reverse"
+    const gasIn = Math.max(this.gasOn, fwd ? 1 : 0), reverse = this.gear === 'R';
+    const kbBack = back ? 1 : 0, padBrake = this.brakeOn;
+    const gas = reverse ? 0 : gasIn, brk = Math.max(padBrake, kbBack);
+    const stopCmd = v.speed > 0.3 ? -padBrake : v.speed < -0.3 ? padBrake : 0;
+    const manual = brk > 0 ? (kbBack > 0 ? -kbBack : stopCmd) : reverse && gasIn > 0 ? -gasIn : gas > 0 ? gas : 0;
     // cruise control (cruise.ts): brake cancels; gas drives you faster and the new speed is held when you let go
     const cr = cruiseStep(this.cc, v.speed, topSpeed(s, v), gas, brk, manual);
     this.cc = cr.next;
     if (cr.cancelled) this.act.toast('Cruise off');
-    this.gas.classList.toggle('down', gas > 0); this.brake.classList.toggle('down', brk > 0);
+    this.gas.classList.toggle('down', gasIn > 0); this.brake.classList.toggle('down', brk > 0);
     const qs = quantise(steer), qt = quantise(cr.throttle);
     const now = performance.now();
     if ((qs !== this.sent.steer || qt !== this.sent.throttle) && now - this.sent.at > 90) {
@@ -394,7 +419,7 @@ export class DriveUI {
 
   /** Needle, arc, number, reverse / cruise read-out: touched only when they change. */
   private gauge(v: Vehicle, kmh: number) {
-    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 ? 'R' : '';
+    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 || this.gear === 'R' ? 'R' : '';
     if (kmh === this.lastKmh && cr === this.lastCruise) return;
     this.lastKmh = kmh; this.lastCruise = cr;
     const f = Math.min(1, kmh / GAUGE);

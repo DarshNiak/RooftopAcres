@@ -247,12 +247,22 @@ async function run(browser, r) {
     check((await rusty()).speed > 0.8, 'cruise keeps the tractor moving');
     await page.click('.pedals .cruise');
     check(await page.waitForSelector('.pedals .cruise:not(.on)', { timeout: 5000 }).then(() => true, () => false), 'cruise button off');
+    // gear lever: in R the gas pedal reverses, the brake pedal only brakes, F puts it back
+    await page.click('.gearbtn');
+    check(await page.$eval('.gearbtn', e => e.textContent.startsWith('R')), 'gear shows R');
+    const gas2 = await (await page.$('.pedal.gas')).boundingBox();
+    await page.mouse.move(gas2.x + gas2.width / 2, gas2.y + gas2.height / 2); await page.mouse.down();
+    check(await page.waitForFunction(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').drive?.throttle < 0, null, { timeout: 5000 }).then(() => true, () => false), 'gas reverses in R');
+    await page.mouse.up();
+    await shot('gear-reverse');
+    await page.click('.gearbtn');
+    check(await page.$eval('.gearbtn', e => e.textContent.startsWith('F')), 'gear back to F');
     // camera: top-down view keeps following while you zoom, and each view keeps its zoom
     await page.click('.dcam');
     check(await page.evaluate(() => window.ra.world.chase === null && window.ra.world.follow !== null), 'camera button: top-down view');
     const zoom0 = await page.evaluate(() => window.ra.world.cam.zoom);
     const box = await (await page.$('canvas.world')).boundingBox();
-    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.3); // zoom away from the centre
+    await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.45); // zoom away from the centre
     await page.mouse.wheel(0, -400);
     const zoom1 = await page.evaluate(() => window.ra.world.cam.zoom);
     check(zoom1 > zoom0, 'wheel zooms the top-down driving view');

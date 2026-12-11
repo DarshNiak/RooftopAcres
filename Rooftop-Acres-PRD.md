@@ -90,7 +90,7 @@ A **driving-first co-op farm with light management**: you are in the cab from mi
 
 ### 1a.2 Manual driving is the main way to play (M5)
 - **From minute one.** The tutorial puts you in Old Rusty's cab; the first plough, sow and harvest are driven by hand. Tapping a field and pressing Go is no longer the default for a new player.
-- **Controls:** rotating steering wheel + accelerate/brake pedals + attach/detach, raise/lower and equipment on/off buttons on phone; WASD + keys on PC (§7.4a).
+- **Controls:** rotating steering wheel + accelerate/brake pedals + attach/detach, raise/lower and equipment on/off buttons on phone; WASD + keys on PC (§7.4a). A F/R gear lever flips the gas pedal to reverse (v0.25.0).
 - **Light physics, never a simulator:** weight and momentum (heavy machines start and stop slowly), car-like steering (turning radius from wheelbase, no turning on the spot), implements swing on the hitch and follow the tractor, simple collisions (fences, trees, buildings, other machines: soft stop + bump sound, no damage), body rock on starts, stops and rough ground.
 - **Chase camera** behind and above the machine while driving, swinging smoothly with turns; pinch to pull it in/out; tap a button to drop back to the farm view.
 - **Short field jobs: about 2–3 minutes each** for a starter field. Early fields, working widths and speeds are tuned to this (Field 1 plough currently takes ~4¾ min on auto and must come down). Bigger fields arrive later with bigger machines, so a job's time stays roughly constant as the farm grows.
