@@ -11,8 +11,9 @@ import { refillOrders, type Order } from './deliveries';
 import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
+import type { CrewState } from './workers';
 
-export const FORMAT_VERSION = 10;
+export const FORMAT_VERSION = 11;
 
 export type Id = number;
 export type FarmerId = string;
@@ -152,6 +153,8 @@ export interface GameState {
   animals?: AnimalsState;
   /** production plants and what they made (M10); absent until the first plant is built */
   production?: ProductionState;
+  /** hired hands and their routines (M11); absent until the first hire */
+  crew?: CrewState;
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }

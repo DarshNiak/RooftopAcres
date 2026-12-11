@@ -169,6 +169,12 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M11 (hired hands — optional)**: the 🧑‍🌾 Crew tab lets you hire up to six hands (90 coins a day each) and give
+each up to three routine cards: look after a field (plough → sow your crop → harvest when ripe, over and over), do the
+animal rounds every morning, sell a crop when the price is good, or sell eggs, milk and made goods. They use your own
+machines and keep going while the game is closed. Code: `src/data/workers.ts`, `src/sim/workers.ts`, `src/ui/crew.ts`;
+save format v11.
+
 Milestone **M10 (production — optional)**: the 🏭 Plants tab lets you build a grain mill, bakery, dairy, oil mill, sugar
 mill or spinnery. Each takes crops from the silo and eggs / milk / wool from the pens and makes flour, bread, cakes,
 butter, cheese, oil, sugar or fabric, batch after batch, also while the game is closed. Choose recipes, upgrade for 2×

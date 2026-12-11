@@ -71,5 +71,10 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'plants3', icon: '🏘️', name: 'Three buildings', text: 'Three production buildings running', coins: 2000, done: s => (s.production?.plants.length ?? 0) >= 3 },
   { id: 'plants6', icon: '🏙️', name: 'Valley industries', text: 'Every production building built', coins: 6000, title: 'Valley industries', done: s => (s.production?.plants.length ?? 0) >= 6 },
   { id: 'batches50', icon: '⚙️', name: 'Fifty batches', text: 'Our buildings finished fifty batches', coins: 1500, done: s => (s.production?.plants ?? []).reduce((n, p) => n + p.made, 0) >= 50 },
+  // hired hands (M11)
+  { id: 'first_hand', icon: '🧑‍🌾', name: 'A hand to help', text: 'Hired our first worker', coins: 300, done: s => (s.crew?.hired ?? 0) >= 1 },
+  { id: 'first_routine', icon: '🔁', name: 'Doing it on its own', text: 'A routine finished its first task', coins: 300, done: s => (s.crew?.done ?? 0) >= 1 },
+  { id: 'crew3', icon: '👥', name: 'A proper crew', text: 'Three hands on the payroll', coins: 1500, done: s => (s.crew?.workers.length ?? 0) >= 3 },
+  { id: 'routines25', icon: '⏱️', name: 'Runs itself', text: 'Our hands finished twenty-five tasks', coins: 1500, title: 'Hands-off farmer', done: s => (s.crew?.done ?? 0) >= 25 },
 ];
 export const MILESTONE: Record<string, MilestoneDef> = Object.fromEntries(MILESTONES.map(m => [m.id, m]));

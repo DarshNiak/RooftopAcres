@@ -41,6 +41,14 @@ export function lineOf(e: PEntry, me: string): { icon: string; html: string } {
         : d.what === 'collect' ? `collected ${fmt(d.n)} ${pr?.name.toLowerCase()} from the ${a?.plural.toLowerCase()}` : `named a ${a?.name.toLowerCase()} “${esc(d.name)}”`;
       return { icon: a?.icon ?? '🐾', html: `${W} ${txt}` };
     }
+    case 'crew': {
+      const n = `<b>${esc(d.worker)}</b>`;
+      const DOING_C: Record<string, string> = { harvest: 'harvesting', plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing' };
+      const txt = d.what === 'hire' ? `${W} hired ${n} to help on the farm` : d.what === 'leave' ? `${n} left the farm` : d.what === 'animals' ? `${n} did the animal rounds${d.n ? ` · ${fmt(d.n)} collected` : ''}`
+        : d.what === 'sell' ? `${n} sold ${fmt(d.n)} L ${good(d.good)} · +${coin}${fmt(d.coins)}` : d.what === 'goods' ? `${n} sold eggs, milk and made goods · +${coin}${fmt(d.coins)}`
+        : `${n} started ${DOING_C[d.what] ?? d.what} Field ${d.field}`;
+      return { icon: '🧑‍🌾', html: `${txt}${night}` };
+    }
     case 'milestone': { const m = MILESTONE[d.id]; return { icon: m?.icon ?? '🏆', html: `Milestone: <b>${esc(m?.name ?? d.id)}</b> <small>(${who(e.who, me)})</small>` }; }
     case 'chest': return { icon: '🧰', html: `${W} opened the daily chest · +${coin}${fmt(d.coins)}` };
     case 'slept': return { icon: '🌙', html: `While the farm slept${d.ready?.length ? `: Field ${d.ready.join(', ')} ripened` : ''}${d.sold ? ` · trucks paid ${coin}${fmt(d.sold)}` : ''}` };

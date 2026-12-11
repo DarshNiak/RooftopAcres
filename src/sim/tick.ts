@@ -10,7 +10,8 @@ import { emit, simEvents } from './events';
 import { record, sampleTracks } from './presence';
 import { teamRecord } from './team';
 import { morningBills } from './economy';
-import { animalMorning } from './animals';
+import { morningRound, tickWorkers } from './workers';
+import { CHECK_TICKS } from '../data/workers';
 import { tickLoading } from './deliveries';
 import { tickProduction } from './production';
 
@@ -26,6 +27,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   const mark = simEvents.length;
   const results = cmds.map(c => apply(s, c));
   s.tick++;
+  if (s.tick % CHECK_TICKS === 0) tickWorkers(s);
   tickJobs(s, TICK_SECONDS * s.settings.timeSpeed);
   // hand driving runs at real speed whatever the clock speed (you can't steer at 3×)
   tickManual(s, TICK_SECONDS);
@@ -44,7 +46,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
     const before = s.clock.minute;
     s.clock.minute = tenths / 10;
     // 06:00: upkeep, and interest at the start of each season (§9.4/§9.5)
-    if (before < 360 && s.clock.minute >= 360) { morningBills(s); animalMorning(s); }
+    if (before < 360 && s.clock.minute >= 360) { morningBills(s); morningRound(s); }
   }
   // presence (§17): journal lines from this step's events, and where farmers drove
   record(s, simEvents, mark);

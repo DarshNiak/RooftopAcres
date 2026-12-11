@@ -13,6 +13,8 @@ import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
 import { GROWTH_PACES } from './growth';
 import type { MadeId, PlantId } from '../data/production';
+import { addRoutine, fireWorker, hireWorker, removeRoutine } from './workers';
+import type { RuleSpec } from '../data/workers';
 import { buildPlant, sellMade, setAuto, setRecipe, upgradePlant } from './production';
 import type { AnimalId, ProductId } from '../data/animals';
 import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellProduct, upgradePen } from './animals';
@@ -26,6 +28,10 @@ export type Command =
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
   | { type: 'setGrowth'; by: FarmerId; pace: number }
+  | { type: 'hireWorker'; by: FarmerId }
+  | { type: 'fireWorker'; by: FarmerId; worker: number }
+  | { type: 'addRoutine'; by: FarmerId; worker: number; rule: RuleSpec }
+  | { type: 'removeRoutine'; by: FarmerId; worker: number; routine: number }
   | { type: 'buildPlant'; by: FarmerId; plant: PlantId }
   | { type: 'upgradePlant'; by: FarmerId; plant: PlantId }
   | { type: 'setRecipe'; by: FarmerId; plant: PlantId; recipe: string; on: boolean }
@@ -104,6 +110,10 @@ export function apply(s: GameState, c: Command): string | null {
       s.members.splice(i, 1);
       return null;
     }
+    case 'hireWorker': return hireWorker(s, c.by);
+    case 'fireWorker': return fireWorker(s, c.by, c.worker);
+    case 'addRoutine': return addRoutine(s, c.by, c.worker, c.rule);
+    case 'removeRoutine': return removeRoutine(s, c.by, c.worker, c.routine);
     case 'buildPlant': return buildPlant(s, c.by, c.plant);
     case 'upgradePlant': return upgradePlant(s, c.by, c.plant);
     case 'setRecipe': return setRecipe(s, c.by, c.plant, c.recipe, c.on);

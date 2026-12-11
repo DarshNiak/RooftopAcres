@@ -70,6 +70,8 @@ const STEPS: Record<number, (s: any) => void> = {
   8: () => {},
   // v9 → v10 (M10): production plants are optional too
   9: () => {},
+  // v10 → v11 (M11): hired hands are optional too
+  10: () => {},
 };
 
 export function migrate(state: any): GameState {

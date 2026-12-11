@@ -538,3 +538,10 @@ ul.shares small { display: block; opacity: 0.75; }
 .pen .namerow input { flex: 1; min-height: 40px; border-radius: 10px; border: 2px solid var(--outline, #5a4a3a); padding: 0 10px; font-size: 15px; }
 .pen .bar { height: 8px; border-radius: 4px; background: #E6D6B8; overflow: hidden; margin: 4px 0 6px; }
 .pen .bar i { display: block; height: 100%; background: var(--green); border-radius: 4px; }
+.routine { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px dashed #E6D6B8; font-size: 14px; }
+.routine small { display: block; opacity: .7; }
+.routine .icon { min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; }
+.builder { background: #F6EBD0; border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
+.builder .chips { margin: 6px 0; }
+/* eight tabs: let them share the width on a phone held upright */
+body.portrait .tabbar .tab { min-width: 0; flex: 1; padding: 4px 1px; font-size: 10px; }

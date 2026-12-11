@@ -9,11 +9,12 @@ import { pausedManual } from './jobs';
 import { goalBought } from './goals';
 import { noteStat } from './milestones';
 import { plantUpkeep } from './production';
+import { crewWages } from './workers';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
+export type Cat = 'crew' | 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
 export const CAT_NAME: Record<Cat, string> = {
-  plants: 'Production', animals: 'Animals', sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
+  crew: 'Hired hands', plants: 'Production', animals: 'Animals', sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
   interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', team: 'Team jobs',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
@@ -91,11 +92,11 @@ export function loan(s: GameState, by: FarmerId, amount: number): string | null 
 
 // ------------------------------------------------------------------ daily upkeep (§9.5)
 /** Upkeep per game day: machines + fields (0.002 × area). */
-export function dailyUpkeep(s: GameState): { machines: number; fields: number; plants: number } {
+export function dailyUpkeep(s: GameState): { machines: number; fields: number; plants: number; crew: number } {
   let machines = 0, fields = 0;
   for (const v of s.vehicles) { const d = MACHINES[v.model]; if (!d.npc) machines += d.upkeep; }
   for (const f of s.fields) if (f.owned) fields += f.rect.w * f.rect.h * 0.002;
-  return { machines: Math.round(machines), fields: Math.round(fields), plants: plantUpkeep(s) };
+  return { machines: Math.round(machines), fields: Math.round(fields), plants: plantUpkeep(s), crew: crewWages(s) };
 }
 /** Interest charged at each season start: 2% of the loan (§9.4; doubled in M5.9 so a bad buy on credit stings a little). */
 export function seasonInterest(s: GameState): number { return Math.round(s.loan * 0.02); }
@@ -104,16 +105,17 @@ export function seasonInterest(s: GameState): number { return Math.round(s.loan 
  *  `upkeepShare` < 1 while nobody plays (offline catch-up charges half, §9.5). */
 export function morningBills(s: GameState, upkeepShare = 1) {
   const u = dailyUpkeep(s);
-  const total = Math.round((u.machines + u.fields + u.plants) * upkeepShare);
-  s.money -= total;
+  const total = Math.round((u.machines + u.fields + u.plants) * upkeepShare), wages = Math.round(u.crew * upkeepShare);
+  s.money -= total + wages;
   book(s, 'upkeep', -total);
+  if (wages) { book(s, 'crew', -wages); if (s.crew) s.crew.paid += wages; }
   let interest = 0;
   if (s.clock.day > 1 && (s.clock.day - 1) % 6 === 0) {
     interest = seasonInterest(s);
     s.money -= interest;
     book(s, 'interest', -interest);
   }
-  emit({ k: 'bills', upkeep: total, interest });
+  emit({ k: 'bills', upkeep: total + wages, interest });
 }
 
 // ------------------------------------------------------------------ land (§4.2)
