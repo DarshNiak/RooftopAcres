@@ -10,6 +10,7 @@ import { emit, simEvents } from './events';
 import { record, sampleTracks } from './presence';
 import { teamRecord } from './team';
 import { morningBills } from './economy';
+import { animalMorning } from './animals';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
 export const TICK_SECONDS = 0.1;
@@ -39,7 +40,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
     const before = s.clock.minute;
     s.clock.minute = tenths / 10;
     // 06:00: upkeep, and interest at the start of each season (§9.4/§9.5)
-    if (before < 360 && s.clock.minute >= 360) morningBills(s);
+    if (before < 360 && s.clock.minute >= 360) { morningBills(s); animalMorning(s); }
   }
   // presence (§17): journal lines from this step's events, and where farmers drove
   record(s, simEvents, mark);

@@ -4,6 +4,7 @@ import { TEAM_NAME, type TeamKind } from '../sim/team';
 import type { GameState } from '../sim/state';
 import { GOODS, type GoodId } from '../data/goods';
 import { MILESTONE } from '../data/milestones';
+import { ANIMALS, PRODUCTS } from '../data/animals';
 import { DROP_NAME } from '../sim/deliveries';
 import { KEEPSAKE_NAME, NOTE_LEN, handoffs, weekProgress, type Keepsake, type PEntry } from '../sim/presence';
 import { colourFor } from '../account/profiles';
@@ -34,6 +35,12 @@ export function lineOf(e: PEntry, me: string): { icon: string; html: string } {
     case 'deliver': return { icon: '🛻', html: `${W} delivered ${fmt(d.litres)} L ${good(d.good)} to ${DROP_NAME[d.drop as 'mill'] ?? d.drop} ${'⭐'.repeat(d.stars ?? 0)} · +${coin}${fmt(d.coins)}` };
     case 'buy': return { icon: d.what === 'field' ? '🗺️' : '🛒', html: `${W} bought ${esc(d.name)}` };
     case 'sellMachine': return { icon: '💰', html: `${W} sold ${esc(d.name)} · +${coin}${fmt(d.coins)}` };
+    case 'animal': {
+      const a = ANIMALS[d.animal as 'cow'], pr = d.product ? PRODUCTS[d.product as 'egg'] : null;
+      const txt = d.what === 'pen' ? `built the ${a?.penName.toLowerCase() ?? 'pen'}` : d.what === 'buy' ? `brought ${d.n} ${(d.n === 1 ? a?.name : a?.plural)?.toLowerCase()} to the farm`
+        : d.what === 'collect' ? `collected ${fmt(d.n)} ${pr?.name.toLowerCase()} from the ${a?.plural.toLowerCase()}` : `named a ${a?.name.toLowerCase()} “${esc(d.name)}”`;
+      return { icon: a?.icon ?? '🐾', html: `${W} ${txt}` };
+    }
     case 'milestone': { const m = MILESTONE[d.id]; return { icon: m?.icon ?? '🏆', html: `Milestone: <b>${esc(m?.name ?? d.id)}</b> <small>(${who(e.who, me)})</small>` }; }
     case 'chest': return { icon: '🧰', html: `${W} opened the daily chest · +${coin}${fmt(d.coins)}` };
     case 'slept': return { icon: '🌙', html: `While the farm slept${d.ready?.length ? `: Field ${d.ready.join(', ')} ripened` : ''}${d.sold ? ` · trucks paid ${coin}${fmt(d.sold)}` : ''}` };

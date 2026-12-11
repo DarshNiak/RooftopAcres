@@ -102,6 +102,7 @@ async function run(browser, r) {
       ['.tabbar [data-tab=orders]', '.panel .shopitem', 'orders'],
       ['.tabbar [data-tab=land]', '.panel [data-askf]', 'land'],
       ['.topbar .money', '.panel .fin-top', 'finance'],
+      ['.tabbar [data-tab=animals]', '.panel .shopitem.pen', 'animals'],
     ]) {
       await page.click(sel);
       check(await page.waitForSelector(inside, { timeout: 5000 }).then(() => true, () => false), `${name} sheet opens`);
@@ -113,6 +114,29 @@ async function run(browser, r) {
       }
       await page.click(name === 'market' ? '.market .close' : '.panel .close');
     }
+    // ---- animals (M9): build a coop, add chickens, feed, let a day pass, collect
+    await page.evaluate(() => { window.ra.state.money += 50000; window.ra.state.storage.wheat = 500; });
+    await page.click('.tabbar [data-tab=animals]');
+    const ok = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 5000 }).then(() => true, () => false);
+    await page.click('.panel [data-act=ask]');
+    await page.click('.panel [data-act=build]');
+    await page.waitForSelector('.panel .pen.card2');
+    await page.click('.panel [data-act=buy][data-n="5"]');
+    check(await ok(() => window.ra.state.animals?.pens[0]?.count === 5), 'animals: coop built, 5 chickens');
+    await page.waitForSelector('.panel [data-act=feed]:not([disabled])');
+    await page.click('.panel [data-act=feed]');
+    check(await ok(() => window.ra.state.animals.pens[0].trough > 0), 'animals: fed');
+    await page.waitForSelector('.panel [data-pet="0"]');
+    await page.click('.panel [data-pet="0"]');
+    check(await ok(() => window.ra.state.animals.pens[0].petted[0] === window.ra.state.clock.day), 'animals: petted');
+    await shot('animals');
+    await page.evaluate(() => { window.ra.state.clock.minute = 359.9; window.ra.step(10); });
+    check(await ok(() => window.ra.state.animals.pens[0].basket > 0), 'animals: eggs made overnight');
+    await page.evaluate(() => window.ra.hud.update());
+    await page.waitForSelector('.panel [data-act=collect]:not([disabled])');
+    await page.click('.panel [data-act=collect]');
+    check(await ok(() => window.ra.state.animals.stock.egg > 0), 'animals: eggs collected');
+    await page.click('.panel .close');
     // buy a field from the Land sheet
     await page.evaluate(() => { window.ra.state.money += 50000; });
     await page.click('.tabbar [data-tab=land]');

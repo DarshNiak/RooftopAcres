@@ -25,6 +25,14 @@ export type SimEvent =
   | { k: 'milestone'; id: string; by: string; coins: number; title?: string }
   | { k: 'goal'; by: string; done: boolean; name: string }
   | { k: 'newDay'; day: number }
+  // animals (§11, M9)
+  | { k: 'penBuilt'; animal: string; by: string }
+  | { k: 'animalsBought'; animal: string; n: number; by: string }
+  | { k: 'fed'; animal: string; litres: number }
+  | { k: 'collected'; animal: string; product: string; n: number; by: string }
+  | { k: 'soldProduct'; product: string; n: number; coins: number; by: string }
+  | { k: 'pet'; animal: string; slot: number; by: string }
+  | { k: 'animalNamed'; animal: string; slot: number; name: string; by: string }
   | { k: 'bills'; upkeep: number; interest: number }
   | { k: 'bought'; what: 'field' | 'machine'; id: Id; by: string }
   | { k: 'soldMachine'; model: string; coins: number; by: string }

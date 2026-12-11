@@ -10,7 +10,7 @@ import { addXp, repMul } from './progression';
 import { rand } from './rng';
 import type { FarmerId, GameState } from './state';
 
-export type TaskKind = 'handTill' | 'handSow' | 'handHarvest' | 'perfect' | 'driveM' | 'sellL' | 'earn' | 'deliver';
+export type TaskKind = 'handTill' | 'handSow' | 'handHarvest' | 'perfect' | 'driveM' | 'sellL' | 'earn' | 'deliver' | 'animals';
 export interface DailyTask { kind: TaskKind; need: number; have: number; coins: number; xp: number; done: boolean }
 export interface Daily {
   /** local day number (days since 1970 in the player's time zone) these tasks are for */
@@ -27,6 +27,7 @@ export const TASK_TEXT: Record<TaskKind, (n: number) => string> = {
   handSow: () => '🎮 Sow a field by hand',
   handHarvest: () => '🎮 Harvest a field by hand',
   perfect: () => '✨ Get a Perfect by hand',
+  animals: () => '🐾 Look after the animals: collect from a pen',
   deliver: () => '🛻 Drive a trailer load to the Mill, Co-op or town',
   driveM: n => `🚜 Drive ${(n / 1000).toFixed(n % 1000 ? 1 : 0)} km yourself`,
   sellL: n => `🚚 Sell ${n.toLocaleString('en').replace(/,/g, ' ')} L of crops`,
@@ -62,6 +63,7 @@ function makeTasks(s: GameState, by: FarmerId, date: number): DailyTask[] {
   if (tools.has('trailer')) drive.push('deliver');
   const crops = s.fields.some(f => f.owned && f.crop && f.crop !== 'grass') || Object.values(s.storage).some(n => (n ?? 0) > 0);
   const other: TaskKind[] = crops ? ['sellL', 'earn'] : ['earn'];
+  if (s.animals?.pens.some(p => p.count > 0)) other.push('animals');
   const pick = (list: TaskKind[]) => list.splice(Math.floor(rand(r) * list.length), 1)[0];
   const kinds = [pick(drive), drive.length ? pick(drive) : pick(other), rand(r) < 0.5 && drive.length ? pick(drive) : pick(other)];
   const round = (n: number, step: number) => Math.max(step, Math.round(n / step) * step);

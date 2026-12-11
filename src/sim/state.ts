@@ -12,7 +12,7 @@ import { emptyStats, type FarmStats } from '../data/milestones';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 export type Id = number;
 export type FarmerId = string;
@@ -87,6 +87,7 @@ export type Difficulty = 'relaxed' | 'standard' | 'tough';
 
 import type { Presence } from './presence';
 import type { TeamJob, Trophy } from './team';
+import type { AnimalsState } from './animals';
 
 export interface GameState {
   formatVersion: number;
@@ -144,6 +145,8 @@ export interface GameState {
   /** this week's team job (§1a.7) and the trophies won */
   team?: TeamJob;
   trophies: Trophy[];
+  /** pens, animals and their products (M9); absent until the first pen is built */
+  animals?: AnimalsState;
 }
 
 export interface Truck { id: Id; vehicle: Id; good: GoodId; litres: number; coins: number; by: FarmerId }

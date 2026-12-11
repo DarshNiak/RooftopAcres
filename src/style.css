@@ -516,3 +516,21 @@ ul.shares small { display: block; opacity: 0.75; }
 .finder .fcard { background: var(--panel); border: 3px solid var(--outline); border-radius: 22px; padding: 22px 20px; max-width: 360px; width: 100%; text-align: center; box-shadow: 0 8px 0 rgba(0,0,0,.15); }
 .finder h2 { margin: 0 0 8px; }
 .finder .msg { margin: 0 0 16px; }
+
+/* animals sheet (M9) */
+.pen.card2 { background: rgba(255,255,255,.55); border: 2px solid var(--outline, #5a4a3a); border-radius: 14px; padding: 10px 12px; margin: 10px 0; }
+.pen .penhead { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.pen .penhead .mico { font-size: 26px; }
+.pen .penhead .cnt { color: #7a6a5a; font-size: 13px; }
+.pen .penhead .face { margin-left: auto; font-size: 22px; }
+.pen .penstats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin: 6px 0; }
+.pen .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pen .chip.animal { min-height: 40px; min-width: 44px; padding: 2px 8px; border-radius: 20px; font-size: 22px; line-height: 1; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+.pen .chip.animal small { font-size: 10px; line-height: 1; }
+.pen .chip.animal.on { background: #ffe3ea; border-color: #e0708a; }
+.pen .chip.animal.sel { outline: 3px solid var(--green, #5bb04a); }
+.pen .penbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pen .penbtns button { flex: 1 1 auto; min-height: 40px; }
+.pen .penbtns button.on { background: var(--green, #5bb04a); color: #fff; }
+.pen .namerow { display: flex; gap: 6px; margin: 6px 0; }
+.pen .namerow input { flex: 1; min-height: 40px; border-radius: 10px; border: 2px solid var(--outline, #5a4a3a); padding: 0 10px; font-size: 15px; }

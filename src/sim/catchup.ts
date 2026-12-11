@@ -6,6 +6,7 @@
 // midnight, and upkeep is charged at half (§9.5). Nothing decays, nothing is lost.
 // Deterministic: the away time is the command's input, the rest is ordinary sim.
 import { dailyUpkeep, morningBills } from './economy';
+import { animalMorning } from './animals';
 import { emit, simEvents } from './events';
 import { paceOf, tickGrowth } from './growth';
 import { record } from './presence';
@@ -89,6 +90,7 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
         const m0 = s.money;
         const u = dailyUpkeep(s);
         morningBills(s, 0.5);
+        animalMorning(s);
         const paid = m0 - s.money, up = Math.round((u.machines + u.fields) * 0.5);
         upkeep += up; interest += paid - up;
       }

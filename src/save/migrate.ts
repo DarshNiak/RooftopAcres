@@ -66,6 +66,8 @@ const STEPS: Record<number, (s: any) => void> = {
   7: s => {
     s.online = []; s.netKeys = {}; s.trophies = [];
   },
+  // v8 → v9 (M9): animals are optional — a farm without pens has no `animals`
+  8: () => {},
 };
 
 export function migrate(state: any): GameState {
