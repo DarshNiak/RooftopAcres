@@ -1,7 +1,7 @@
 // Jobs (§7.3/§7.6): pick machines, plan the drive (drop old tool → hitch →
 // road to field → lanes → park at the gate), run it tick by tick.
-import { CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, turnRadius, type OpKind } from '../data/machines';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isRoot, type CropId } from '../data/crops';
+import { CONTRACTOR_FEE, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
 import { rand } from './rng';
 import { store } from './market';
@@ -76,10 +76,10 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   if (team) return fail(team);
   if (kind === 'sow') {
     if (!crop || !CROPS[crop]) return fail('Pick a crop');
-    if (!SEEDER_CROPS.includes(crop)) return fail(`${CROPS[crop].name} needs its own planting machine`);
+    if (!SEEDER_CROPS.includes(crop) && !PLANTER_CROPS.includes(crop)) return fail(`${CROPS[crop].name} can’t be sown by machine yet`);
   }
   if (kind === 'harvest') return planHarvest(s, f, contractor, prefer?.tractor);
-  const tool = OP_TOOL[kind];
+  const tool = kind === 'sow' ? sowTool(crop) : OP_TOOL[kind];
   const impls = s.vehicles.filter(v => v.kind === 'implement' && MACHINES[v.model].tool === tool);
   if (!impls.length) return fail(`Needs a ${tool} — buy one in the Shop`);
   const freeImpls = impls.filter(v => !busy(s, v.id) && (v.attachedTo === undefined || !busy(s, v.attachedTo)));
@@ -128,8 +128,9 @@ function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: numbe
     const bill = { id: -1, model: 'h_contract', kind: 'harvester', pos: CONTRACT_SPAWN, dir: { x: -1, y: 0 } } as Vehicle;
     return { ok: true, cost: 0, seedCost: 0, runCost: 0, eta: estimate(s, bill, bill, f), area, litres: gross - fee, fee, contractor: true };
   }
-  const mine = s.vehicles.filter(v => v.kind === 'harvester' && !MACHINES[v.model].npc);
-  if (!mine.length) return { ok: false, error: 'No harvester yet — hire Bill’s Harvest Co.', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
+  const root = isRoot(f.crop);
+  const mine = s.vehicles.filter(v => v.kind === 'harvester' && !MACHINES[v.model].npc && !!MACHINES[v.model].roots === root);
+  if (!mine.length) return { ok: false, error: root ? 'No root harvester yet — buy an Ironoak Root Lifter or hire Bill’s Harvest Co.' : 'No harvester yet — hire Bill’s Harvest Co.', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
   const free = mine.filter(v => !busy(s, v.id)).sort((a, b) => (b.id === prefer ? 1e6 : 0) + (MACHINES[b.model].width ?? 0) - (a.id === prefer ? 1e6 : 0) - (MACHINES[a.model].width ?? 0));
   if (!free.length) return { ok: false, error: 'Our harvester is busy', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
   const h = free[0];

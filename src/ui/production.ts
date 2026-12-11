@@ -1,5 +1,5 @@
 // The production sheet (§12, M10): build processing plants, pick recipes, watch batches, sell what they make.
-import { MADE, MADE_IDS, PLANTS, PLANT_IDS, UPGRADE_SHARE, type PlantId } from '../data/production';
+import { CELLAR_COST, CELLAR_STEP, MADE, MADE_IDS, PLANTS, PLANT_IDS, UPGRADE_SHARE, type PlantId } from '../data/production';
 import { haveItem, itemIcon, itemName, plantOf, type Plant } from '../sim/production';
 import type { GameState } from '../sim/state';
 import { fmt } from '../render/world';
@@ -26,8 +26,13 @@ export function productionSheet(state: () => GameState, me: string, act: SheetAc
       const n = Math.floor(haveItem(s, i));
       return n > 0 ? `<div class="good shopitem"><span class="mico">${MADE[i].icon}</span><span class="name">${MADE[i].name}<small>${fmt(n)} ${MADE[i].unit} · ${coin}${fmt(Math.round(n * MADE[i].price * 0.95))} if sold</small></span><span></span><button class="primary" data-act="sell" data-i="${i}">Sell</button></div>` : '';
     }).join('');
+    const steps = Math.round(s.capacity.root / CELLAR_STEP), full = steps >= CELLAR_COST.length;
+    const cellar = `<div class="good shopitem pen ${!full && s.money < CELLAR_COST[steps] ? 'saving' : ''}"><span class="mico">🧅</span>
+          <span class="name">Root cellar<small>${s.capacity.root ? `Holds ${fmt(s.capacity.root)} L of potatoes and beet` : 'Needed to keep potatoes and sugar beet — without one they are sold the moment they are lifted'}</small></span>
+          ${full ? '<span></span>' : confirm === 'cellar' ? '<button class="primary" data-act="cellar">Build it!</button>' : `<button class="${s.money < CELLAR_COST[steps] ? 'muted' : 'primary'}" data-act="ask" data-k="cellar" ${s.money < CELLAR_COST[steps] ? 'data-poor="1"' : ''}>${coin}${fmt(CELLAR_COST[steps])}</button>`}</div>`;
     return `${head('🏭 Production', `${coin}${fmt(s.money)} · sold ${coin}${fmt(s.production?.sold ?? 0)}`)}
       ${cards}
+      ${cellar}
       ${stock ? `<h3>In the store</h3>${stock}` : ''}
       <p class="note">Plants take crops from the silo, animal goods from the pens, and run on their own while the farm is away. Every plant is optional. Turn on auto-sell to turn each batch straight into coins.</p>`;
   }, el => {
@@ -43,6 +48,7 @@ export function productionSheet(state: () => GameState, me: string, act: SheetAc
         if (b.dataset.poor) { act.toast('Not enough coins yet — sell some crops or take a loan 🏦'); act.sound('error'); return; }
         confirm = b.dataset.k!; panel.refresh(true); return;
       }
+      if (a === 'cellar') return void run({ type: 'buyRootStore', by: me }, '🧅 Bigger root cellar!');
       if (a === 'build') return void run({ type: 'buildPlant', by: me, plant: p }, `🎉 ${PLANTS[p].name} is built!`);
       if (a === 'upgrade') return void run({ type: 'upgradePlant', by: me, plant: p }, '⚙️ Twice as fast!');
       if (a === 'recipe') return void run({ type: 'setRecipe', by: me, plant: p, recipe: b.dataset.r!, on: b.dataset.on === '1' });

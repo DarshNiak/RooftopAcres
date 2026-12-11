@@ -49,6 +49,9 @@ export const PLANTS: Record<PlantId, PlantDef> = {
 };
 export const PLANT_IDS = Object.keys(PLANTS) as PlantId[];
 /** Upgrading a plant doubles its speed and costs 60 % of its price. */
+/** Root cellar (M12): potatoes and sugar beet keep here, not in the grain silo. Three steps of 30 000 L. */
+export const CELLAR_STEP = 30000;
+export const CELLAR_COST = [20000, 40000, 80000];
 export const UPGRADE_SHARE = 0.6;
 export const speedOf = (level: number) => (level >= 2 ? 2 : 1);
 

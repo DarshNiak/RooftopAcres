@@ -1,7 +1,7 @@
 // Production (§12, M10): buy a plant, it turns raw goods into dearer ones by itself — also while the game
 // is closed. Everything is a command or part of the clock; nothing here uses real time.
 import { GOODS } from '../data/goods';
-import { MADE, PLANTS, PLANT_IDS, UPGRADE_SHARE, isMade, speedOf, type ItemId, type MadeId, type PlantId, type Recipe } from '../data/production';
+import { CELLAR_COST, CELLAR_STEP, MADE, PLANTS, PLANT_IDS, UPGRADE_SHARE, isMade, speedOf, type ItemId, type MadeId, type PlantId, type Recipe } from '../data/production';
 import { ANIMALS } from '../data/animals';
 import { book, spend } from './economy';
 import { emit } from './events';
@@ -65,6 +65,15 @@ export function buildPlant(s: GameState, by: FarmerId, id: PlantId): string | nu
   st.plants.push({ id, level: 1, off: [], auto: false, next: 0, made: 0 });
   emit({ k: 'plantBuilt', plant: id, by });
   checkMilestones(s, by);
+  return null;
+}
+export function buyRootStore(s: GameState, by: FarmerId): string | null {
+  const n = Math.round(s.capacity.root / CELLAR_STEP);
+  if (n >= CELLAR_COST.length) return 'The root cellar is as big as it gets';
+  const err = spend(s, 'plants', CELLAR_COST[n]);
+  if (err) return err;
+  s.capacity.root += CELLAR_STEP;
+  emit({ k: 'plantBuilt', plant: 'cellar', by });
   return null;
 }
 export function upgradePlant(s: GameState, by: FarmerId, id: PlantId): string | null {

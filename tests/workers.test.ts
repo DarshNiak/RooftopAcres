@@ -37,7 +37,7 @@ describe('hired hands (M11)', () => {
   it('routine rules are checked', () => {
     const s = farm(); run(s, { type: 'hireWorker' });
     const w = crewOf(s)[0], f = owned(s);
-    expect(run(s, { type: 'addRoutine', worker: w.id, rule: { kind: 'field', field: f.id, crop: 'potato' } })).toMatch(/crop/);
+    expect(run(s, { type: 'addRoutine', worker: w.id, rule: { kind: 'field', field: f.id, crop: 'grass' } })).toMatch(/crop/);
     expect(run(s, { type: 'addRoutine', worker: w.id, rule: { kind: 'field', field: f.id, crop: 'wheat' } })).toBeNull();
     expect(run(s, { type: 'addRoutine', worker: w.id, rule: { kind: 'field', field: f.id, crop: 'wheat' } })).toMatch(/already/);
     expect(run(s, { type: 'addRoutine', worker: w.id, rule: { kind: 'animals' } })).toBeNull();

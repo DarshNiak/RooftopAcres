@@ -15,7 +15,7 @@ import { GROWTH_PACES } from './growth';
 import type { MadeId, PlantId } from '../data/production';
 import { addRoutine, fireWorker, hireWorker, removeRoutine } from './workers';
 import type { RuleSpec } from '../data/workers';
-import { buildPlant, sellMade, setAuto, setRecipe, upgradePlant } from './production';
+import { buildPlant, buyRootStore, sellMade, setAuto, setRecipe, upgradePlant } from './production';
 import type { AnimalId, ProductId } from '../data/animals';
 import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellProduct, upgradePen } from './animals';
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
@@ -28,6 +28,7 @@ export type Command =
   | { type: 'removeMember'; by: FarmerId; user: FarmerId }
   | { type: 'renameFarm'; by: FarmerId; name: string }
   | { type: 'setGrowth'; by: FarmerId; pace: number }
+  | { type: 'buyRootStore'; by: FarmerId }
   | { type: 'hireWorker'; by: FarmerId }
   | { type: 'fireWorker'; by: FarmerId; worker: number }
   | { type: 'addRoutine'; by: FarmerId; worker: number; rule: RuleSpec }
@@ -110,6 +111,7 @@ export function apply(s: GameState, c: Command): string | null {
       s.members.splice(i, 1);
       return null;
     }
+    case 'buyRootStore': return buyRootStore(s, c.by);
     case 'hireWorker': return hireWorker(s, c.by);
     case 'fireWorker': return fireWorker(s, c.by, c.worker);
     case 'addRoutine': return addRoutine(s, c.by, c.worker, c.rule);

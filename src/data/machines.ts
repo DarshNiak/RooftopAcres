@@ -17,6 +17,8 @@ export interface MachineDef {
   length: number;
   /** Co-op Gold (§1a.7): only sold to farms with team-job trophies */
   gold?: boolean;
+  /** harvesters: lifts root crops (potatoes, sugar beet) instead of grain, oil seeds and corn */
+  roots?: boolean;
 }
 
 const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number, price: number, upkeep: number, tier: number, length = 4.2): MachineDef =>
@@ -36,6 +38,8 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   H('h_small', 'Bramble Reaper 5', 'Bramble', 180, 4000, 400, 5, 4.0, 42000, 40, 3, 6.4),
   H('h_mid', 'Ironoak Harvest 7', 'Ironoak', 300, 9000, 700, 7, 3.4, 125000, 80, 8, 7.4),
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
+  // root crops (M12)
+  { ...H('h_root', 'Ironoak Root Lifter', 'Ironoak', 260, 12000, 900, 4, 3.0, 98000, 60, 9, 7.0), roots: true },
   // Co-op Gold (M8): team-job rewards — a little better than their size, and golden
   { ...T('t_gold', 'Co-op Gold 260', 'CoopGold', 260, 11.0, 98000, 45, 10, 5.0), gold: true },
   { ...H('h_gold', 'Co-op Gold Harvester', 'CoopGold', 360, 12000, 1000, 8, 4.0, 150000, 70, 10, 7.6), gold: true },
@@ -71,6 +75,8 @@ export function turnRadius(model: MachineId): number {
   return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 4.6 + d.length * 0.25;
 }
 
+/** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
+export const sowTool = (crop: string | null | undefined): ToolType => (crop === 'potato' || crop === 'sugarbeet' ? 'planter' : 'seeder');
 /** Which tool a field operation needs (§5.1). */
 export type OpKind = 'plough' | 'cultivate' | 'sow' | 'harvest';
 export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', harvest: 'harvester' };

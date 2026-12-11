@@ -72,7 +72,7 @@ export function resultState(kind: Job['kind'], crop?: CropId): FieldStateName {
 
 /** Apply the completed op to the field (§5.1). */
 export function completeOp(s: GameState, f: Field, job: Job, perfect = job.covered / job.total >= 0.99) {
-  const prev = f.state;
+  const prev = f.state, lifted = job.kind === 'harvest' ? f.crop : null;
   f.state = resultState(job.kind, job.crop);
   f.lastWorkedBy = job.startedBy;
   if (job.kind === 'harvest') {
@@ -93,5 +93,7 @@ export function completeOp(s: GameState, f: Field, job: Job, perfect = job.cover
   }
   // farm history (§1b): what got done, whoever drove
   noteStat(s, job.startedBy, job.kind === 'harvest' ? 'harvests' : job.kind === 'sow' ? 'sown' : 'tilled');
+  if (lifted === 'potato') noteStat(s, job.startedBy, 'potatoes');
+  if (lifted === 'sugarbeet') noteStat(s, job.startedBy, 'beets');
   noteStat(s, job.startedBy, 'workedM2', f.rect.w * f.rect.h);
 }

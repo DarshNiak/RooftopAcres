@@ -14,7 +14,8 @@ export function stats(s: GameState): FarmStats {
 /** Add to a farm stat, then see whether that completed any milestone. */
 export function noteStat(s: GameState, by: FarmerId | undefined, key: keyof FarmStats, amount = 1) {
   if (amount <= 0) return;
-  stats(s)[key] += amount;
+  const st = stats(s);
+  st[key] = (st[key] ?? 0) + amount;
   checkMilestones(s, by ?? s.owner);
 }
 

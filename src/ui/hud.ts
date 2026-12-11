@@ -2,7 +2,7 @@
 // context card for a selected field, toasts, and the ☰ menu.
 import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
-import { CROPS, SEEDER_CROPS } from '../data/crops';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { fmt } from '../render/world';
 import { avatar, membersHtml } from './menu';
@@ -67,7 +67,7 @@ export function eta(secs: number): string {
 }
 
 const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱', harvest: '🌾' };
-const SOW_CROPS: CropId[] = SEEDER_CROPS;
+const SOW_CROPS: CropId[] = [...SEEDER_CROPS, ...PLANTER_CROPS];
 
 /** Short status line of a job (§7.6). */
 export function jobStatus(s: GameState, j: Job): string {
