@@ -1,7 +1,7 @@
 // Machines (§6.2). Starter tools are 4 m and quick so early field jobs take 2–3 min (§1a.2). Speeds are simulation m/s (already gamified). Upkeep per game day.
 export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
 export type ToolType = 'harvester' | 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
-export type Brand = 'HSAY' | 'VORTEX' | 'Sunvale' | 'Northfjord' | 'CoopGold';
+export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold';
 export type MachineId = string;
 
 export interface MachineDef {
