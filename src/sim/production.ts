@@ -1,7 +1,7 @@
 // Production (§12, M10): buy a plant, it turns raw goods into dearer ones by itself — also while the game
 // is closed. Everything is a command or part of the clock; nothing here uses real time.
 import { GOODS } from '../data/goods';
-import { CELLAR_COST, CELLAR_STEP, MADE, PLANTS, PLANT_IDS, UPGRADE_SHARE, isMade, speedOf, type ItemId, type MadeId, type PlantId, type Recipe } from '../data/production';
+import { CELLAR_COST, CELLAR_STEP, LIST_RATE, SHOP_COST, SHOP_RATE, MADE, PLANTS, PLANT_IDS, UPGRADE_SHARE, isMade, speedOf, type ItemId, type MadeId, type PlantId, type Recipe } from '../data/production';
 import { ANIMALS } from '../data/animals';
 import { book, spend } from './economy';
 import { emit } from './events';
@@ -24,7 +24,7 @@ export interface Plant {
   /** batches finished, lifetime */
   made: number;
 }
-export interface ProductionState { plants: Plant[]; stock: Partial<Record<MadeId, number>>; sold: number }
+export interface ProductionState { plants: Plant[]; stock: Partial<Record<MadeId, number>>; sold: number; shop?: boolean }
 
 export const emptyProduction = (): ProductionState => ({ plants: [], stock: {}, sold: 0 });
 const ensure = (s: GameState): ProductionState => (s.production ??= emptyProduction());
@@ -76,6 +76,15 @@ export function buyRootStore(s: GameState, by: FarmerId): string | null {
   emit({ k: 'plantBuilt', plant: 'cellar', by });
   return null;
 }
+export const madeRate = (s: GameState) => (s.production?.shop ? SHOP_RATE : LIST_RATE);
+export function buyFarmShop(s: GameState, by: FarmerId): string | null {
+  if (s.production?.shop) return 'We already have a farm shop';
+  const err = spend(s, 'plants', SHOP_COST);
+  if (err) return err;
+  ensure(s).shop = true;
+  emit({ k: 'plantBuilt', plant: 'shop', by });
+  return null;
+}
 export function upgradePlant(s: GameState, by: FarmerId, id: PlantId): string | null {
   const p = plantOf(s, id);
   if (!p) return 'Build it first';
@@ -106,7 +115,7 @@ export function sellMade(s: GameState, by: FarmerId, item: MadeId, amount?: numb
   const have = Math.floor(haveItem(s, item));
   const n = amount === undefined ? have : Math.min(have, Math.floor(amount));
   if (n < 1) return `No ${d.name.toLowerCase()} to sell`;
-  const coins = Math.round(n * d.price * 0.95);
+  const coins = Math.round(n * d.price * madeRate(s));
   takeItem(s, item, n);
   s.money += coins;
   book(s, 'sales', coins);
@@ -120,7 +129,7 @@ function finish(s: GameState, p: Plant, r: Recipe) {
   const [item, n] = r.out;
   p.made++;
   if (p.auto) {
-    const coins = Math.round(n * MADE[item].price * 0.95);
+    const coins = Math.round(n * MADE[item].price * madeRate(s));
     s.money += coins; book(s, 'sales', coins); ensure(s).sold += coins;
   } else {
     const st = ensure(s);

@@ -169,6 +169,8 @@ Milestone **M7 (together while apart)** — friends who play at different times 
   what's left; the hired driver skips lanes already done). Taking over a hired job between lanes keeps its work too.
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
+Milestone **M12, step 4 (Farm Shop)**: Plants tab → 🏪 Farm Shop (60 000 coins). Everything the plants make sells for 10% more.
+
 Milestone **M12, step 3 (Farm Book & Valley Legend)**: Goals sheet → 📖 Farm Book. About 85 stamps fill in by themselves
 (crops, animals, machines, products, land, friends, seasons, wealth), each with who and when, plus a Valley Legend checklist
 that ends in a title and 50 000 coins.
