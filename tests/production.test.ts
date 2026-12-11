@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFarm, type GameState } from '../src/sim/state';
+import { createFarm, FORMAT_VERSION, type GameState } from '../src/sim/state';
 import { apply } from '../src/sim/commands';
 import { step } from '../src/sim/tick';
 import { catchUp } from '../src/sim/catchup';
@@ -24,7 +24,7 @@ describe('production (M10)', () => {
     expect(dailyUpkeep(s).plants).toBe(60);
     expect(run(farm(100), { type: 'buildPlant', plant: 'dairy' })).toMatch(/coins/);
     const old: any = JSON.parse(JSON.stringify(farm())); old.formatVersion = 9;
-    expect(migrate(old).formatVersion).toBe(10);
+    expect(migrate(old).formatVersion).toBe(FORMAT_VERSION);
   });
   it('a mill turns 1 000 L of wheat into 750 L of flour in an hour of game time, and waits when out of wheat', () => {
     const s = farm(); s.storage.wheat = 1500;
