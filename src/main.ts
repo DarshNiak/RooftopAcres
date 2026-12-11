@@ -606,8 +606,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     const r = await command({ type: 'ride', by: me, vehicle: id });
     if (r) { hud.toast(r); sfx('error'); return; }
     select(null);
-    world.follow = null;
-    world.chase = id;
+    world.chase = null; world.cam.chaseAz = null;
+    world.follow = id;
+    world.cam.zoom = topZoom;
     world.cam.chaseLook = 0;
     ride.open(id);
     sfx('clank');
@@ -627,8 +628,10 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     const r = await command({ type: 'enterDrive', by: me, vehicle: id });
     if (r) { hud.toast(r); sfx('error'); return; }
     select(null);
-    world.follow = null;
-    world.chase = id;
+    // default view is the normal top-down one (it follows the machine); the camera button switches to the chase view
+    world.chase = null; world.cam.chaseAz = null;
+    world.follow = id;
+    world.cam.zoom = topZoom;
     world.cam.chaseLook = 0;
     drive.open(id);
     sfx('clank');

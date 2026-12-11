@@ -84,6 +84,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Cruise control fix**: it used to settle about 2 km/h below the set speed; now it holds it.
 - **Gear button (v0.25.0)**: a ⬆F / R lever above the cruise button (or the `V` key) switches the pedals between forward and reverse. In R the gas pedal drives backwards and the brake only brakes; there is no cruise in reverse. Keyboard S/space still brake then reverse.
 - **One tractor, two farmers (v0.26.0)**: the first time two farmers are online together and the farm owns only one tractor, a second Old Rusty rolls into the yard (once per farm, `state.helper`). And a friend can **ride along**: tap a tractor someone is driving → 🧑‍🤝‍🧑 Ride along; the passenger raises/lowers and switches the tool while the driver steers (`ride`/`unride` commands, `vehicle.rider`). The ride ends when the driver hops out or the passenger goes offline.
+- **Default driving camera (v0.26.1)**: hand driving (and riding along) now starts in the normal top-down view that follows the machine; the 🎥 button switches to the chase view.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
