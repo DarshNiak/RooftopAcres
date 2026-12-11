@@ -6,7 +6,7 @@
 // midnight, and upkeep is charged at half (§9.5). Nothing decays, nothing is lost.
 // Deterministic: the away time is the command's input, the rest is ordinary sim.
 import { dailyUpkeep, morningBills } from './economy';
-import { animalMorning } from './animals';
+import { morningRound, tickWorkers } from './workers';
 import { tickProduction } from './production';
 import { emit, simEvents } from './events';
 import { paceOf, tickGrowth } from './growth';
@@ -60,10 +60,18 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
   // 1. hired machines and freight trucks finish in the real time that passed ("remaining time × 1.0", §7.6)
   const workS = Math.min(awayMs / 1000, CATCHUP_MAX_WORK_S);
   let sold = 0;
-  for (let t = 0; t < workS && (s.trucks.length || s.jobs.some(j => j.phase !== 'manual')); t += WORK_DT) {
-    tickJobs(s, WORK_DT);
-    tickTrucks(s, WORK_DT);
-  }
+  const work = () => {
+    // hired hands look round every few seconds of work and carry on with their routines (plough → sow → harvest …)
+    for (let t = 0, i = 0; t < workS; t += WORK_DT, i++) {
+      const busy = () => s.trucks.length > 0 || s.jobs.some(j => j.phase !== 'manual');
+      let started = 0;
+      if (i % 17 === 0 || !busy()) started = tickWorkers(s);
+      if (!busy() && !started) break;
+      tickJobs(s, WORK_DT);
+      tickTrucks(s, WORK_DT);
+    }
+  };
+  work();
   for (let i = mark; i < simEvents.length; i++) { const e = simEvents[i]; if (e.k === 'sold') sold += e.coins; }
 
   // 1b. a slower growth pace is real time: crops also grow through the rest of the time away (up to a week),
@@ -92,12 +100,15 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
         const m0 = s.money;
         const u = dailyUpkeep(s);
         morningBills(s, 0.5);
-        animalMorning(s);
-        const paid = m0 - s.money, up = Math.round((u.machines + u.fields + u.plants) * 0.5);
+        morningRound(s);
+        const paid = m0 - s.money, up = Math.round((u.machines + u.fields + u.plants + u.crew) * 0.5);
         upkeep += up; interest += paid - up;
       }
     }
   }
+
+  // 3. the hands pick up what ripened or needs sowing after the days crossed
+  if (s.crew?.workers.length) work();
 
   const summary: AwaySummary = {
     awayMs, days, capped: awayMs / MS_PER_OFFLINE_DAY > CATCHUP_MAX_DAYS,

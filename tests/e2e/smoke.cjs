@@ -104,6 +104,7 @@ async function run(browser, r) {
       ['.topbar .money', '.panel .fin-top', 'finance'],
       ['.tabbar [data-tab=animals]', '.panel .shopitem.pen', 'animals'],
       ['.tabbar [data-tab=plants]', '.panel .shopitem.pen', 'plants'],
+      ['.tabbar [data-tab=crew]', '.panel .shopitem.pen', 'crew'],
     ]) {
       await page.click(sel);
       check(await page.waitForSelector(inside, { timeout: 5000 }).then(() => true, () => false), `${name} sheet opens`);
@@ -148,6 +149,23 @@ async function run(browser, r) {
     await page.evaluate(() => { window.ra.state.clock.minute = 100; for (let i = 0; i < 400; i++) window.ra.step(1); });
     check(await ok(() => (window.ra.state.production.stock.flour ?? 0) > 0), 'production: flour made');
     await shot('plants');
+    await page.click('.panel .close');
+    // ---- hired hands (M11): hire one, give it the animal rounds and a field to look after
+    await page.click('.tabbar [data-tab=crew]');
+    await page.click('.panel [data-act=hire]');
+    check(await ok(() => window.ra.state.crew?.workers.length === 1), 'crew: hired a hand');
+    await page.waitForSelector('.panel [data-act=new]');
+    await page.click('.panel [data-act=new]');
+    await page.click('.panel [data-act=kind][data-k=animals]');
+    check(await ok(() => window.ra.state.crew.workers[0].routines[0]?.kind === 'animals'), 'crew: animal rounds routine');
+    await page.waitForSelector('.panel [data-act=new]');
+    await page.click('.panel [data-act=new]');
+    await page.click('.panel [data-act=kind][data-k=field]');
+    await (await page.$$('.panel [data-act=pickfield]')).pop().click();   // not Field 1: the later checks use it
+    await page.click('.panel [data-act=pickcrop][data-v=wheat]');
+    await page.click('.panel [data-act=save]');
+    check(await ok(() => window.ra.state.crew.workers[0].routines.length === 2), 'crew: field routine added');
+    await shot('crew');
     await page.click('.panel .close');
     // buy a field from the Land sheet
     await page.evaluate(() => { window.ra.state.money += 50000; });
