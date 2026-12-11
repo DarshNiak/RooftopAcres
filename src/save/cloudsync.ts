@@ -10,6 +10,7 @@ export interface CloudStore {
   putFarm(blob: SaveBlob): Promise<void>;
   farmOfCode(code: string): Promise<string | null>;
   claimCode(code: string, farmId: string, owner: string): Promise<void>;
+  deleteFarm?(farmId: string, code?: string): Promise<void>;
 }
 export interface SyncResult { pulled: string[]; pushed: string[]; kept: string[] }
 
@@ -54,6 +55,29 @@ export async function reconcile(local: SaveProvider, cloud: CloudStore, me: stri
     if (b && st && canAccess(st, me)) { await cloud.putFarm(b); out.pushed.push(meta.farmId); }
   }
   return out;
+}
+
+/**
+ * Delete a farm. Online first, because a farm that is only gone from this phone is simply
+ * downloaded again at the next sign-in. Only the owner may delete it online (the rules say so);
+ * a friend just removes their copy from this phone. Nothing is deleted here if the cloud can't be reached.
+ */
+export async function removeFarm(local: SaveProvider, cloud: CloudStore | null, farmId: string, me: string): Promise<{ ok: boolean; online: boolean; error?: string }> {
+  const b = await local.load(farmId).catch(() => null);
+  const st = b && readState(b);
+  const mine = !!st && st.owner === me;
+  let online = false;
+  if (cloud?.deleteFarm && (mine || !st)) {
+    try { await cloud.deleteFarm(farmId, st?.netCode); online = true; }
+    catch (e) {
+      // a copy we cannot even read, and may not delete: just clear it from this phone
+      if (!st) { await local.remove(farmId); return { ok: true, online: false }; }
+      const status = (e as { status?: number }).status;
+      return { ok: false, online: false, error: status === 403 ? 'the online rules do not allow deleting yet (publish the latest firestore.rules)' : e instanceof Error ? e.message : 'Could not reach the online farm' };
+    }
+  }
+  await local.remove(farmId);
+  return { ok: true, online };
 }
 
 /** Opening by a farm code on a phone that has no copy: fetch it from the cloud, if this farmer may. */
