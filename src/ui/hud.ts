@@ -14,6 +14,7 @@ import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
 import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
 import { animalsSheet } from './animals';
+import { productionSheet } from './production';
 import { MILESTONE } from '../data/milestones';
 import { goalPill, type PillAct } from './goals';
 import { resale } from '../sim/economy';
@@ -157,9 +158,9 @@ export class Hud {
     const tabs = h('nav', 'tabbar');
     const open: Record<string, () => void> = {
       Farm: () => this.openPanel('farm'), Market: () => this.openMarket(), Shop: () => this.openPanel('shop'),
-      Orders: () => this.openPanel('orders'), Land: () => this.openPanel('land'), Animals: () => this.openPanel('animals'),
+      Orders: () => this.openPanel('orders'), Land: () => this.openPanel('land'), Animals: () => this.openPanel('animals'), Plants: () => this.openPanel('production'),
     };
-    for (const [ico, name] of [['🏠', 'Farm'], ['📈', 'Market'], ['🛒', 'Shop'], ['📋', 'Orders'], ['🗺️', 'Land'], ['🐾', 'Animals']]) {
+    for (const [ico, name] of [['🏠', 'Farm'], ['📈', 'Market'], ['🛒', 'Shop'], ['📋', 'Orders'], ['🗺️', 'Land'], ['🐾', 'Animals'], ['🏭', 'Plants']]) {
       const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', open[name]);
       b.dataset.tab = name.toLowerCase();
       tabs.append(b);
@@ -235,7 +236,7 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production', arg?: string) {
     this.act.closeCard();
     this.panel?.close();
     const a = this.sheetActions(), done = () => { this.panel = null; };
@@ -245,6 +246,7 @@ export class Hud {
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
       : which === 'animals' ? animalsSheet(this.state, this.me, a, done)
+      : which === 'production' ? productionSheet(this.state, this.me, a, done)
       : which === 'journal' ? journalSheet(this.state, this.me, a, () => { done(); this.markSeen(); }, (arg as 'notes') ?? 'journal')
       : progressSheet(this.state, this.me, a, done);
     this.root.append(this.panel.root);

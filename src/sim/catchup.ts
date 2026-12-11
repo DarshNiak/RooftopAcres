@@ -7,6 +7,7 @@
 // Deterministic: the away time is the command's input, the rest is ordinary sim.
 import { dailyUpkeep, morningBills } from './economy';
 import { animalMorning } from './animals';
+import { tickProduction } from './production';
 import { emit, simEvents } from './events';
 import { paceOf, tickGrowth } from './growth';
 import { record } from './presence';
@@ -78,6 +79,7 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
     const toEvent = now < 3600 ? 3600 - now : 14400 - now;
     const d = Math.min(left, toEvent);
     tickGrowth(s, d / 14400);
+    tickProduction(s, d / 10);
     left -= d;
     const next = now + d;
     if (next >= 14400) {
@@ -91,7 +93,7 @@ export function catchUp(s: GameState, by: FarmerId, awayMs: number): string | nu
         const u = dailyUpkeep(s);
         morningBills(s, 0.5);
         animalMorning(s);
-        const paid = m0 - s.money, up = Math.round((u.machines + u.fields) * 0.5);
+        const paid = m0 - s.money, up = Math.round((u.machines + u.fields + u.plants) * 0.5);
         upkeep += up; interest += paid - up;
       }
     }

@@ -68,6 +68,8 @@ const STEPS: Record<number, (s: any) => void> = {
   },
   // v8 → v9 (M9): animals are optional — a farm without pens has no `animals`
   8: () => {},
+  // v9 → v10 (M10): production plants are optional too
+  9: () => {},
 };
 
 export function migrate(state: any): GameState {

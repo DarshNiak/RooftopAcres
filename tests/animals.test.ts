@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFarm, type GameState } from '../src/sim/state';
+import { createFarm, FORMAT_VERSION, type GameState } from '../src/sim/state';
 import { apply } from '../src/sim/commands';
 import { step } from '../src/sim/tick';
 import { catchUp } from '../src/sim/catchup';
@@ -89,7 +89,7 @@ describe('animals (M9)', () => {
   });
   it('old saves load without animals, and the state hash is stable', () => {
     const s = farm(); const old: any = JSON.parse(JSON.stringify(s)); old.formatVersion = 8;
-    const m = migrate(old); expect(m.formatVersion).toBe(9); expect(m.animals).toBeUndefined();
+    const m = migrate(old); expect(m.formatVersion).toBe(FORMAT_VERSION); expect(m.animals).toBeUndefined();
     const a = farm(), b = farm();
     for (const x of [a, b]) { run(x, { type: 'buyPen', animal: 'sheep' }); run(x, { type: 'buyAnimals', animal: 'sheep', n: 3 }); morning(x); }
     expect(hashState(a)).toBe(hashState(b));
