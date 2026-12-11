@@ -545,3 +545,26 @@ ul.shares small { display: block; opacity: 0.75; }
 .builder .chips { margin: 6px 0; }
 /* eight tabs: let them share the width on a phone held upright */
 body.portrait .tabbar .tab { min-width: 0; flex: 1; padding: 4px 1px; font-size: 10px; }
+/* vehicle store: 3D turntable + facts, strip of machines below */
+.fs-stage { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; margin: 8px 0; text-align: left; }
+.pv-slot { position: relative; min-height: 190px; border-radius: 16px; overflow: hidden; background: radial-gradient(ellipse at 50% 85%, #F6E7BF 0%, #E3CF9C 45%, #CDB985 100%); box-shadow: inset 0 0 0 2px rgba(80,60,30,.18); }
+.pv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fs-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fs-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.fs-title small { opacity: .65; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.fs-title h3 { margin: 0; font-size: 18px; line-height: 1.15; }
+.fs-title .pin { min-height: 34px; padding: 0 8px; background: transparent; box-shadow: none; font-size: 18px; }
+.fs-title .pin.on { background: rgba(242,182,50,.25); }
+.fs-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; font-size: 13px; }
+.fs-facts dt { opacity: .65; } .fs-facts dd { margin: 0; font-weight: 700; text-align: right; }
+.fs-buy { margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.fs-buy .buy { min-height: 42px; font-size: 15px; }
+.fs-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.fscard { flex: 0 0 118px; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 6px 8px; border-radius: 14px; text-align: center; background: #FFF9EA; border: 2px solid #E6D6B8; min-height: 0; }
+.fscard img { width: 100%; height: 66px; object-fit: contain; border-radius: 10px; background: linear-gradient(#F6E7BF, #E3CF9C); }
+.fscard b { font-size: 12px; line-height: 1.15; } .fscard small { font-size: 11px; opacity: .75; }
+.fscard.sel { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
+.fscard.saving img { filter: saturate(.7); }
+body.portrait .fs-stage { grid-template-columns: 1fr; }
+body.portrait .pv-slot { min-height: 170px; }
+@media (max-height: 460px) { .pv-slot { min-height: 140px; } .fscard img { height: 50px; } .fscard { flex-basis: 104px; } }

@@ -12,6 +12,7 @@ import { repMul, xpToNext } from '../sim/progression';
 import { SEASONS, seasonOf, type GameState } from '../sim/state';
 import type { Command } from '../sim/commands';
 import { fmt } from '../render/world';
+import { ShopPreview } from '../render/preview3d';
 import { TASK_TEXT, chestReward } from '../sim/daily';
 import { daysToReady } from '../sim/growth';
 import { GOODS } from '../data/goods';
@@ -89,29 +90,68 @@ function spec(m: MachineDef): string {
   return `${m.width} m · needs ${m.hpNeeded} hp`;
 }
 
+const KIND_ICON: Record<string, string> = { tractor: '🚜', harvester: '🌾', trailer: '🛻', implement: '🛠️' };
+const TOOL_NAME: Record<string, string> = { plough: 'Plough', cultivator: 'Cultivator', seeder: 'Seeder', harvester: 'Harvester', spreader: 'Spreader', mower: 'Mower', planter: 'Planter' };
+function facts(m: MachineDef): [string, string][] {
+  const out: [string, string][] = [];
+  if (m.hp) out.push(['Power', `${m.hp} hp`]);
+  if (m.kind === 'tractor' || m.kind === 'harvester') out.push(['Road speed', `${Math.round(m.roadSpeed! * 3.6)} km/h`]);
+  if (m.kind === 'implement' && m.tool) out.push(['Type', TOOL_NAME[m.tool] ?? m.tool]);
+  if (m.width) out.push([m.kind === 'harvester' ? 'Header' : 'Working width', `${m.width} m`]);
+  if (m.tank) out.push(['Grain tank', `${fmt(m.tank)} L`]);
+  if (m.kind === 'trailer' && m.capacity) out.push(['Capacity', `${fmt(m.capacity)} L`]);
+  if (m.kind !== 'tractor' && m.kind !== 'harvester' && m.hpNeeded) out.push(['Needs', `${m.hpNeeded} hp`]);
+  out.push(['Length', `${m.length} m`], ['Upkeep', `${m.upkeep} / day`]);
+  return out;
+}
+
+/** The vehicle store (FS-style): a rotating 3D model of the selected machine, its facts and price, and a strip of the others. */
 export function shopSheet(state: () => GameState, me: string, act: SheetActions, tab: ShopTab = 'tractor', onClose = () => {}): Panel {
   let cur: ShopTab = tab;
+  let sel = '';
   let confirm = '';
+  let preview: ShopPreview | null = null;
+  const pv = () => (preview ??= new ShopPreview());
+  const listOf = () => Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && m.kind === cur).sort((a, b) => a.price - b.price);
   const panel: Panel = new Panel(() => {
     const s = state();
-    const list = Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && m.kind === cur).sort((a, b) => a.price - b.price);
+    const list = listOf();
+    if (!list.some(m => m.id === sel)) sel = (list.find(m => s.money >= m.price && !(m.gold && !goldUnlocked(s))) ?? list[0])?.id ?? '';
+    const m = MACHINES[sel];
     const owned = (id: string) => s.vehicles.filter(v => v.model === id).length;
     const g = s.goals?.[me], gi = g && goalInfo(s, g);
+    const strip = list.map(x => {
+      const poor = s.money < x.price, n = owned(x.id);
+      return `<button class="fscard shopitem ${x.id === sel ? 'sel' : ''} ${poor ? 'saving' : 'ok'}" data-sel="${x.id}"><img alt="" src="${pv().thumb(x.id)}"><b>${x.name}</b><small>${x.gold && !goldUnlocked(s) ? '🏆 Co-op Gold' : `${coin}${fmt(x.price)}`}${n ? ` · own ${n}` : ''}</small></button>`;
+    }).join('');
+    let detail = '';
+    if (m) {
+      const poor = s.money < m.price, n = owned(m.id), locked = m.gold && !goldUnlocked(s);
+      const btn = locked ? `<button class="muted" disabled>🏆 ${s.trophies?.length ?? 0}/${GOLD_TROPHIES} trophies</button>` : confirm === m.id
+        ? `<button class="primary buy" data-buy="${m.id}">Buy it!</button>`
+        : `<button class="${poor ? 'muted' : 'primary'} buy" data-ask="${m.id}" ${poor ? 'data-poor="1"' : ''}>Buy ${coin}${fmt(m.price)}</button>`;
+      detail = `<div class="fs-stage"><div class="pv-slot"></div>
+        <div class="fs-info">
+          <div class="fs-title"><div><small>${m.brand}</small><h3>${m.name}</h3></div>${pinBtn(s, me, { kind: 'machine', model: m.id })}</div>
+          <dl class="fs-facts">${facts(m).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}${n ? `<dt>Owned</dt><dd><b>${n}</b></dd>` : ''}</dl>
+          <div class="fs-buy">${locked ? 'Co-op Gold · unlocks after ' + GOLD_TROPHIES + ' team trophies' : afford(s, m.price)}${btn}</div>
+        </div></div>`;
+    }
     return `${head('🛒 Shop', `${coin}${fmt(s.money)}${gi ? ` · 🎯 ${gi.name}` : ''}`)}
       <div class="chips">${SHOP_TABS.map(([k, n]) => `<button class="chip ${k === cur ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>
-      <div class="goods">${list.map(m => {
-        const poor = s.money < m.price;
-        const n = owned(m.id);
-        const locked = m.gold && !goldUnlocked(s);
-        const btn = locked ? `<button class="muted" disabled>🏆 ${s.trophies?.length ?? 0}/${GOLD_TROPHIES}</button>` : confirm === m.id
-          ? `<button class="primary" data-buy="${m.id}">Buy it!</button>`
-          : `<button class="${poor ? 'muted' : 'primary'}" data-ask="${m.id}" ${poor ? 'data-poor="1"' : ''}>${coin}${fmt(m.price)}</button>`;
-        return `<div class="good shopitem ${poor ? 'saving' : ''}"><span class="mico">${m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' ? '🛻' : '🛠️'}</span>
-          <span class="name">${m.name}<small>${m.brand} · ${spec(m)}${n ? ` · <b>own ${n}</b>` : ''}</small><small>${locked ? `Co-op Gold · unlocks after ${GOLD_TROPHIES} team trophies` : afford(s, m.price)} · upkeep ${m.upkeep}/day</small></span>${pinBtn(s, me, { kind: 'machine', model: m.id })}${btn}</div>`;
-      }).join('')}</div>
-      <p class="note">Everything is for sale from day one — buy what suits the farm you want. 🎯 pins a goal to save for. New machines park in the farmyard; sell old ones from their card (half price back).</p>`;
+      ${detail}
+      <div class="fs-strip">${strip}</div>
+      <p class="note">Everything is for sale from day one — buy what suits the farm you want. Tap a machine to look at it; 🎯 pins a goal to save for. New machines park in the farmyard; sell old ones from their card (half price back).</p>`;
   }, el => {
-    el.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => b.addEventListener('click', () => { cur = b.dataset.tab as ShopTab; confirm = ''; panel.refresh(true); }));
+    const slot = el.querySelector<HTMLElement>('.pv-slot');
+    if (slot && sel) {
+      slot.append(pv().canvas);
+      pv().show(sel, { w: Math.max(200, Math.round(slot.clientWidth || 320)), h: Math.max(130, Math.round(slot.clientHeight || 200)) });
+    }
+    const strip = el.querySelector<HTMLElement>('.fs-strip'), card = strip?.querySelector<HTMLElement>('.sel');
+    if (strip && card) strip.scrollLeft = card.offsetLeft - (strip.clientWidth - card.offsetWidth) / 2;   // sideways only: never scrolls the sheet
+    el.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => b.addEventListener('click', () => { cur = b.dataset.tab as ShopTab; sel = ''; confirm = ''; panel.refresh(true); }));
+    el.querySelectorAll<HTMLElement>('[data-sel]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.sel!; confirm = ''; panel.refresh(true); }));
     el.querySelectorAll<HTMLElement>('[data-ask]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.poor) { act.toast('Not enough coins yet — 🎯 pin it as a goal, sell some crops or take a loan 🏦'); act.sound('error'); return; }
       confirm = b.dataset.ask!; panel.refresh(true);
@@ -126,7 +166,7 @@ export function shopSheet(state: () => GameState, me: string, act: SheetActions,
       panel.refresh(true);
     }));
     wirePins(el, state, me, act, () => panel);
-  }, onClose);
+  }, () => { preview?.dispose(); preview = null; onClose(); });
   return panel;
 }
 

@@ -414,6 +414,8 @@ const HAND: Record<string, Prim[]> = {
   t_mid: tractor('#C8463A', '#E8E0D0', '#E8E0D0', 4.6, 1.12),
   t_big: tractor('#3E7FB8', '#E8E0D0', '#E8E0D0', 5.2, 1.25),
   t_huge: tractor('#E8B931', BLACK, '#3E3A36', 6.6, 1.5),
+  t_gold: tractor('#D9A21B', '#2E2A26', '#F2D066', 5.0, 1.2),
+  h_gold: harvester('#D9A21B', '#2E2A26', 8, 7.6),
 };
 
 const cache = new Map<string, Prim[]>();
