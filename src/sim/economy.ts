@@ -183,6 +183,7 @@ export function sellMachine(s: GameState, by: FarmerId, id: number): string | nu
   const d = MACHINES[v.model];
   if (d.npc) return 'Not ours';
   if (v.drive) return 'Someone is driving it';
+  if (v.errand) return 'It’s fetching a tool';
   if (s.jobs.some(j => (j.tractor === id || j.implement === id) && !pausedManual(s, j))) return 'It’s busy with a job';
   if (v.tank && v.tank.litres > 0) return 'Empty its tank first';
   if (v.attachedTo !== undefined) { const t = byId(s, v.attachedTo); if (t) detach(s, t); }

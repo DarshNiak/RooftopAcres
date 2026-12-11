@@ -45,6 +45,7 @@ export const ICON = {
   eye: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3.5 3.5l17 17"/>'),
   cruise: svg('<path d="M4 16.5a8 8 0 1 1 16 0"/><path d="M12 16.5l4.2-5"/><circle cx="12" cy="16.5" r="1.3"/>'),
+  auto: svg('<circle cx="12" cy="7" r="3.2"/><path d="M5.5 20.5c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><path d="M16 4.5l2.5-2"/>'),
   wheel: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 12h6M14.5 12h6M12 14.5v6"/>'),
 };
 
@@ -111,6 +112,7 @@ export class DriveUI {
   private bLower = gbtn('', ICON.lower, 'Lower');
   private bPower = gbtn('', ICON.power, 'On');
   private bSeed = gbtn('seed', ICON.seed, 'Wheat');
+  private bAuto = gbtn('auto', ICON.auto, 'Auto');
   private bLoad = gbtn('', ICON.load, 'Load');
   private bDeliver = gbtn('', ICON.deliver, 'Deliver');
   private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
@@ -148,7 +150,7 @@ export class DriveUI {
     this.bHide.addEventListener('click', () => this.toggleHide());
     top.append(exit, this.status, this.bHide, cam);
     const tools = h('div', 'dtools');
-    tools.append(this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
+    tools.append(this.bAuto, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
     pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
     const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> gear F/R · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
@@ -199,6 +201,11 @@ export class DriveUI {
     this.bSeed.addEventListener('click', () => this.doSeed());
     this.bLoad.addEventListener('click', () => this.doLoad());
     this.bDeliver.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id }); });
+    this.bAuto.addEventListener('click', async () => {
+      if (!this.active) return;
+      const r = await this.cmd({ type: 'autoDrive', by: this.me, vehicle: this.id });
+      if (!r) this.act.toast('🧑‍🌾 A hired driver takes it from here');
+    });
     this.bCruise.addEventListener('click', () => this.toggleCruise());
     this.bGear.addEventListener('click', () => this.shift());
 
@@ -377,7 +384,7 @@ export class DriveUI {
     // hint: the next useful thing to do
     let hint = '';
     if (v.mode === 'unloading') hint = 'Unloading into the silo… 🌾';
-    else if (v.kind === 'tractor' && !impl) hint = near ? `Tap 🔗 to hitch the ${MACHINES[near.model].name}` : 'Back up to an implement to hitch it';
+    else if (v.kind === 'tractor' && !impl) hint = near ? `Tap 🔗 to hitch the ${MACHINES[near.model].name}` : 'Back up to a tool to hitch it — or 🔗 Hitch from the tractor card';
     else if (t && !t.lowered && f) hint = `Lower the ${td!.tool === 'harvester' ? 'header' : td!.tool} ⬇ to start on Field ${f.num}`;
     else if (t && t.lowered && powered && !t.on) hint = `Switch the ${td!.tool === 'harvester' ? 'header' : td!.tool} on ⚙`;
     else if (t && !f && !t.lowered) hint = 'Drive to one of our fields';
@@ -390,7 +397,7 @@ export class DriveUI {
       : load ? `🛻 ${fmt(load.litres)} L ${GOODS[load.good!].name.toLowerCase()}${tr!.trip ? ` · ${'★'.repeat(tr!.trip.bumps === 0 ? 3 : tr!.trip.bumps <= 2 ? 2 : 1)}` : ''}`
       : `${m.name}${impl ? ' + ' + MACHINES[impl.model].name : ''}`;
     this.gauge(v, kmh);
-    const html = `${status}|${hint}|${tank | 0}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}`;
+    const html = `${status}|${hint}|${tank | 0}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}|${!!f}`;
     if (html === this.lastHtml) return;
     this.lastHtml = html;
     this.status.innerHTML = `<b>${status}</b>${job ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}${tank >= 0 ? `<span class="bar tank"><span style="width:${tank}%"></span></span><small>${fmt(v.tank!.litres)} L</small>` : ''}`;
@@ -408,6 +415,7 @@ export class DriveUI {
     this.bPower.style.display = powered ? '' : 'none';
     this.label(this.bPower, t?.on ? 'On' : 'Off');
     this.bPower.classList.toggle('on', !!t?.on);
+    this.bAuto.style.display = t && td?.tool !== 'trailer' && (f || job) ? '' : 'none';
     this.bSeed.style.display = td?.tool === 'seeder' || td?.tool === 'planter' ? '' : 'none';
     this.bLoad.style.display = canLoad ? '' : 'none';
     this.bLoad.classList.toggle('ready', canLoad);

@@ -1,5 +1,7 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
+import { toolOf } from '../sim/manual';
+import { inRect } from '../data/map';
 import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
@@ -461,12 +463,29 @@ export class Hud {
     const tank = v.tank && (m.tank ?? 0) < 1e8 ? ` · tank ${fmt(v.tank.litres)} / ${fmt(m.tank!)} L` : '';
     const spec = m.npc ? (m.kind === 'harvester' ? 'Contractor · keeps 25% of the crop' : 'Delivery to town') : m.kind === 'harvester' ? `${m.hp} hp · ${m.width} m header${tank}` : m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
     const truck = s.trucks.find(t => t.vehicle === v.id);
-    const status = truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : v.drive ? `Driven by ${v.drive.by === this.me ? 'you' : v.drive.by}${v.rider ? ` · ${v.rider === this.me ? 'you ride along' : `${v.rider} rides along`}` : ''}` : 'Parked';
+    const errandTool = v.errand ? s.vehicles.find(x => x.id === v.errand!.implement) : undefined;
+    const status = errandTool ? `Fetching the ${MACHINES[errandTool.model].name} to hitch it` : truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : v.drive ? `Driven by ${v.drive.by === this.me ? 'you' : v.drive.by}${v.rider ? ` · ${v.rider === this.me ? 'you ride along' : `${v.rider} rides along`}` : ''}` : 'Parked';
     const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
     // which machine the Drive button climbs into: this one, or the tractor pulling this implement
     const cab = v.kind === 'tractor' || v.kind === 'harvester' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
     const rideable = cab && cab.drive && cab.drive.by !== this.me && !cab.rider && (s.online ?? []).includes(this.me) ? cab.id : 0;
     const drivable = cab && !MACHINES[cab.model].npc && (!cab.drive || cab.drive.by === this.me) ? cab.id : 0;
+    // hand it to a hired driver: a parked machine with a field tool on a field, or a paused hand job (M8.7)
+    const cabJob = cab ? s.jobs.find(j => j.tractor === cab.id) : undefined;
+    const cabTool = cab && !MACHINES[cab.model].npc ? toolOf(s, cab) : undefined;
+    const onField = !!cabTool && s.fields.some(f => inRect(cabTool.pos.x, cabTool.pos.y, f.rect) || inRect(cab!.pos.x, cab!.pos.y, f.rect));
+    const autoable = cab && !cab.drive && !cab.errand && cabTool && MACHINES[cabTool.model].tool !== 'trailer' && ((cabJob && cabJob.phase === 'manual') || (!cabJob && onField)) ? cab.id : 0;
+    // fetch a tool (M8.7): a free implement asks the nearest free tractor to come and hitch it; a tractor lists the free tools
+    let fetchHtml = '';
+    if (!m.npc && !v.drive && !v.errand && !job) {
+      if ((v.kind === 'implement' || v.kind === 'trailer') && v.attachedTo === undefined) {
+        fetchHtml = `<p class="sellrow"><button data-fetch="${v.id}">🔗 Hitch to a tractor</button></p>`;
+      } else if (v.kind === 'tractor') {
+        const seen = new Set<string>();
+        const tools = s.vehicles.filter(i => (i.kind === 'implement' || i.kind === 'trailer') && i.attachedTo === undefined && i.id !== v.implement && !s.jobs.some(j => j.implement === i.id && j.phase !== 'manual') && (MACHINES[i.model].hpNeeded ?? 0) <= (m.hp ?? 0) && !seen.has(i.model) && (seen.add(i.model), true));
+        if (tools.length) fetchHtml = `<div class="fetchrow"><small>🔗 Hitch:</small>${tools.slice(0, 6).map(i => `<button data-fetch="${i.id}" data-by="${v.id}">${MACHINES[i.model].name}</button>`).join('')}</div>`;
+      }
+    }
     this.card.innerHTML = `
       <div class="grip"></div>
       <div class="card-head">
@@ -477,7 +496,8 @@ export class Hud {
       ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
       ${job ? this.jobHtml(job) : ''}
       ${v.tank && v.kind === 'harvester' && (m.tank ?? 0) < 1e8 ? `<div class="jobprog"><p>Grain tank</p><span class="bar"><span style="width:${Math.min(100, (v.tank.litres / m.tank!) * 100)}%"></span></span></div>` : ''}
-      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${job && job.phase !== 'manual' ? 'Take over' : 'Drive'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}</div>
+      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${(job && job.phase !== 'manual') || v.errand ? 'Take it manual' : 'Drive'}</button>` : ''}${autoable ? `<button data-auto="${autoable}">🧑‍🌾 ${job?.phase === 'manual' ? 'Resume auto' : 'Auto-work this field'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}${v.errand ? `<button data-stoperr="${v.id}">✋ Stop</button>` : ''}</div>
+      ${fetchHtml}
       ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;
     this.wireCard();
     this.card.classList.add('open');
@@ -489,6 +509,20 @@ export class Hud {
     this.card.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.act.follow(Number(b.dataset.follow)); this.act.closeCard(); }));
     this.card.querySelectorAll<HTMLButtonElement>('[data-cancel]').forEach(b => b.addEventListener('click', () => void this.cancel(Number(b.dataset.cancel))));
     this.card.querySelectorAll<HTMLButtonElement>('[data-drive]').forEach(b => b.addEventListener('click', () => this.act.drive(Number(b.dataset.drive))));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-auto]').forEach(b => b.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'autoDrive', by: this.me, vehicle: Number(b.dataset.auto) });
+      this.toast(r ?? '🧑‍🌾 A hired driver takes it from here');
+      this.refresh(true);
+    }));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-fetch]').forEach(b => b.addEventListener('click', async () => {
+      const r = await this.act.command({ type: 'fetchTool', by: this.me, implement: Number(b.dataset.fetch), tractor: b.dataset.by ? Number(b.dataset.by) : undefined });
+      this.toast(r ?? '🔗 On its way to hitch it');
+      this.refresh(true);
+    }));
+    this.card.querySelectorAll<HTMLButtonElement>('[data-stoperr]').forEach(b => b.addEventListener('click', async () => {
+      await this.act.command({ type: 'stopErrand', by: this.me, vehicle: Number(b.dataset.stoperr) });
+      this.refresh(true);
+    }));
     this.card.querySelectorAll<HTMLButtonElement>('[data-ride]').forEach(b => b.addEventListener('click', () => this.act.ride(Number(b.dataset.ride))));
     this.card.querySelector<HTMLButtonElement>('[data-sellm]')?.addEventListener('click', async e => {
       const b = e.currentTarget as HTMLButtonElement;
@@ -513,7 +547,7 @@ export class Hud {
     const s = this.state();
     this.market?.refresh();
     this.panel?.refresh();
-    const key = s.jobs.map(j => `${j.id}:${j.phase}:${jobPct(j)}`).join('|');
+    const key = s.jobs.map(j => `${j.id}:${j.phase}:${jobPct(j)}`).join('|') + '#' + s.vehicles.map(v => `${v.errand?.phase ?? ''}${v.implement ?? ''}${v.drive?.by ?? ''}`).join(',');
     if (key !== this.chipsKey || force) {
       this.chipsKey = key;
       this.chips.innerHTML = s.jobs.map(j => {

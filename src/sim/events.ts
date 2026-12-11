@@ -8,6 +8,7 @@ export type SimEvent =
   | { k: 'cells'; fieldId: Id; cells: number[] }
   | { k: 'jobStart'; jobId: Id; fieldId: Id; tractor: Id }
   | { k: 'hitch'; tractor: Id; implement: Id; off?: boolean }
+  | { k: 'fetch'; tractor: Id; implement: Id }
   | { k: 'power'; vehicle: Id; on: boolean }
   | { k: 'bump'; vehicle: Id; strength: number }
   | { k: 'lower'; vehicle: Id; down: boolean }

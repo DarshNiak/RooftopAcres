@@ -14,7 +14,7 @@ import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
-import { credit, expectedYield, park, pausedManual, SILO_SPOT } from './jobs';
+import { credit, expectedYield, park, pausedManual, planJob, SILO_SPOT, startJob, stopErrand } from './jobs';
 import { store } from './market';
 import { isParcel, parcelRule, workable } from './team';
 import { addXp, fieldOpXp } from './progression';
@@ -106,6 +106,7 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
       s.jobs.splice(s.jobs.indexOf(job), 1);
     }
   }
+  if (v.errand) stopErrand(s, v.id);
   v.path = []; v.pathIdx = 0;
   v.drive = { by, steer: 0, throttle: 0 };
   v.user = by;
@@ -131,6 +132,39 @@ export function exitDrive(s: GameState, by: FarmerId, id: number): string | null
   if (!v?.drive || v.drive.by !== by) return 'You’re not driving that';
   leaveCab(s, v);
   return null;
+}
+
+/**
+ * Resume auto (M8.7): hand this machine to a hired driver for the field it is on. From the cab
+ * (you hop out) or for a parked machine: a paused hand job carries on where it stopped; otherwise
+ * the job follows the tool (plough → plough, seeder → sow its seed, harvester → harvest).
+ */
+export function autoDrive(s: GameState, by: FarmerId, id: number): string | null {
+  const v = byId(s, id);
+  if (!v || MACHINES[v.model].npc) return 'No such machine';
+  if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick a tractor or harvester';
+  if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
+  if (v.errand) return 'It’s fetching a tool';
+  const running = s.jobs.find(j => j.tractor === v.id && j.phase !== 'manual');
+  if (running) return 'A hired driver already has it';
+  const t = toolOf(s, v);
+  if (!t) return v.implement !== undefined ? 'Trailers have no field work' : 'Hitch a tool first';
+  const tool = MACHINES[t.model].tool;
+  const own = s.jobs.find(j => j.phase === 'manual' && j.tractor === v.id);
+  const f = own ? s.fields.find(f => f.id === own.fieldId) : s.fields.find(f => inRect(t.pos.x, t.pos.y, f.rect) || inRect(v.pos.x, v.pos.y, f.rect));
+  if (!f) return 'Drive onto a field first';
+  const kind = own?.kind ?? (tool ? TOOL_OP[tool] ?? (tool === 'planter' ? 'sow' : undefined) : undefined);
+  if (!kind) return 'This tool has no field work';
+  const crop = kind === 'sow' ? own?.crop ?? t.seed ?? 'wheat' : undefined;
+  // check first with the cab empty (a hand-driven tractor counts as busy for the planner)
+  const d = v.drive;
+  v.drive = undefined;
+  const plan = planJob(s, kind, f.id, crop, { tractor: v.id, implement: t.id });
+  v.drive = d;
+  if (!plan.ok) return plan.error ?? 'Can’t do that here';
+  if (plan.tractor?.id !== v.id) return 'Can’t do that here';
+  if (v.drive) leaveCab(s, v);
+  return startJob(s, by, kind, f.id, crop, { tractor: v.id, implement: t.id });
 }
 
 /** Driver or rider: either can work the tool. */
