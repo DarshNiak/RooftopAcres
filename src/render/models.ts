@@ -304,6 +304,16 @@ function mower(L: number, w: number, col: string, trim: string): Prim[] {
   ];
 }
 
+/** The load bed of a trailer model (model coordinates): centre x, length, width, floor height and wall height. */
+export function trailerBed(id: string): { x: number; l: number; w: number; floor: number; h: number } | null {
+  const m = MACHINES[id];
+  if (!m || m.tool !== 'trailer') return null;
+  const cap = m.capacity ?? 6000, auger = id === 'tr_big', tandem = cap >= 16000;
+  const R = auger ? 0.68 : tandem ? 0.55 : 0.5;
+  const floor = 0.68 + R * 0.25;
+  return { x: -0.25, l: m.length * 0.8, w: tandem ? 2.4 : 2.1, floor: floor + 0.12, h: auger ? 1.4 : tandem ? 1.15 : 0.85 };
+}
+
 function trailer(L: number, col: string, trim: string, cap: number, auger: boolean): Prim[] {
   const bodyL = L * 0.8, bx = -0.25, H = cap >= 16000 ? 1.15 : 0.85, W = cap >= 16000 ? 2.4 : 2.1;
   const tandem = cap >= 16000, R = auger ? 0.68 : tandem ? 0.55 : 0.5, tw = auger ? 0.5 : 0.32;

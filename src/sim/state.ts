@@ -61,6 +61,8 @@ export interface Vehicle {
   on?: boolean;
   /** seeder: crop to sow when driving by hand */
   seed?: CropId;
+  /** trailer: grain is flowing in from the silo right now (`sofar` litres so far this fill) */
+  loading?: { good: GoodId; sofar: number };
   /** trailer: the current delivery trip (bumps count against the driving score) */
   trip?: { bumps: number; start: number };
 }

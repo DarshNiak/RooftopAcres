@@ -35,6 +35,11 @@ describe('delivery runs (§1a.5)', () => {
     expect(step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: o.good }])[0]).toMatch(/silo/);
     t.pos = { ...SILO_SPOT }; step(s);
     expect(step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: o.good }])).toEqual([null]);
+    // the grain flows in over a few seconds instead of appearing at once
+    expect(tr.tank!.litres).toBe(120); expect(tr.loading).toBeDefined();
+    step(s); expect(tr.tank!.litres).toBe(240);
+    for (let i = 0; i < 80 && tr.loading; i++) step(s);
+    expect(tr.loading).toBeUndefined();
     expect(tr.tank).toEqual({ good: o.good, litres: o.litres + 500 });
     expect(s.storage[o.good] ?? 0).toBe(0);
     expect(step(s, [{ type: 'deliver', by: ME, vehicle: t.id }])[0]).toMatch(/Drive to/);
@@ -58,11 +63,35 @@ describe('delivery runs (§1a.5)', () => {
     s.storage.wheat = 3000;
     t.pos = { ...SILO_SPOT }; step(s);
     step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: 'wheat' }]);
+    for (let i = 0; i < 60 && tr.loading; i++) step(s);
     tr.trip!.bumps = 3;
     const town = POIS.find(p => p.id === 'town')!.rect;
     t.pos = { x: town.x + 20, y: town.y - 2 }; step(s);
     drainEvents();
     step(s, [{ type: 'deliver', by: ME, vehicle: t.id }]);
     expect(drainEvents().find(e => e.k === 'delivered')).toMatchObject({ stars: 1 });
+  });
+});
+
+describe('loading takes time (grain flows in)', () => {
+  it('stops with what is loaded when the tractor drives off, and a full trailer stops by itself', () => {
+    const { s, t, tr } = setup();
+    s.storage.wheat = 50_000;
+    t.pos = { ...SILO_SPOT }; step(s);
+    step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: 'wheat' }]);
+    expect(step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: 'wheat' }])[0]).toMatch(/Already/);
+    expect(step(s, [{ type: 'deliver', by: ME, vehicle: t.id }])[0]).toMatch(/loaded/);
+    step(s); step(s);
+    const part = tr.tank!.litres;
+    expect(part).toBeGreaterThan(300); expect(part).toBeLessThan(6000);
+    t.pos = { x: SILO_SPOT.x + 40, y: SILO_SPOT.y }; step(s);     // drove away mid-fill
+    expect(tr.loading).toBeUndefined();
+    expect(tr.tank!.litres).toBe(part);
+    expect(s.storage.wheat).toBe(50_000 - part);
+    t.pos = { ...SILO_SPOT }; step(s);
+    step(s, [{ type: 'loadTrailer', by: ME, vehicle: t.id, good: 'wheat' }]);
+    for (let i = 0; i < 100 && tr.loading; i++) step(s);
+    expect(tr.tank!.litres).toBe(6000);                          // topped up to the trailer's capacity, silo keeps the rest
+    expect(s.storage.wheat).toBe(44_000);
   });
 });

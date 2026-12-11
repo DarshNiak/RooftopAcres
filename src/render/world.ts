@@ -329,6 +329,20 @@ export class WorldRenderer {
           extra.push({ x: x + j, y: y - j, z, size: 0.3 + (i % 3) * 0.07, color: i % 3 ? col : dark, alpha: 1 });
         }
       }
+      // grain pouring from the silo into a trailer that is being loaded
+      if (v.kind === 'trailer' && v.loading) {
+        const col = new Color(GOODS[v.loading.good]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
+        const ax = SILO_TOP.x, ay = SILO_TOP.y, az = SILO_TOP.z, bx = p.pos.x, by = p.pos.y, bz = 1.4;
+        const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = Math.max(az, bz) + 1.5;
+        for (let i = 0; i < 70; i++) {
+          const u = ((i / 70) + t * 1.5) % 1;
+          const x = (1 - u) ** 2 * ax + 2 * (1 - u) * u * cx + u * u * bx;
+          const y = (1 - u) ** 2 * ay + 2 * (1 - u) * u * cy + u * u * by;
+          const z = (1 - u) ** 2 * az + 2 * (1 - u) * u * cz + u * u * bz;
+          const j = Math.sin(i * 7.3) * 0.16;
+          extra.push({ x: x + j, y: y - j, z, size: 0.28 + (i % 3) * 0.06, color: i % 3 ? col : dark, alpha: 1 });
+        }
+      }
     }
     for (const [id, o] of this.vobjs) if (!seen.has(id)) { this.scene.remove(o.root); this.vobjs.delete(id); }
 

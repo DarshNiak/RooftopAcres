@@ -341,7 +341,7 @@ export class DriveUI {
     const tr = trailerOf(s, v);
     const load = tr?.tank && tr.tank.litres > 0 && tr.tank.good ? tr.tank : undefined;
     const atDrop = tr ? dropAt(tr.pos.x, tr.pos.y) ?? dropAt(v.pos.x, v.pos.y) : undefined;
-    const canLoad = !!tr && nearSilo(v) && !!this.loadGood() && (tr.tank?.litres ?? 0) < (MACHINES[tr.model].capacity ?? 0);
+    const canLoad = !!tr && !tr.loading && nearSilo(v) && !!this.loadGood() && (tr.tank?.litres ?? 0) < (MACHINES[tr.model].capacity ?? 0);
     const order = load ? (s.orders ?? []).find(o => o.good === load.good && load.litres >= o.litres) : undefined;
     // hint: the next useful thing to do
     let hint = '';
