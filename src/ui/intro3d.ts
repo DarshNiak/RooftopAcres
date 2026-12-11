@@ -177,7 +177,7 @@ export function playIntro(parent: HTMLElement): Promise<void> {
       // the tractor drives left→right along the lane, a little rocking on its tyres
       const tx = lerp(-55, 14, Math.min(1, t / (DURATION + 1)));
       w.tractor.root.position.set(tx, 0.05 + Math.sin(t * 9) * 0.02, 24);
-      w.tractor.root.rotation.set(0, Math.PI / 2, Math.sin(t * 7) * 0.006);
+      w.tractor.root.rotation.set(0, 0, Math.sin(t * 7) * 0.006);   // models face +x, the way the lane runs
       renderer.render(scene, cam);
       // title: fades in around 4 s, holds; the whole screen fades after DURATION
       root.style.setProperty('--title', String(Math.max(0, Math.min(1, (t - 3.8) / 1.3))));
