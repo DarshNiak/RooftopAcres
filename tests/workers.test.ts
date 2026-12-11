@@ -16,7 +16,10 @@ function farm(money = 500000): GameState { const s = createFarm({ farmId: 'w', n
 const run = (s: GameState, cmd: any) => apply(s, { by: ME, ...cmd });
 const owned = (s: GameState) => s.fields.find(f => f.owned)!;
 
+import { MILESTONES } from '../src/data/milestones';
+
 describe('hired hands (M11)', () => {
+  it('milestone ids are unique', () => { const ids = MILESTONES.map(m => m.id); expect(new Set(ids).size).toBe(ids.length); });
   it('hire, wage, fire, limits; old saves load', () => {
     const s = farm();
     expect(s.crew).toBeUndefined(); expect(dailyUpkeep(s).crew).toBe(0);

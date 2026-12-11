@@ -24,7 +24,11 @@ export interface Routine {
   /** times it did its job */
   runs: number;
 }
-export interface Worker { id: number; name: string; face: string; since: number; routines: Routine[]; /** the job it is on right now */ job?: number; tasks: number }
+export interface Worker {
+  id: number; name: string; face: string; since: number; routines: Routine[];
+  /** the job it is on at present */
+  job?: number; tasks: number;
+}
 export interface CrewState { workers: Worker[]; hired: number; done: number; paid: number; nextRoutine: number }
 
 export const emptyCrew = (): CrewState => ({ workers: [], hired: 0, done: 0, paid: 0, nextRoutine: 1 });
