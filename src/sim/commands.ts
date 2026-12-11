@@ -83,7 +83,7 @@ export type Command =
   | { type: 'loadTrailer'; by: FarmerId; vehicle: number; good: GoodId }
   | { type: 'deliver'; by: FarmerId; vehicle: number }
   // presence (§17, M7)
-  | { type: 'hello'; by: FarmerId; now: number }
+  | { type: 'hello'; by: FarmerId; now: number; tz?: number }
   | { type: 'seen'; by: FarmerId; upTo: number }
   | { type: 'thanks'; by: FarmerId; ref: number }
   | { type: 'keepsake'; by: FarmerId; item: string }
@@ -184,7 +184,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'claimChest': return claimChest(s, c.by);
     case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);
     case 'deliver': return deliver(s, c.by, c.vehicle);
-    case 'hello': return hello(s, c.by, c.now);
+    case 'hello': return hello(s, c.by, c.now, c.tz);
     case 'seen': return seen(s, c.by, c.upTo);
     case 'thanks': return thanks(s, c.by, c.ref);
     case 'keepsake': return setKeepsake(s, c.by, c.item);

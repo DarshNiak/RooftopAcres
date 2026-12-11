@@ -44,6 +44,7 @@ export type SimEvent =
   | { k: 'bills'; upkeep: number; interest: number }
   | { k: 'bought'; what: 'field' | 'machine'; id: Id; by: string }
   | { k: 'welcomeTractor'; id: Id }
+  | { k: 'titles'; got: Record<string, string> }
   | { k: 'soldMachine'; model: string; coins: number; by: string }
   | { k: 'daily'; by: string; streak: number }
   | { k: 'taskDone'; by: string; kind: string; coins: number; xp: number }

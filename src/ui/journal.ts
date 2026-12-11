@@ -1,5 +1,6 @@
 // The farm journal (§17.4) — the mailbox: who did what, hand-offs between friends,
 // 🙏 thanks, the notice board (§17.5), gift crates (§17.3) and the shared weekly goal.
+import { TITLE_BY_ID } from '../sim/titles';
 import { TEAM_NAME, type TeamKind } from '../sim/team';
 import type { GameState } from '../sim/state';
 import { GOODS, type GoodId } from '../data/goods';
@@ -66,6 +67,11 @@ export function lineOf(e: PEntry, me: string): { icon: string; html: string } {
     case 'opened': return { icon: d.flower ? '🌼' : '🎁', html: `${W} opened ${who(d.from, me)}’s ${d.flower ? 'flower' : `gift: ${fmt(d.litres)} L ${good(d.good)}`}` };
     case 'keepsake': return { icon: '🏡', html: `${W} put ${e.who === me ? 'your' : 'their'} ${KEEPSAKE_NAME[d.item as Keepsake] ?? d.item} on the porch` };
     case 'join': return { icon: '🎉', html: `${W} joined the farm!` };
+    case 'titles': {
+      const got = d.got as Record<string, string>;
+      const list = Object.keys(got).map(f => { const ti = TITLE_BY_ID[got[f]]; return `${who(f, me)} ${ti?.icon ?? '🌻'} <b>${esc(ti?.name ?? 'Thanks for farming')}</b>`; }).join(' · ');
+      return { icon: '🏅', html: `This week’s fun titles: ${list}` };
+    }
     case 'weekGoal': return { icon: '🏅', html: `Weekly farm goal reached! +${coin}${fmt(d.reward)} for everyone — thanks ${(d.farmers as string[]).map(f => who(f, me)).join(', ')}` };
     case 'team': {
       const name = TEAM_NAME[d.kind as TeamKind]?.name ?? 'The team job';

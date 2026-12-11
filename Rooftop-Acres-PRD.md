@@ -1405,6 +1405,7 @@ Each milestone: code + tests + Playwright check + commit.
 > **M12 step 6 built (v0.20.0):** `state.decor` (ids), 11 decorations with fixed spots in `src/data/decor.ts`, command `buyDecor`, 3D in `src/render/decor3d.ts`; the golden Valley Legend sign (canvas texture with the farmers' names) stands by the gate once `legendDone`. Free placement is not built.
 >
 > **M13 step 1 built (v0.21.0):** the Farm Album (`src/album/store.ts` IndexedDB `rooftop-acres-album`, `src/ui/album.ts`, `World.photo()`): 480×360 polaroid JPEGs, 80 max (starred kept), 5 manual a day per farmer, auto photo on milestones (≤1 per 2 min), per device and not in the save.
+> **M13 step 2 built (v0.28.0):** weekly fun titles (`src/sim/titles.ts`): `presence.wk` keeps each farmer's week (harvest L, sale coins vs base value, perfect fields, fields finished for others, animal care, gifts, spend, and local-time play minutes from `hello` with `tz` for Night Owl / Early Bird); the first `hello` of a new wall week awards last week's titles (one per farmer, greedy in title order; everyone who played gets 🌻 Thanks for farming), stores them in `presence.titles`, logs a journal line and emits `titles`. Shown for one week in the top strip and the Farmers sheet.
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 

@@ -100,12 +100,12 @@
 // ---------------------------------------------------------------------------
 const PROJECT = {
   name: 'Rooftop Acres',
-  version: '0.27.0',
+  version: '0.28.0',
   updated: '2026-12-11',
   live: 'https://darshniak.github.io/RooftopAcres/',
   repo: 'https://github.com/DarshNiak/RooftopAcres',
   stats: [
-    { k: 'Milestones', v: '18 / 20', n: 'M0–M12 done · M13 in steps (step 1 done: album)' },
+    { k: 'Milestones', v: '18 / 20', n: 'M0–M12 done · M13 in steps (steps 1–2 done: album, titles)' },
     { k: 'Unit tests', v: '197 ✓', n: '25 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up, turning, presence, live sessions, team jobs' },
     { k: 'Browser test', v: '4 ✓', n: 'phone portrait · landscape · desktop in parallel, then two tabs playing together, ~40 s' },
     { k: 'Game code', v: '12.4k', n: 'lines of TypeScript (+2.7k tests)' },
@@ -289,7 +289,8 @@ const PROJECT = {
       one: 'Photo album, weekly fun titles, story intro, guided first 10 minutes with Grandpa Ike, credits.',
       when: 'New-player experience polished',
       got: ['Step 1 done — 📷 the Farm Album: tap the camera button for a scrapbook of polaroids (480×360, with caption and farmer names); take up to 5 photos a day, star favourites (kept forever), edit the caption, save or delete · big moments (milestones) are snapped automatically, at most one every two minutes · up to 80 photos, oldest unstarred ones make room · photos stay on the device, not in the save',
-        'Still to come in M13: weekly fun titles, story intro, guided tutorial with Grandpa Ike, credits'] },
+        'Step 2 done — 🏅 weekly fun titles: every Monday the journal hands out last week’s titles from each farmer’s own week — 🌾 Harvest Hero, 🤝 Helping Hand, ✨ Tidy Farmer, 🧙 Market Wizard, 🐄 Cow Whisperer, 🎁 Gift Giver, 🦉 Night Owl, 🐦 Early Bird, 💸 Big Spender — one each, never a ranking; everyone who played gets 🌻 Thanks for farming · shown by your name in the top strip and the Farmers sheet for a week',
+        'Still to come in M13: story intro, guided tutorial with Grandpa Ike, credits'] },
     { id: 'M14', name: 'Music & polish', status: 'planned',
       one: 'Generative music, snow & autumn, weather, performance pass, accessibility, balance tuning.',
       when: 'Release 1.0' },
@@ -331,6 +332,7 @@ const PROJECT = {
     { t: 'M8.5 farm in the cloud', d: 'Your login also signs you in online, and the phone running the farm keeps an online copy. Anyone who is a farmer on it can open it later, even with nobody online. If the cloud can’t be reached the game plays from the phone as before.' },
     { t: 'Trailers really fill (your report)', d: 'Loading a trailer at the silo used to be instant and invisible. Now the grain pours from the silo into the trailer (about 5 s for 6 000 L), a heap in the bed grows in the crop’s colour, and it stops when the trailer is full, the silo is empty or you drive away (keeping what was loaded). Unloading at the buyer is still instant.' },
     { t: 'Every tractor has its own look (your request)', d: 'Tractors used to be one shape in different paint. Now: Old Rusty is a vintage open-cab tractor with a round bonnet, tall stack and thin tyres · Bramble 90 a slim green utility with yellow wheels · Ironoak 140 a boxy red workhorse with stacked front weights and a light bar · Northfjord 220 a long blue wedge with a panoramic cab and twin rear tyres · Sunvale Titan 400 an articulated four-wheel-drive giant · Co-op Gold 260 a gold luxury tractor with a dark roof and chrome grille. Tools hitch exactly as before.' },
+    { t: 'M13 step 2 limits', d: 'Titles need the farm opened in the new week to be handed out (the first hello after Monday); a farm nobody opens for a whole week skips that week; Night Owl / Early Bird count minutes the game is open in your local time, not only active play; titles only show in the top strip, the Farmers sheet and the journal (not on machines or nameplates).' },
     { t: 'M13 step 1 limits', d: 'Photos are local to one phone or browser (not shared with friends, not in cloud saves); only milestones snap automatically so far (not first snow, anniversaries or everyone-online moments); photos show the 3D view only, without the buttons.' },
     { t: 'M12 step 6 limits', d: 'Decorations have fixed spots (no free placing or moving) and do nothing but look nice; the Legend sign shows up to six names. The lantern posts do not light up at night differently from daytime beyond a warm glow.' },
     { t: 'M12 step 5 limits', d: 'Three upgrade steps instead of five house tiers; the house is not rebuilt with a scaffold animation, the extras simply appear.' },
