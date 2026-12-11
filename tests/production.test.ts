@@ -1,3 +1,4 @@
+import { maxLoan } from '../src/sim/economy';
 import { MADE } from '../src/data/production';
 import { milestoneCoins } from '../src/sim/milestones';
 import { describe, expect, it } from 'vitest';
@@ -107,5 +108,20 @@ describe('Farm Shop (M12)', () => {
     const b = s.money - milestoneCoins(s);
     expect(run(s, { type: 'sellMade', item: 'flour' })).toBeNull();
     expect(s.money - milestoneCoins(s) - b).toBe(Math.round(100 * MADE.flour.price * 1.05));
+  });
+});
+
+describe('Farmhouse upgrades (M12)', () => {
+  it('three tiers, each paid once in order; the bank counts half as farm worth', () => {
+    const s = farm(); s.money = 600000;
+    const l0 = maxLoan(s);
+    expect(run(s, { type: 'upgradeHouse' })).toBeNull();
+    expect(s.house).toBe(1);
+    expect(run(s, { type: 'upgradeHouse' })).toBeNull();
+    expect(run(s, { type: 'upgradeHouse' })).toBeNull();
+    expect(run(s, { type: 'upgradeHouse' })).toMatch(/grand/);
+    expect(s.house).toBe(3);
+    expect(maxLoan(s)).toBeGreaterThan(l0);
+    s.money = 10; expect(run({ ...s, house: 1 } as GameState, { type: 'upgradeHouse' })).toMatch(/Needs/);
   });
 });

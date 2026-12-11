@@ -1,3 +1,4 @@
+import { HOUSE_TIERS } from '../data/house';
 // Production (§12, M10): buy a plant, it turns raw goods into dearer ones by itself — also while the game
 // is closed. Everything is a command or part of the clock; nothing here uses real time.
 import { GOODS } from '../data/goods';
@@ -83,6 +84,16 @@ export function buyFarmShop(s: GameState, by: FarmerId): string | null {
   if (err) return err;
   ensure(s).shop = true;
   emit({ k: 'plantBuilt', plant: 'shop', by });
+  return null;
+}
+export function upgradeHouse(s: GameState, by: FarmerId): string | null {
+  const n = s.house ?? 0;
+  if (n >= HOUSE_TIERS.length) return 'The manor is as grand as it gets';
+  const err = spend(s, 'house', HOUSE_TIERS[n].cost);
+  if (err) return err;
+  s.house = n + 1;
+  emit({ k: 'plantBuilt', plant: 'house', by });
+  checkMilestones(s, by);
   return null;
 }
 export function upgradePlant(s: GameState, by: FarmerId, id: PlantId): string | null {

@@ -1,3 +1,4 @@
+import { HOUSE_BANK_SHARE, houseSpent } from '../data/house';
 // Economy (§9, M5): the shop, buying land, loans, daily upkeep, seasonal interest
 // and a small finance ledger. Integer coins; no bankruptcy (P6): money can go
 // negative after upkeep/interest, which only blocks spending.
@@ -12,10 +13,10 @@ import { plantUpkeep } from './production';
 import { crewWages } from './workers';
 import type { FarmerId, GameState, Vehicle } from './state';
 
-export type Cat = 'crew' | 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team';
+export type Cat = 'crew' | 'plants' | 'animals' | 'sales' | 'deliveries' | 'daily' | 'work' | 'upkeep' | 'interest' | 'machines' | 'land' | 'drivers' | 'milestones' | 'goals' | 'team' | 'house';
 export const CAT_NAME: Record<Cat, string> = {
   crew: 'Hired hands', plants: 'Production', animals: 'Animals', sales: 'Selling', deliveries: 'Deliveries & orders', daily: 'Daily tasks', work: 'Seed & fuel', upkeep: 'Upkeep',
-  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', team: 'Team jobs',
+  interest: 'Loan interest', machines: 'Machines', land: 'Land', drivers: 'Hired drivers', milestones: 'Milestones', goals: 'Weekly farm goal', house: 'Farmhouse', team: 'Team jobs',
 };
 export interface DayBook { day: number; cats: Partial<Record<Cat, number>> }
 export const BOOK_DAYS = 24;
@@ -49,11 +50,12 @@ export const LOAN_STEP = 5000;
 /** The bank never lends less than this (a start-up line for a tiny farm). */
 export const LOAN_FLOOR = 30000;
 /** What the farm owns, at what the bank thinks it is worth: land at its price, machines at resale. */
-export function farmValue(s: GameState): { land: number; machines: number } {
+export function farmValue(s: GameState): { land: number; machines: number; house: number } {
   let land = 0, machines = 0;
+  const house = Math.round(houseSpent(s.house ?? 0) * HOUSE_BANK_SHARE);
   for (const f of s.fields) if (f.owned) land += f.price;
   for (const v of s.vehicles) if (!MACHINES[v.model].npc) machines += resale(v.model);
-  return { land, machines };
+  return { land, machines, house };
 }
 /** Money earned (sales, deliveries, daily tasks, milestones) over the last `days` game days. */
 export function recentIncome(s: GameState, days = 6): number {
@@ -71,7 +73,7 @@ export function recentIncome(s: GameState, days = 6): number {
  */
 export function maxLoan(s: GameState): number {
   const v = farmValue(s);
-  const raw = 0.75 * (v.land + v.machines) + 2 * recentIncome(s);
+  const raw = 0.75 * (v.land + v.machines + v.house) + 2 * recentIncome(s);
   return Math.max(LOAN_FLOOR, Math.floor(raw / LOAN_STEP) * LOAN_STEP);
 }
 

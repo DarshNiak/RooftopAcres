@@ -11,6 +11,7 @@ import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
 import type { Field, GameState, Vehicle } from '../sim/state';
 import { Keepsakes3D } from './keepsakes3d';
+import { House3D } from './house3d';
 import { Animals3D } from './animals3d';
 import { Plants3D } from './plants3d';
 import { Fx } from './fx';
@@ -86,6 +87,7 @@ export class WorldRenderer {
   private props: Props3D;
   private particles: Particles3D;
   private keep: Keepsakes3D;
+  private house: House3D;
   private animals: Animals3D;
   private plants: Plants3D;
   private vobjs = new Map<number, VehicleObj>();
@@ -144,6 +146,7 @@ export class WorldRenderer {
     this.props = new Props3D(this.scene, mobile);
     this.particles = new Particles3D(this.scene);
     this.keep = new Keepsakes3D(this.scene);
+    this.house = new House3D(this.scene);
     this.animals = new Animals3D(this.scene);
     this.plants = new Plants3D(this.scene);
     this.scene.add(this.ring);
@@ -306,6 +309,7 @@ export class WorldRenderer {
     this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
     this.keep.sync(s, Date.now());
+    this.house.sync(s);
     this.animals.sync(s); this.animals.update(Date.now());
     this.plants.sync(s); this.plants.update(Date.now());
 
