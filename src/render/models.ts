@@ -55,58 +55,128 @@ function arc(x: number, zc: number, R: number, y: number, w: number, c: string, 
 }
 
 // ------------------------------------------------------------------ tractors
-function tractor(body: string, rim: string, trim: string, len: number, s = 1): Prim[] {
-  const L = len, xr = -L * 0.26, xf = L * 0.32, cx = -L * 0.18;
-  const R = 0.78 * s, r = 0.44 * s;
-  return [
-    // wheels: big rear, small steering front
+/** A tractor with its own silhouette (hood, cab, wheels), after the classic farm-sim lines-up: vintage open-cab,
+ *  a slim green utility, a boxy red workhorse, a long blue wedge, a gold luxury liner. All keep the same
+ *  axle positions and linkage as `tractor` so tools hitch the same way. */
+interface Style {
+  body: string; rim: string; trim: string; roof: string; len: number; s: number;
+  hood: 'round' | 'slim' | 'boxy' | 'wedge'; cab: 'open' | 'std' | 'tall';
+  dual?: boolean; weights?: number; rack?: boolean; R?: number; stripe?: string; grille?: string; stack?: 'tall' | 'low' | 'twin';
+  extra?: Prim[];
+}
+function styled(o: Style): Prim[] {
+  const { body, rim, trim, s, len: L } = o;
+  const xr = -L * 0.26, xf = L * 0.32, cx = -L * 0.18;
+  const R = (o.R ?? 0.78) * s, r = 0.44 * s;
+  const gr = o.grille ?? BLACK;
+  const out: Prim[] = [
     ...wheel(xr, 0.95 * s, R, 0.46 * s, rim), ...wheel(xr, -0.95 * s, R, 0.46 * s, rim),
     ...wheel(xf, 0.78 * s, r, 0.32 * s, rim), ...wheel(xf, -0.78 * s, r, 0.32 * s, rim),
-    // chassis, front axle, front weight with plates
     box(L * 0.06, 0, 0.36 * s, L * 0.82, 0.6 * s, 0.34 * s, DARK),
     box(xf, 0, 0.34 * s, 0.22 * s, 1.28 * s, 0.16 * s, DARK),
-    box(L * 0.47, 0, 0.3 * s, 0.28 * s, 0.84 * s, 0.44 * s, BLACK),
-    box(L * 0.47 + 0.15 * s, 0, 0.36 * s, 0.04, 0.7 * s, 0.05, STEEL), box(L * 0.47 + 0.15 * s, 0, 0.5 * s, 0.04, 0.7 * s, 0.05, STEEL),
-    // hood: main block, rounded crown, sloped nose
-    box(L * 0.18, 0, 0.7 * s, L * 0.46, 0.8 * s, 0.56 * s, body),
-    box(L * 0.16, 0, 1.24 * s, L * 0.4, 0.62 * s, 0.1 * s, body),
-    boxC(L * 0.41, 0, 1.12 * s, 0.34 * s, 0.74 * s, 0.14 * s, body, { a: -0.42 }),
-    // grille with slats and headlights
-    box(L * 0.43, 0, 0.72 * s, 0.06, 0.68 * s, 0.38 * s, BLACK),
-    ...[0.8, 0.9, 1.0].map(z => box(L * 0.43 + 0.04, 0, z * s, 0.03, 0.62 * s, 0.035 * s, '#77706A')),
-    ...both(k => [box(L * 0.43 + 0.03, k * 0.27 * s, 0.6 * s, 0.05, 0.16 * s, 0.1 * s, LAMP, { lamp: true })]),
-    // hood side vents and brand stripe
-    ...both(k => [
-      box(L * 0.24, k * 0.405 * s, 0.98 * s, L * 0.2, 0.02, 0.035 * s, BLACK), box(L * 0.24, k * 0.405 * s, 1.06 * s, L * 0.2, 0.02, 0.035 * s, BLACK),
-      box(L * 0.16, k * 0.405 * s, 0.82 * s, L * 0.42, 0.015, 0.07 * s, trim),
-    ]),
-    // exhaust stack with a cap, air intake
-    rod(L * 0.3, 0.24 * s, 1.68 * s, 0.055 * s, 0.9 * s, BLACK), rod(L * 0.3, 0.24 * s, 2.15 * s, 0.07 * s, 0.07 * s, '#6B645D'),
-    rod(L * 0.3, -0.24 * s, 1.55 * s, 0.07 * s, 0.6 * s, DARK),
-    // cab: lower body, glass, corner posts, roof, roof crown
-    box(cx, 0, 0.7 * s, 1.25 * s, 1.2 * s, 0.62 * s, body),
-    box(cx, 0, 1.32 * s, 1.16 * s, 1.12 * s, 0.98 * s, GLASS),
-    ...both(k => [box(cx + 0.58 * s, k * 0.57 * s, 1.3 * s, 0.07 * s, 0.07 * s, 1.0 * s, BLACK), box(cx - 0.58 * s, k * 0.57 * s, 1.3 * s, 0.07 * s, 0.07 * s, 1.0 * s, BLACK)]),
-    box(cx, 0, 2.28 * s, 1.44 * s, 1.38 * s, 0.13 * s, body),
-    box(cx - 0.05 * s, 0, 2.41 * s, 1.1 * s, 1.06 * s, 0.06 * s, rim === BLACK ? trim : '#F3EBDA'),
-    // roof work lights, amber beacon
-    ...both(k => [box(cx + 0.7 * s, k * 0.45 * s, 2.25 * s, 0.06, 0.16 * s, 0.09 * s, LAMP, { lamp: true })]),
-    rod(cx - 0.45 * s, 0.42 * s, 2.55 * s, 0.075 * s, 0.13 * s, AMBER, 'z', { beacon: true }),
-    // mirrors on arms, step
-    ...both(k => [
-      box(cx + 0.55 * s, k * 0.8 * s, 1.95 * s, 0.04, 0.3 * s, 0.03, BLACK),
-      box(cx + 0.55 * s, k * 0.96 * s, 1.72 * s, 0.05, 0.1 * s, 0.24 * s, BLACK),
-    ]),
-    box(cx + 0.15 * s, 0.68 * s, 0.32 * s, 0.34 * s, 0.16 * s, 0.04, BLACK), box(cx + 0.15 * s, 0.68 * s, 0.56 * s, 0.34 * s, 0.16 * s, 0.04, BLACK),
-    // rear mudguards wrap the big wheels; small front guards — on both sides
-    ...both(k => [
-      ...arc(xr, R, R + 0.12 * s, k * 0.97 * s, 0.54 * s, body, 0.35, 2.75, 5),
-      ...arc(xf, r, r + 0.1 * s, k * 0.8 * s, 0.36 * s, body, 0.7, 2.4, 3),
-    ]),
-    // three-point linkage + top link at the back
+    // linkage at the back
     box(-L * 0.48, 0, 0.42 * s, 0.24 * s, 0.86 * s, 0.14 * s, BLACK),
     box(-L * 0.45, 0, 0.92 * s, 0.4 * s, 0.08 * s, 0.08 * s, DARK),
     ...both(k => [box(-L * 0.42, k * 0.35 * s, 0.6 * s, 0.12 * s, 0.1 * s, 0.5 * s, DARK)]),
+    // step and mirrors
+    box(cx + 0.15 * s, 0.68 * s, 0.32 * s, 0.34 * s, 0.16 * s, 0.04, BLACK), box(cx + 0.15 * s, 0.68 * s, 0.56 * s, 0.34 * s, 0.16 * s, 0.04, BLACK),
+  ];
+  if (o.dual) out.push(...wheel(xr, 1.5 * s, R, 0.46 * s, rim), ...wheel(xr, -1.5 * s, R, 0.46 * s, rim));
+  // weights at the front
+  const wn = o.weights ?? 1;
+  for (let i = 0; i < wn; i++) out.push(box(L * 0.47 + 0.02 * s, 0, (0.3 + i * 0.13) * s, 0.28 * s, (0.84 - i * 0.06) * s, 0.12 * s, i % 2 ? '#5B5650' : BLACK));
+  out.push(box(L * 0.47, 0, 0.3 * s, 0.26 * s, 0.7 * s, 0.4 * s, BLACK));
+  // ---- hood
+  switch (o.hood) {
+    case 'round':
+      out.push(rod(L * 0.2, 0, 0.98 * s, 0.34 * s, L * 0.44, body, 'x'), box(L * 0.18, 0, 0.62 * s, L * 0.44, 0.58 * s, 0.34 * s, body),
+        box(L * 0.42, 0, 0.8 * s, 0.05, 0.44 * s, 0.5 * s, gr), rod(L * 0.43, 0, 0.9 * s, 0.26 * s, 0.05, trim, 'x'));
+      break;
+    case 'slim':
+      out.push(box(L * 0.2, 0, 0.7 * s, L * 0.44, 0.66 * s, 0.5 * s, body), boxC(L * 0.2, 0, 1.0 * s, L * 0.42, 0.5 * s, 0.14 * s, body),
+        boxC(L * 0.42, 0, 0.98 * s, 0.34 * s, 0.6 * s, 0.14 * s, body, { a: -0.55 }),
+        box(L * 0.43, 0, 0.72 * s, 0.05, 0.5 * s, 0.34 * s, gr),
+        ...[0.7, 0.8, 0.9].map(z => box(L * 0.43 + 0.03, 0, z * s, 0.02, 0.46 * s, 0.03 * s, '#77706A')));
+      break;
+    case 'boxy':
+      out.push(box(L * 0.18, 0, 0.62 * s, L * 0.48, 0.92 * s, 0.7 * s, body), box(L * 0.17, 0, 1.3 * s, L * 0.46, 0.84 * s, 0.07 * s, o.roof),
+        box(L * 0.43, 0, 0.64 * s, 0.07, 0.86 * s, 0.62 * s, gr),
+        ...[0.8, 0.95, 1.1].map(z => box(L * 0.43 + 0.04, 0, z * s, 0.03, 0.8 * s, 0.04 * s, '#9A938B')),
+        ...both(k => [box(L * 0.43 + 0.04, k * 0.38 * s, 1.18 * s, 0.05, 0.2 * s, 0.1 * s, LAMP, { lamp: true })]));
+      break;
+    case 'wedge':
+      out.push(box(L * 0.16, 0, 0.7 * s, L * 0.42, 0.84 * s, 0.56 * s, body), boxC(L * 0.16, 0, 1.28 * s, L * 0.4, 0.66 * s, 0.1 * s, body),
+        boxC(L * 0.4, 0, 1.04 * s, 0.56 * s, 0.82 * s, 0.14 * s, body, { a: -0.7 }),
+        box(L * 0.44, 0, 0.6 * s, 0.06, 0.74 * s, 0.4 * s, gr), box(L * 0.45, 0, 0.82 * s, 0.03, 0.7 * s, 0.05 * s, STEEL),
+        ...both(k => [box(L * 0.44, k * 0.3 * s, 0.96 * s, 0.05, 0.22 * s, 0.1 * s, LAMP, { lamp: true })]));
+      break;
+  }
+  if (o.hood !== 'boxy') out.push(...both(k => [box(L * 0.44 + 0.03, k * 0.27 * s, 0.6 * s, 0.05, 0.16 * s, 0.1 * s, LAMP, { lamp: true })]));
+  // stripe along the hood
+  if (o.stripe) out.push(...both(k => [box(L * 0.18, k * (o.hood === 'boxy' ? 0.465 : 0.43) * s, 0.78 * s, L * 0.44, 0.015, 0.07 * s, o.stripe!)]));
+  // ---- exhaust
+  const ex = o.stack ?? 'low';
+  if (ex === 'tall') out.push(rod(L * 0.3, 0.2 * s, 1.85 * s, 0.05 * s, 1.6 * s, BLACK), rod(L * 0.3, 0.2 * s, 2.7 * s, 0.07 * s, 0.07 * s, '#6B645D'));
+  else if (ex === 'twin') out.push(rod(L * 0.34, 0.3 * s, 1.75 * s, 0.045 * s, 0.9 * s, BLACK), rod(L * 0.34, -0.3 * s, 1.75 * s, 0.045 * s, 0.9 * s, BLACK));
+  else out.push(rod(L * 0.3, 0.24 * s, 1.68 * s, 0.055 * s, 0.9 * s, BLACK), rod(L * 0.3, 0.24 * s, 2.15 * s, 0.07 * s, 0.07 * s, '#6B645D'));
+  // ---- cab
+  if (o.cab === 'open') {
+    out.push(box(cx, 0, 0.78 * s, 1.0 * s, 1.0 * s, 0.1 * s, body),                       // platform
+      box(cx - 0.12 * s, 0, 1.0 * s, 0.4 * s, 0.4 * s, 0.34 * s, '#3A3430'),              // seat
+      box(cx - 0.3 * s, 0, 1.2 * s, 0.08 * s, 0.4 * s, 0.4 * s, '#3A3430'),
+      rod(cx + 0.32 * s, 0, 1.22 * s, 0.03 * s, 0.5 * s, BLACK, 'z'), rod(cx + 0.32 * s, 0, 1.5 * s, 0.17 * s, 0.03 * s, BLACK, 'z'),
+      ...both(k => [rod(cx + 0.5 * s, k * 0.5 * s, 1.6 * s, 0.04 * s, 1.7 * s, BLACK), rod(cx - 0.5 * s, k * 0.5 * s, 1.6 * s, 0.04 * s, 1.7 * s, BLACK)]),
+      box(cx, 0, 2.43 * s, 1.3 * s, 1.2 * s, 0.07 * s, o.roof));
+  } else {
+    const tall = o.cab === 'tall', gh = (tall ? 1.18 : 0.98) * s, top = (tall ? 2.55 : 2.28) * s;
+    out.push(box(cx, 0, 0.7 * s, 1.25 * s, 1.2 * s, 0.62 * s, body),
+      box(cx, 0, 1.32 * s, (tall ? 1.3 : 1.16) * s, (tall ? 1.18 : 1.12) * s, gh, GLASS),
+      ...both(k => [box(cx + 0.6 * s, k * 0.58 * s, 1.3 * s, 0.07 * s, 0.07 * s, gh * 1.02, BLACK), box(cx - 0.6 * s, k * 0.58 * s, 1.3 * s, 0.07 * s, 0.07 * s, gh * 1.02, BLACK)]),
+      box(cx, 0, top, 1.5 * s, 1.4 * s, 0.13 * s, o.roof),
+      box(cx - 0.05 * s, 0, top + 0.12 * s, 1.1 * s, 1.0 * s, 0.06 * s, o.roof),
+      ...both(k => [box(cx + 0.7 * s, k * 0.45 * s, top - 0.03 * s, 0.06, 0.16 * s, 0.09 * s, LAMP, { lamp: true })]),
+      rod(cx - 0.45 * s, 0.42 * s, top + 0.3 * s, 0.075 * s, 0.13 * s, AMBER, 'z', { beacon: true }));
+    if (o.rack) out.push(...both(k => [box(cx + 0.55 * s, k * 0.25 * s, top + 0.09 * s, 0.1 * s, 0.22 * s, 0.09 * s, LAMP, { lamp: true }), rod(cx - 0.6 * s, k * 0.62 * s, top + 0.14 * s, 0.03 * s, 0.3 * s, BLACK)]),
+      box(cx + 0.7 * s, 0, top + 0.1 * s, 0.05 * s, 1.2 * s, 0.05 * s, BLACK));
+  }
+  out.push(...both(k => [
+    box(cx + 0.55 * s, k * 0.8 * s, 1.95 * s, 0.04, 0.3 * s, 0.03, BLACK),
+    box(cx + 0.55 * s, k * 0.96 * s, 1.72 * s, 0.05, 0.1 * s, 0.24 * s, BLACK),
+    ...arc(xr, R, R + 0.12 * s, k * 0.97 * s, 0.54 * s, body, 0.35, 2.75, 5),
+    ...(o.hood === 'boxy' || o.hood === 'wedge' ? [] : arc(xf, r, r + 0.1 * s, k * 0.8 * s, 0.36 * s, body, 0.7, 2.4, 3)),
+  ]));
+  if (o.extra) out.push(...o.extra);
+  return out;
+}
+
+/** Articulated four-wheel-drive giant: two frames on a pivot, four equal tyres, cab over the front axle. */
+function articulated(body: string, rim: string, trim: string, roof: string, len: number, s: number): Prim[] {
+  const L = len, xr = -L * 0.27, xf = L * 0.27, R = 1.0 * s, cx = L * 0.02;
+  return [
+    ...wheel(xr, 1.1 * s, R, 0.7 * s, rim), ...wheel(xr, -1.1 * s, R, 0.7 * s, rim),
+    ...wheel(xf, 1.1 * s, R, 0.7 * s, rim), ...wheel(xf, -1.1 * s, R, 0.7 * s, rim),
+    // frames and the pivot between them
+    box(L * 0.28, 0, 0.55 * s, L * 0.4, 1.2 * s, 0.4 * s, DARK), box(-L * 0.25, 0, 0.55 * s, L * 0.42, 1.2 * s, 0.4 * s, DARK),
+    box(-L * 0.02, 0, 0.5 * s, 0.4 * s, 0.7 * s, 0.7 * s, BLACK),
+    ...both(k => [rod(xr, k * 0.5 * s, R, 0.2 * s, 1.6 * s, DARK, 'y'), rod(xf, k * 0.5 * s, R, 0.2 * s, 1.6 * s, DARK, 'y')]),
+    // front hood and engine cover, grille and lights
+    box(L * 0.3, 0, 1.05 * s, L * 0.4, 1.3 * s, 0.9 * s, body), boxC(L * 0.5, 0, 1.38 * s, 0.4 * s, 1.26 * s, 0.14 * s, body, { a: -0.5 }),
+    box(L * 0.495, 0, 0.92 * s, 0.07, 1.2 * s, 0.74 * s, BLACK), box(L * 0.5, 0, 1.4 * s, 0.04, 1.18 * s, 0.07 * s, STEEL),
+    ...both(k => [box(L * 0.5, k * 0.48 * s, 1.52 * s, 0.05, 0.26 * s, 0.13 * s, LAMP, { lamp: true }), box(L * 0.3, k * 0.66 * s, 1.1 * s, L * 0.34, 0.02, 0.1 * s, trim)]),
+    rod(L * 0.36, 0.45 * s, 2.0 * s, 0.07 * s, 1.4 * s, BLACK), rod(L * 0.36, 0.45 * s, 2.72 * s, 0.09 * s, 0.07 * s, '#6B645D'),
+    // cab on the front frame
+    box(cx - L * 0.02, 0, 1.45 * s, 1.5 * s, 1.5 * s, 0.7 * s, body),
+    box(cx - L * 0.02, 0, 2.15 * s, 1.4 * s, 1.4 * s, 1.1 * s, GLASS),
+    ...both(k => [box(cx + 0.66 * s, k * 0.7 * s, 2.15 * s, 0.08 * s, 0.08 * s, 1.12 * s, BLACK), box(cx - 0.72 * s, k * 0.7 * s, 2.15 * s, 0.08 * s, 0.08 * s, 1.12 * s, BLACK)]),
+    box(cx - L * 0.02, 0, 3.3 * s, 1.7 * s, 1.6 * s, 0.14 * s, roof),
+    ...both(k => [box(cx + 0.8 * s, k * 0.55 * s, 3.27 * s, 0.06, 0.2 * s, 0.1 * s, LAMP, { lamp: true }), box(cx + 0.8 * s, k * 1.05 * s, 2.6 * s, 0.05, 0.3 * s, 0.03, BLACK)]),
+    rod(cx - 0.5 * s, 0.5 * s, 3.55 * s, 0.075 * s, 0.13 * s, AMBER, 'z', { beacon: true }),
+    // rear deck, big weight block, linkage
+    box(-L * 0.25, 0, 1.0 * s, L * 0.4, 1.4 * s, 0.4 * s, body),
+    box(-L * 0.47, 0, 0.45 * s, 0.24 * s, 0.9 * s, 0.14 * s, BLACK), box(-L * 0.45, 0, 0.95 * s, 0.4 * s, 0.08 * s, 0.08 * s, DARK),
+    ...both(k => [box(-L * 0.42, k * 0.4 * s, 0.62 * s, 0.12 * s, 0.1 * s, 0.5 * s, DARK)]),
+    // mudguards over the four tyres
+    ...both(k => [...arc(xr, R, R + 0.14 * s, k * 1.1 * s, 0.78 * s, body, 0.4, 2.7, 5), ...arc(xf, R, R + 0.14 * s, k * 1.1 * s, 0.78 * s, body, 0.4, 2.7, 5)]),
   ];
 }
 
@@ -406,16 +476,21 @@ const HAND: Record<string, Prim[]> = {
   h_contract: [...harvester('#E07B2A', '#F3E6C8', 6, 7.4), box(-0.4, 0, 2.05, 5.0, 2.24, 0.25, '#F3E6C8')],
   npc_truck: TRUCK,
   t_rusty: [
-    ...tractor('#B8473A', '#D8C9A8', '#E8D7A8', 3.8),
-    // rust patches on the hood and a dent on the roof
-    box(0.45, 0.405, 0.92, 0.5, 0.02, 0.24, '#8E4A2C'), box(1.0, -0.405, 1.05, 0.35, 0.02, 0.2, '#8E4A2C'), box(-0.8, 0.3, 2.41, 0.4, 0.3, 0.02, '#8E4A2C'),
+    // a vintage open-cab tractor: round bonnet, tall stack, thin tall tyres, no weights, rust
+    ...styled({ body: '#B8473A', rim: '#D8C9A8', trim: '#E8D7A8', roof: '#8C6B44', len: 3.8, s: 1, hood: 'round', cab: 'open', weights: 0, stack: 'tall', R: 0.86 }),
+    box(0.45, 0.35, 0.92, 0.5, 0.02, 0.24, '#8E4A2C'), box(1.0, -0.35, 1.05, 0.35, 0.02, 0.2, '#8E4A2C'),
   ],
-  t_small: tractor('#4F9A3C', '#F2D640', '#F2D640', 4.0),
-  t_mid: tractor('#C8463A', '#E8E0D0', '#E8E0D0', 4.6, 1.12),
-  t_big: tractor('#3E7FB8', '#E8E0D0', '#E8E0D0', 5.2, 1.25),
-  t_huge: tractor('#E8B931', BLACK, '#3E3A36', 6.6, 1.5),
+  // Bramble 90: slim green utility, yellow wheels, white roof
+  t_small: styled({ body: '#4F9A3C', rim: '#F2D640', trim: '#F2D640', roof: '#F1EEE4', len: 4.0, s: 1, hood: 'slim', cab: 'std', weights: 1, stripe: '#F2D640' }),
+  // Ironoak 140: boxy red workhorse, grey roof with a light bar, black grille, stacked weights
+  t_mid: styled({ body: '#C8463A', rim: '#E8E0D0', trim: '#E8E0D0', roof: '#8C8F92', len: 4.6, s: 1.12, hood: 'boxy', cab: 'std', weights: 3, rack: true, stack: 'twin', stripe: '#1F1D1B' }),
+  // Northfjord 220: long blue wedge, panoramic tall cab, twin rear tyres, white roof
+  t_big: styled({ body: '#3E7FB8', rim: '#E8E0D0', trim: '#E8E0D0', roof: '#F3F1EA', len: 5.2, s: 1.25, hood: 'wedge', cab: 'tall', dual: true, weights: 2, R: 0.84, rack: true, stripe: '#F3F1EA', grille: '#2A2F36' }),
+  // Sunvale Titan 400: articulated four-wheel-drive giant
+  t_huge: articulated('#E8B931', '#2E2A26', '#1F1D1B', '#2E2A26', 6.6, 1.35),
+  // Co-op Gold 260: sleek gold luxury liner, dark roof, twin tyres, chrome grille
+  t_gold: styled({ body: '#D9A21B', rim: '#2E2A26', trim: '#F2D066', roof: '#2E2A26', len: 5.0, s: 1.2, hood: 'slim', cab: 'tall', weights: 1, rack: true, stripe: '#F7E7A6', grille: '#C9CDD0', stack: 'twin', R: 0.92 }),
   h_root: harvester('#8A5A2E', '#E8E0D0', 4, 7.0),
-  t_gold: tractor('#D9A21B', '#2E2A26', '#F2D066', 5.0, 1.2),
   h_gold: harvester('#D9A21B', '#2E2A26', 8, 7.6),
 };
 
