@@ -45,6 +45,7 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...H('h_gold', 'Co-op Gold Harvester', 'CoopGold', 360, 12000, 1000, 8, 4.0, 150000, 70, 10, 7.6), gold: true },
   // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
   { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
+  { ...H('h_pickers', 'Berry Picking Crew', 'Bramble', 200, 1e9, 900, 6, 3.2, 0, 0, 1, 6.4), roadSpeed: 9, npc: true },
   { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, tier: 1, length: 7.5, npc: true },
   { ...I('p_small', 'Plough 4 m', 'plough', 4, 60, 5.0, 0, 1, 'Ironoak', 2.8), sellFloor: 800 },
   I('p_mid', 'Plough 5 m', 'plough', 5, 120, 4.0, 18000, 6, 'Ironoak', 3.4),
@@ -76,7 +77,7 @@ export function turnRadius(model: MachineId): number {
 }
 
 /** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
-export const sowTool = (crop: string | null | undefined): ToolType => (crop === 'potato' || crop === 'sugarbeet' ? 'planter' : 'seeder');
+export const sowTool = (crop: string | null | undefined): ToolType => (crop === 'potato' || crop === 'sugarbeet' || crop === 'strawberry' ? 'planter' : 'seeder');
 /** Which tool a field operation needs (§5.1). */
 export type OpKind = 'plough' | 'cultivate' | 'sow' | 'harvest';
 export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', harvest: 'harvester' };
@@ -86,5 +87,8 @@ export const OP_VERB: Record<OpKind, string> = { plough: 'ploughing', cultivate:
 export const OP_RUN_COST: Record<OpKind, number> = { plough: 0.02, cultivate: 0.02, sow: 0.015, harvest: 0.03 };
 /** Contractor fee: share of the crop kept by Bill's Harvest Co. (§7.5). */
 export const CONTRACTOR_FEE = 0.25;
+/** The picking crew keeps a bigger share: berries are fiddly (M12). */
+export const PICKER_FEE = 0.3;
+export const feeOf = (crop: string | null | undefined): number => (crop === 'strawberry' ? PICKER_FEE : CONTRACTOR_FEE);
 /** Vehicles drive 1.6× faster on roads (§4.2): off-road speed = road speed / 1.6. */
 export const OFFROAD_FACTOR = 1 / 1.6;

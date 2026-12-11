@@ -45,7 +45,7 @@ function takeItem(s: GameState, item: ItemId, n: number) {
   s.animals!.stock[item as 'egg'] = haveItem(s, item) - n;
 }
 export const itemName = (i: ItemId) => (isMade(i) ? MADE[i].name : i in GOODS ? GOODS[i as 'wheat'].name : i === 'egg' ? 'Eggs' : i === 'wool' ? 'Wool' : i === 'milk' ? 'Milk' : 'Pork');
-export const itemIcon = (i: ItemId) => (isMade(i) ? MADE[i].icon : i in GOODS ? '🌾' : ({ egg: '🥚', wool: '🧶', milk: '🥛', pork: '🥩' } as Record<string, string>)[i] ?? '📦');
+export const itemIcon = (i: ItemId) => (isMade(i) ? MADE[i].icon : i === 'strawberry' ? '🍓' : i in GOODS ? '🌾' : ({ egg: '🥚', wool: '🧶', milk: '🥛', pork: '🥩' } as Record<string, string>)[i] ?? '📦');
 void ANIMALS;
 
 /** The first input a recipe is missing (null = it can start). */

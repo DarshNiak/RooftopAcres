@@ -3,7 +3,7 @@
 // tool draft, grip-limited turning, collisions that bounce and slide, trailed implements
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
-import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isRoot, type CropId } from '../data/crops';
+import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
 import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
 import { CELL, inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
@@ -392,6 +392,7 @@ function startHandJob(s: GameState, v: Vehicle, t: Vehicle, f: Field, kind: OpKi
   const cost = isParcel(s, f) ? 0 : Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
   if (s.money < cost) return `Needs ${cost} coins`;
   if ((kind === 'sow' ? sowTool(crop) : OP_TOOL[kind]) !== MACHINES[t.model].tool) return 'Wrong tool';
+  if (kind === 'harvest' && isBerry(f.crop)) return 'Strawberries are picked by the crew — send them from the field card';
   if (kind === 'harvest' && !!MACHINES[t.model].roots !== isRoot(f.crop)) return isRoot(f.crop) ? 'Roots need a root harvester' : 'A root harvester only lifts potatoes and beet';
   const { cols, rows } = gridSize(f);
   const job: Job = {

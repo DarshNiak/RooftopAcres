@@ -78,7 +78,7 @@ export function jobStatus(s: GameState, j: Job): string {
   switch (j.phase) {
     case 'drop': return 'Dropping the old tool in the yard';
     case 'hitch': return `${t ? MACHINES[t.model].name : 'Tractor'} is hitching the ${tool}`;
-    case 'route': return j.contractor ? `Bill’s Harvest Co. is on the way to Field ${f?.num ?? '?'}` : `Driving to Field ${f?.num ?? '?'}`;
+    case 'route': return j.contractor ? `${j.crop === 'strawberry' ? 'The picking crew' : 'Bill’s Harvest Co.'} is on the way to Field ${f?.num ?? '?'}` : `Driving to Field ${f?.num ?? '?'}`;
     case 'toSilo': return j.finished ? 'Taking the grain to the silo' : 'Tank full! Driving to the silo';
     case 'unload': return `Unloading into the silo · ${fmt(t?.tank?.litres ?? 0)} L left`;
     case 'return': return `Back to Field ${f?.num ?? '?'}`;
@@ -291,7 +291,7 @@ export class Hud {
       const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
       if (ops[0] === 'harvest') {
         // contractor first while we have no harvester (§7.5)
-        actions += `<button class="primary" data-hire>🤝 Hire Bill</button>`;
+        actions += `<button class="primary" data-hire>${f.crop === 'strawberry' ? '🍓 Send the pickers' : '🤝 Hire Bill'}</button>`;
         primaryDone = true;
       }
       if (paused) {
@@ -366,7 +366,7 @@ export class Hud {
     this.subject = { k: 'field', id: f.id, mode: 'confirm' };
     const s = this.state();
     const p = planJob(s, kind, f.id, kind === 'sow' ? crop : undefined, undefined, contractor);
-    const tName = contractor ? 'Bill’s Harvest Co.' : p.tractor ? MACHINES[p.tractor.model].name : '—';
+    const tName = contractor ? (f.crop === 'strawberry' ? 'Berry Picking Crew' : 'Bill’s Harvest Co.') : p.tractor ? MACHINES[p.tractor.model].name : '—';
     const iName = p.implement && p.implement !== p.tractor ? MACHINES[p.implement.model].name : '';
     const res = kind === 'harvest' ? `≈ ${fmt(p.litres ?? 0)} L ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} into the silo` : STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
     let crops = '';
@@ -387,7 +387,7 @@ export class Hud {
         <dt>🚜 Machines</dt><dd>${tName}${iName ? ' + ' + iName : ''}</dd>
         <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
         ${contractor
-          ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(25% of the crop, no coins)</small></dd>`
+          ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(${f.crop === 'strawberry' ? '30' : '25'}% of the crop, no coins)</small></dd>`
           : p.resume ? `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)} <small>(driver only — fuel${kind === 'sow' ? ' and seed' : ''} paid when it began)</small></dd>`
           : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `seed ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>

@@ -95,5 +95,6 @@ export function completeOp(s: GameState, f: Field, job: Job, perfect = job.cover
   noteStat(s, job.startedBy, job.kind === 'harvest' ? 'harvests' : job.kind === 'sow' ? 'sown' : 'tilled');
   if (lifted === 'potato') noteStat(s, job.startedBy, 'potatoes');
   if (lifted === 'sugarbeet') noteStat(s, job.startedBy, 'beets');
+  if (lifted === 'strawberry') noteStat(s, job.startedBy, 'berries');
   noteStat(s, job.startedBy, 'workedM2', f.rect.w * f.rect.h);
 }

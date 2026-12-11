@@ -4,6 +4,7 @@ import { apply } from '../src/sim/commands';
 import { step } from '../src/sim/tick';
 import { planJob } from '../src/sim/jobs';
 import { drainEvents } from '../src/sim/events';
+import { migrate } from '../src/save/migrate';
 
 const ME = 'yumpri';
 function farm(): GameState {
@@ -57,5 +58,29 @@ describe('root crops (M12)', () => {
     for (const c of [20000, 40000, 80000]) { const m = s.money; expect(run(s, { type: 'buyRootStore' })).toBeNull(); expect(m - s.money).toBe(c); }
     expect(s.capacity.root).toBe(90000);
     expect(run(s, { type: 'buyRootStore' })).toMatch(/biggest|big as/);
+  });
+  it('strawberries: planter sows, only the picking crew picks, jam kitchen makes jam', () => {
+    const s = farm(); const f = s.fields[0];
+    run(s, { type: 'buyMachine', model: 't_small' }); run(s, { type: 'buyMachine', model: 'pl_small' }); run(s, { type: 'buyRootStore' });
+    expect(planJob(s, 'sow', f.id, 'strawberry').ok).toBe(true);
+    Object.assign(f, { state: 'READY', crop: 'strawberry', growth: 1 });
+    run(s, { type: 'buyMachine', model: 'h_small' });
+    const p = planJob(s, 'harvest', f.id);              // owning a combine does not help: the crew picks
+    expect(p.ok).toBe(true); expect(p.contractor).toBe(true);
+    expect(run(s, { type: 'startJob', kind: 'harvest', fieldId: f.id })).toBeNull();
+    expect(s.vehicles.some(v => v.model === 'h_pickers')).toBe(true);
+    idle(s);
+    expect(s.storage.strawberry ?? 0).toBeGreaterThan(100);
+    expect(s.milestones!.some(m => m.id === 'first_berries')).toBe(true);
+    // jam
+    expect(run(s, { type: 'buildPlant', plant: 'jam' })).toBeNull();
+    s.storage.strawberry = 1000; s.production!.stock.sugar = 500;
+    const m = s; for (let i = 0; i < 700; i++) step(m);
+    expect(m.production!.stock.jam ?? 0).toBeGreaterThanOrEqual(200);
+  });
+  it('old saves get a strawberry market', () => {
+    const old: any = JSON.parse(JSON.stringify(farm())); old.formatVersion = 11; delete old.market.trend.strawberry; delete old.market.history.strawberry;
+    const s = migrate(old);
+    expect(s.market.trend.strawberry).toBe(1); expect(s.market.history.strawberry).toHaveLength(24);
   });
 });
