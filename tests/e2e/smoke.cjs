@@ -98,7 +98,7 @@ async function run(browser, r) {
     for (const [sel, inside, name] of [
       ['.tabbar [data-tab=farm]', '.panel .task', 'farm'],
       ['.tabbar [data-tab=market]', '.market .good', 'market'],
-      ['.tabbar [data-tab=shop]', '.panel .shopitem', 'shop'],
+      ['.tabbar [data-tab=shop]', '.panel .fscard', 'shop'],
       ['.tabbar [data-tab=orders]', '.panel .shopitem', 'orders'],
       ['.tabbar [data-tab=land]', '.panel [data-askf]', 'land'],
       ['.topbar .money', '.panel .fin-top', 'finance'],
@@ -109,6 +109,15 @@ async function run(browser, r) {
       await page.click(sel);
       check(await page.waitForSelector(inside, { timeout: 5000 }).then(() => true, () => false), `${name} sheet opens`);
       await shot(name);
+      if (name === 'shop') {
+        for (const k of ['implement', 'harvester', 'trailer']) {
+          await page.click(`.panel [data-tab=${k}]`);
+          check(await page.waitForSelector('.panel .pv-canvas', { timeout: 5000 }).then(() => true, () => false), `shop: 3D preview for ${k}s`);
+          await page.waitForTimeout(300);
+          await shot(`shop-${k}`);
+        }
+        await page.click('.panel [data-tab=tractor]');
+      }
       if (name === 'orders') check((await page.$$('.panel .shopitem')).length === 3, 'three orders');
       if (name === 'shop' || name === 'land') {
         check(await page.$$eval('.panel button', bs => !bs.some(b => /🔒|Lv \d/.test(b.textContent))), `${name}: no level locks`);
