@@ -49,6 +49,7 @@ for (const m of Object.values(MACHINES)) {
 // products: first batch at each plant
 for (const id of PLANT_IDS) add({ id: `made_${id}`, page: 'products', icon: PLANTS[id].icon, name: `${PLANTS[id].name} at work`, text: `The ${PLANTS[id].name.toLowerCase()} finished its first batch`, coins: 150, done: s => (s.production?.plants.find(p => p.id === id)?.made ?? 0) >= 1 });
 add({ id: 'made_sold', page: 'products', icon: '🪙', name: 'Selling our own goods', text: 'Sold goods our own plants made', coins: 150, done: s => (s.production?.sold ?? 0) > 0 || (s.production?.plants ?? []).some(p => p.auto && p.made > 0) });
+add({ id: 'made_shop', page: 'products', icon: '🏪', name: 'Farm Shop', text: 'Opened the Farm Shop by the yard gate', coins: 200, done: s => !!s.production?.shop });
 // land
 for (const pc of [25, 50, 75, 100]) add({ id: `land_${pc}`, page: 'land', icon: '🗺️', name: `${pc}% of the valley`, text: `Own ${pc}% of the valley’s fields`, coins: pc * 10, done: s => fieldsOwned(s) * 100 >= s.fields.length * pc });
 // friends

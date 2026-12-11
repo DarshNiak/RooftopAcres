@@ -55,6 +55,10 @@ export const PLANT_IDS = Object.keys(PLANTS) as PlantId[];
 /** Root cellar (M12): potatoes and sugar beet keep here, not in the grain silo. Three steps of 30 000 L. */
 export const CELLAR_STEP = 30000;
 export const CELLAR_COST = [20000, 40000, 80000];
+// the Farm Shop (M12): sell what the plants make from the yard at +10% (1.05 of list price instead of 0.95)
+export const SHOP_COST = 60000;
+export const SHOP_RATE = 1.05;
+export const LIST_RATE = 0.95;
 export const UPGRADE_SHARE = 0.6;
 export const speedOf = (level: number) => (level >= 2 ? 2 : 1);
 

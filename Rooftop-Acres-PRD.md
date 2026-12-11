@@ -1397,6 +1397,8 @@ Each milestone: code + tests + Playwright check + commit.
 | M12 | Big-farm content — optional branches | Big machines, potato / beet / strawberry machines (each opens its crop), farm shop, house tiers, decorations, Farm Book, Valley Legend | every piece is something you buy into, not a stage you reach |
 
 > **M12 step 3 built (v0.17.0):** the Farm Book (`src/data/book.ts`, `src/sim/book.ts`, `src/ui/book.ts`) is a derived collection of ~85 entries that stamp themselves with `{id, day, by}` and pay small coins; the Valley Legend is a five-part checklist that fires the `valley_legend` milestone. Save format v13. The golden 3D sign is still to do.
+>
+> **M12 step 4 built (v0.18.0):** Farm Shop = `production.shop` flag (60 000 coins, Plants tab); products sell at 1.05× list instead of 0.95×, auto-sell included. No save bump (optional field).
 | M13 | Album, titles, credits, tutorial/story | Photos, album, weekly titles, story intro, guided tutorial, credits screen | new-player experience polished |
 | M14 | Music & polish | Generative music system, seasonal visuals (snow, autumn), weather, performance pass, accessibility settings, balance bot tuning | release 1.0 |
 

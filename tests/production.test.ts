@@ -1,3 +1,4 @@
+import { MADE } from '../src/data/production';
 import { milestoneCoins } from '../src/sim/milestones';
 import { describe, expect, it } from 'vitest';
 import { createFarm, FORMAT_VERSION, type GameState } from '../src/sim/state';
@@ -88,5 +89,23 @@ describe('production (M10)', () => {
     expect(hashState(a)).toBe(hashState(b));
     expect(plantOf(a, 'mill')!.made).toBe(2);                // 800 ticks × 0.2 min = 160 min ≈ 2 batches (60 min each) + a bit
     void PLANTS;
+  });
+});
+
+describe('Farm Shop (M12)', () => {
+  it('costs coins once and sells products at +10% instead of -5%', () => {
+    const s = farm();
+    run(s, { type: 'buildPlant', plant: 'mill' });
+    s.production!.stock.flour = 100;
+    const a = s.money - milestoneCoins(s);
+    expect(run(s, { type: 'sellMade', item: 'flour' })).toBeNull();
+    const plain = s.money - milestoneCoins(s) - a;
+    expect(plain).toBe(Math.round(100 * MADE.flour.price * 0.95));
+    s.production!.stock.flour = 100;
+    expect(run(s, { type: 'buyFarmShop' })).toBeNull();
+    expect(run(s, { type: 'buyFarmShop' })).toMatch(/already/);
+    const b = s.money - milestoneCoins(s);
+    expect(run(s, { type: 'sellMade', item: 'flour' })).toBeNull();
+    expect(s.money - milestoneCoins(s) - b).toBe(Math.round(100 * MADE.flour.price * 1.05));
   });
 });
