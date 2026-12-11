@@ -615,3 +615,16 @@ body.portrait .pv-slot { min-height: 170px; }
 
 .hud .topbar button, .hud .topbar .icon-btn { background: transparent; box-shadow: none; border: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 14px; }
 .topbar .level .bar { background: #E8E2D0; }
+/* loading screen: a small tractor drives along a dashed road while we wait */
+.finder.loading { background: linear-gradient(#BFE0A2, #9CCB7C); }
+.finder.loading .fcard { background: rgba(254, 252, 246, 0.94); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 8px 30px rgba(60,70,40,.18); border-radius: 26px; }
+.loading .road { position: relative; height: 46px; margin: 6px 6px 12px; border-radius: 14px; background: #E6E0CF; overflow: hidden; }
+.loading .road .dash { position: absolute; left: 0; right: 0; top: 30px; height: 3px; background: repeating-linear-gradient(90deg, #B9AF93 0 14px, transparent 14px 28px); animation: roadmove 0.9s linear infinite; }
+.loading .tractor { position: absolute; top: 2px; left: 0; font-size: 28px; animation: drive 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.loading .msg { min-height: 2.6em; margin: 0 0 6px; color: #5C5040; }
+.loading .skipbox { min-height: 34px; opacity: 0; transition: opacity 500ms; }
+.loading .skipbox.show { opacity: 1; }
+.linkbtn { background: none; border: none; min-height: 0; padding: 6px 10px; color: #6A6252; font-weight: 600; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+@keyframes roadmove { to { background-position: -28px 0; } }
+@keyframes drive { 0% { left: -8%; transform: translateY(0); } 25% { transform: translateY(-2px); } 50% { left: 82%; transform: translateY(0); } 75% { transform: translateY(-2px); } 100% { left: -8%; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .loading .tractor, .loading .road .dash { animation: none; left: 45%; } }
