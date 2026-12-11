@@ -38,6 +38,7 @@ import { setMusicMode } from './audio/music';
 import { stopEngines } from './audio/engines';
 import { Juice } from './juice';
 import { showLoading } from './ui/loading';
+import { playIntro } from './ui/intro3d';
 import { MILESTONE } from './data/milestones';
 import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
@@ -59,17 +60,9 @@ window.addEventListener('resize', setOrientation);
 // iOS Safari ignores user-scalable=no: block page pinch-zoom ourselves
 document.addEventListener('gesturestart', e => e.preventDefault());
 
-// ---- splash: only on the first visit of the day (§16.1)
-const today = new Date().toDateString();
-if (!TEST_MODE && localStorage.getItem('ra.splashDay') !== today) {
-  localStorage.setItem('ra.splashDay', today);
-  const sp = document.createElement('div');
-  sp.className = 'splash';
-  sp.innerHTML = `<div><h1>${GAME_NAME}</h1><p>A Game by RTE</p></div>`;
-  document.body.append(sp);
-  setTimeout(() => sp.classList.add('out'), 800);
-  setTimeout(() => sp.remove(), 1300);
-}
+// ---- the opening shot, every start (about 8 s, tap to skip): a 3D sunrise fly-in over the farm.
+// Skipped in tests and for people who ask their phone for reduced motion.
+if (!TEST_MODE && !matchMedia('(prefers-reduced-motion: reduce)').matches) void playIntro(document.body);
 
 const app = document.getElementById('app')!;
 const accounts = new Accounts();
