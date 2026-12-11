@@ -137,6 +137,8 @@ export interface GameState {
   online: FarmerId[];
   /** join keys per farmer (trust on first use, §18.2a): a hash derived from their PIN */
   netKeys: Record<FarmerId, string>;
+  /** the farm's permanent online code (M8): set once it goes online; whoever opens it joins or runs it */
+  netCode?: string;
   /** this week's team job (§1a.7) and the trophies won */
   team?: TeamJob;
   trophies: Trophy[];

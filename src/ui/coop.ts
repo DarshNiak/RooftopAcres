@@ -24,8 +24,10 @@ export interface CoopActions {
   info(): NetInfo | null;
   /** Start hosting this farm; resolves with the code (or throws a friendly message). */
   open(): Promise<string>;
-  /** Stop hosting / leave the session (back to solo for the host, to the menu for a guest). */
+  /** Leave the farm (back to the menu): friends still here keep it running. */
   close(): void;
+  /** Owner: stop the farm being online (it no longer connects when opened). */
+  offline(): void;
   emote(e: string): void;
   command(c: Command): Promise<string | null>;
   toast(t: string): void;
@@ -100,17 +102,21 @@ export class Coop {
       const n = this.act.info(), s = this.state();
       const farmers = [s.owner, ...s.members];
       if (!n) return `${head('🌐 Play together', 'Friends on this farm can join you live')}
-        <p>Open the farm and your friends join with a 5-letter code: they open Rooftop Acres → <b>🤝 Join a friend</b>.
-        Everyone drives their own machines on the same farm, live.</p>
+        <p>Put the farm online and it gets its own 5-letter code for good. Friends who are farmers on it join with the code
+        (Rooftop Acres → <b>🤝 Join a friend</b>), and from then on the farm opens online for everyone: whoever comes along
+        joins whoever is already there — with or without you. Everyone drives their own machines, live.</p>
         ${s.members.length ? `<p class="note">Farmers who can join: ${farmers.filter(f => f !== this.me).map(f => who(f, this.me)).join(', ')}</p>`
           : `<p class="note">Only farmers on this farm can join. ${s.owner === this.me ? 'Add your friends under ☰ → Farmers first.' : ''}</p>`}
-        <div class="actions"><button class="primary big" data-open>🌐 Open farm to friends</button></div>`;
+        <div class="actions"><button class="primary big" data-open>🌐 Put the farm online</button></div>`;
       const on = new Set(n.users);
-      return `${head(n.role === 'host' ? '🌐 Farm open to friends' : `🌐 On ${esc(n.host)}’s farm`, n.role === 'host' ? 'Friends join with this code' : 'Playing together live')}
+      return `${head(`🌐 ${esc(s.name)} is online`, 'The farm’s code — it stays the same')}
         <p class="netcode">${n.code.split('').map(c => `<b>${c}</b>`).join('')}</p>
-        ${n.role === 'host' ? '<p class="note">Friends open Rooftop Acres → <b>🤝 Join a friend</b> → type the code. Keep this tab open while you play together.</p>' : ''}
-        <ul class="online">${farmers.map(f => `<li class="${on.has(f) ? 'on' : ''}"><span class="dot" style="background:${on.has(f) ? '#3FAF5A' : '#bbb'}"></span>${who(f, this.me, true)}${f === n.host ? ' <small>· host</small>' : ''}${on.has(f) ? (f !== this.me ? ` <button data-follow="${esc(f)}">🎥</button>` : '') : ' <small>· away</small>'}</li>`).join('')}</ul>
-        <div class="actions">${n.role === 'host' ? '<button data-share>📤 Share code</button><button data-close>Close farm to friends</button>' : '<button data-close>🚪 Leave</button>'}</div>`;
+        <p class="note">Farmers join with this code (Rooftop Acres → <b>🤝 Join a friend</b>), or just open the farm. The farm stays up
+        while anyone is on it: when someone leaves, the next farmer’s phone keeps it running. When nobody is on it, it opens
+        with whoever comes next — and catches up on the time it sat.</p>
+        <ul class="online">${farmers.map(f => `<li class="${on.has(f) ? 'on' : ''}"><span class="dot" style="background:${on.has(f) ? '#3FAF5A' : '#bbb'}"></span>${who(f, this.me, true)}${f === n.host && on.size > 1 ? ' <small>· runs the farm</small>' : ''}${on.has(f) ? (f !== this.me ? ` <button data-follow="${esc(f)}">🎥</button>` : '') : ' <small>· away</small>'}</li>`).join('')}</ul>
+        <div class="actions"><button data-share>📤 Share code</button><button data-close>🚪 Leave farm</button></div>
+        ${s.owner === this.me ? '<p class="note"><button class="small ghost" data-offline>Take the farm offline…</button></p>' : ''}`;
     };
     this.panel = new Panel(html, el => {
       el.querySelector('[data-open]')?.addEventListener('click', async () => {
@@ -118,6 +124,10 @@ export class Coop {
         catch (e) { this.act.toast(String((e as Error).message ?? e)); }
       });
       el.querySelector('[data-close]')?.addEventListener('click', () => { this.act.close(); this.panel?.close(); });
+      el.querySelector('[data-offline]')?.addEventListener('click', async () => {
+        const yes = await this.ask('Take the farm offline?', 'It will no longer open online, and friends can’t join with the code. Friends on it now finish their visit on their own copy. You can put it online again later (with a new code).', 'Take offline', 'Keep online');
+        if (yes) { this.act.offline(); this.panel?.close(); }
+      });
       el.querySelector('[data-share]')?.addEventListener('click', () => {
         const n = this.act.info(); if (!n) return;
         const text = `Join me on ${this.state().name} in Rooftop Acres: open the game → 🤝 Join a friend → code ${n.code}`;

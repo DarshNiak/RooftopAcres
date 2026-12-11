@@ -5,7 +5,8 @@ import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec,
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
 import { Predictor } from './net/predict';
 import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
-import { cleanCode, newCode, openTransport, TrysteroTransport } from './net/transport';
+import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
+const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
 import { bestSlot, TEAM_NAME } from './sim/team';
 import { ago } from './ui/files';
@@ -110,13 +111,18 @@ async function joinFarm(raw: string, status: (text: string, err?: boolean) => vo
   const code = cleanCode(raw);
   if (code.length !== 5) { status('A farm code has 5 letters', true); return; }
   joining?.close();
+  // a farm we already have with this code: open it (join whoever runs it, or run it ourselves)
+  for (const m of await saves.list().catch(() => [])) {
+    const b = await saves.load(m.farmId).catch(() => null);
+    if (b?.state?.netCode === code && canAccess(b.state, me)) { menu.root.remove(); if (await openGame(b.farmId, me)) return; app.append(menu.root); }
+  }
   status('🔎 Looking for the farm…');
   const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
   let timer = 0;
   const hooks: GuestHooks = {
     start: (s, m) => { clearTimeout(timer); void startGuest(g, hooks, s, m, me); },
     denied: r => { clearTimeout(timer); g.close(); joining = null; status(r, true); },
-    hostLeft: () => { if (joining === g) { clearTimeout(timer); g.close(); joining = null; status('The host closed the farm', true); } },
+    hostLost: () => {},
     // the host chose our newer copy: send it (from this device's save)
     pull: farmId => void saves.load(farmId).then(b => {
       const st = b && readState(b);
@@ -128,7 +134,7 @@ async function joinFarm(raw: string, status: (text: string, err?: boolean) => vo
   timer = window.setTimeout(() => {
     if (joining !== g) return;
     g.close(); joining = null;
-    status(`No farm is open with code ${code} right now. Check the code, and that your friend tapped 🌐 Open farm to friends.`, true);
+    status(`Nobody is on the farm with code ${code} right now. It opens when one of its farmers opens it — check the code, or try again when a friend is playing.`, true);
   }, 30000);
 }
 async function startGuest(g: GuestSession, hooks: GuestHooks, s: GameState, m: StateMsg, me: string) {
@@ -142,6 +148,7 @@ async function startGuest(g: GuestSession, hooks: GuestHooks, s: GameState, m: S
   }
   const blob = makeBlob(s, { rev: m.rev - 1, lineage: m.lineage.slice(0, -1) }, hostBy, Date.now());
   await saves.save(s.farmId, blob).catch(() => {});
+  accounts.setLastFarm(s.farmId);
   startGame(s, blob, me, [], { guest: { session: g, hooks, msg: m } });
 }
 
@@ -151,8 +158,52 @@ async function openGame(farmId: string, me: string): Promise<boolean> {
   if (!opened || !canAccess(opened.state, me)) return false;
   const bks = await saves.backups(farmId).catch(() => [] as BackupRec[]);
   accounts.setLastFarm(farmId);
+  if (opened.state.netCode && opened.state.members.length) { void openOnline(opened, me, bks); return true; }
   startGame(opened.state, opened.blob, me, bks, { restored: opened.restored });
   return true;
+}
+
+/**
+ * An online farm (M8): it lives at its code. Opening it joins whoever is running it right now;
+ * if nobody is, this phone runs it (after the offline catch-up, as if it had kept going).
+ */
+async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?: string }, me: string, bks: BackupRec[]) {
+  const st = opened.state, code = st.netCode!;
+  const ui = document.createElement('div');
+  ui.className = 'finder';
+  ui.innerHTML = `<div class="fcard"><h2>🌐 ${escHtml(st.name)}</h2><p class="msg">Looking for farmers on the farm…</p><button class="ghost" data-off>Play offline instead</button></div>`;
+  app.append(ui);
+  const msg = (t: string) => { ui.querySelector('.msg')!.textContent = t; };
+  let done = false;
+  let g: GuestSession | null = null;
+  const solo = (host?: { transport: Transport; code: string }) => {
+    if (done) return;
+    done = true; ui.remove();
+    startGame(opened.state, opened.blob, me, bks, { restored: opened.restored, host });
+  };
+  ui.querySelector('[data-off]')!.addEventListener('click', () => { g?.close(); solo(); });
+  const t = openTransport(code);
+  if (t instanceof TrysteroTransport) {
+    const ok = await Promise.race([t.ready.then(() => true, () => false), new Promise<boolean>(r => setTimeout(() => r(false), 8000))]);
+    if (!ok) { t.leave(); solo(); return; }
+  }
+  if (done) { t.leave(); return; }
+  // after handing the farm to another host we look a little longer (they are there)
+  const yielded = sessionStorage.getItem('ra.yielded') === st.farmId;
+  sessionStorage.removeItem('ra.yielded');
+  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
+  const hooks: GuestHooks = {
+    start: (s, m) => { if (done) return; done = true; ui.remove(); void startGuest(g!, hooks, s, m, me); },
+    denied: r => { if (done) return; g?.close(); msg(r); ui.querySelector<HTMLButtonElement>('[data-off]')!.textContent = 'Play my copy offline'; },
+    hostLost: () => {},
+    pull: farmId => void saves.load(farmId).then(b => {
+      const s = b && readState(b);
+      if (b && s) { msg('📤 Sending your copy of the farm…'); g!.sendMirror(JSON.stringify(s), b.rev, lineageOf(b)); }
+    }),
+    // nobody is on the farm: run it here
+    alone: () => { if (!done) solo({ transport: g!.retire(), code }); },
+  };
+  g = new GuestSession(t, null, me, hello, hooks, code, { probe: yielded ? 12000 : 5000 });
 }
 
 async function boot() {
@@ -169,13 +220,13 @@ async function boot() {
 
 // ---------------------------------------------------------------- game
 function startGame(initial: GameState, from: SaveBlob, me: string, backups: BackupRec[],
-  opts: { fresh?: boolean; restored?: string; guest?: { session: GuestSession; hooks: GuestHooks; msg: StateMsg } } = {}) {
+  opts: { fresh?: boolean; restored?: string; guest?: { session: GuestSession; hooks: GuestHooks; msg: StateMsg }; host?: { transport: Transport; code: string } } = {}) {
   menu.root.remove();
   let state = initial;
   // nobody is still sitting in a cab from a previous visit
   for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
   // a guest drives its own machine on its own phone (net/predict.ts); everything shows that copy
-  const pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
+  let pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
   const getState = () => pred ? pred.view(state) : state;
   const pending: { c: Command; done: (r: string | null) => void }[] = [];
 
@@ -267,7 +318,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   let net: HostSession | GuestSession | null = guest?.session ?? null;
   /** a guest's mirror keeps the host's save rev (§19.3) */
   let hostRev = guest?.msg.rev ?? 0, hostLineage: [number, string][] = guest?.msg.lineage ?? [];
-  const hostName = guest?.msg.host ?? me;
+  let hostName = guest?.msg.host ?? me;
   const sim: NetSim = {
     state: () => state,
     setState: s => { state = s; world.invalidateFields(); hud.update(); hud.updateFarmers(); hud.refresh(true); },
@@ -285,64 +336,100 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   };
   const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
   let onlineKey = '';
+  /** Run the farm from this phone (opening it, putting it online, or taking over from a host who left). */
+  function startHosting(t: Transport, code: string, expect: string[] = []): HostSession {
+    const host: HostSession = new HostSession(t, sim, me, {
+      admit: async h => {
+        const s = state;
+        if (h.user === me) return 'You are already on this farm in another window';
+        if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under ☰ → Farmers`;
+        const known = s.netKeys?.[h.user];
+        if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;
+        if (host.users.length >= 6) return 'This farm already has 6 farmers online';
+        if (!known) void command({ type: 'netKey', by: me, user: h.user, key: h.key });
+        const theirs = h.copies.find(c => c.farmId === s.farmId);
+        if (theirs && relation({ rev: saver.rev, revBy: me, lineage: saver.lineage } as SaveBlob, { rev: theirs.rev, revBy: theirs.revBy, lineage: theirs.lineage } as SaveBlob) === 'newer') {
+          const yes = await coop.ask(`🌾 ${h.user} has a newer copy`, `${h.user} played this farm on their own (saved ${ago(theirs.savedAt)}). Carry on from their copy? Yours is kept in 🗂️ Backups.`, 'Use theirs', 'Keep mine');
+          if (yes) return PULL;
+        }
+        return null;
+      },
+      saveInfo: () => ({ rev: saver.rev, lineage: saver.lineage }),
+      online: users => {
+        const was = onlineKey.split(',').filter(Boolean);
+        for (const u of users) if (!was.includes(u) && u !== me) hud.toast(`👋 ${u} joined the farm`);
+        for (const u of was) if (!users.includes(u) && u !== me) hud.toast(`${u} left the farm 👋`);
+        onlineKey = users.join(',');
+        coop.update(); hud.updateFarmers();
+      },
+      emote: onEmote,
+      mirror: (json, rev, lineage) => {
+        const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
+        if (!s) { hud.toast('Their copy could not be opened — carrying on with yours'); return; }
+        void saves.saveBackup(state.farmId, 'replaced', makeBlob(state, saver, me, Date.now())).catch(() => {});
+        for (const v of s.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; }
+        sim.setState(s);
+        saver.adopt(rev, lineage);
+        void save();
+        hud.toast('🌾 Carrying on from their copy of the farm');
+      },
+      // another phone already runs this farm: hand over and join it
+      yield: to => {
+        if (stopped) return;
+        hud.toast(`🤝 ${to} is already running the farm — joining them`);
+        sessionStorage.setItem('ra.yielded', state.farmId);
+        void rejoin();
+      },
+    }, code, { expect });
+    for (const p of pending.splice(0)) void host.submit(p.c).then(p.done);
+    net = host;
+    hostName = me;
+    onlineKey = host.users.join(',');
+    void command({ type: 'online', by: me, users: host.users });
+    coop.update();
+    return host;
+  }
+  /** Leave and open the farm again (joins whoever runs it now). */
+  const rejoin = async () => { await stopSaving(); location.reload(); };
+  let takeoverTimer = 0;
+  /** The host left: this phone runs the farm now, with the copy it has. */
+  function takeOver(old: string) {
+    if (net?.role !== 'guest' || net.connected || stopped) return;
+    const g = net;
+    const expect = (state.online ?? []).filter(u => u !== me && u !== old);
+    const mine = state.vehicles.find(v => v.drive?.by === me);
+    const inputs = pred?.inputs;
+    pred = null; world.local = null;
+    // carry on from the last save the old host announced, so their copy and ours stay one line
+    saver.adopt(hostRev, hostLineage);
+    startHosting(g.retire(), g.code, expect);
+    void save();
+    // we drive our machine through the farm itself again
+    if (mine && inputs) void command({ type: 'drive', by: me, vehicle: mine.id, steer: inputs.steer, throttle: inputs.throttle });
+    coop.setStatus(null);
+    hud.toast(`🏠 ${old} left — the farm runs on your phone now`);
+  }
   const coop = new Coop(getState, me, {
     info: () => net ? { role: net.role, code: net.code, users: net.role === 'host' ? net.users : (state.online?.length ? state.online : [hostName, me]), host: net.role === 'host' ? me : hostName } : null,
     open: async () => {
       if (net) return net.code;
-      const code = newCode();
+      const code = state.netCode ?? newCode();
       const t = openTransport(code);
       if (t instanceof TrysteroTransport) await t.ready.catch(() => { throw new Error('Could not go online — check the internet connection'); });
-      const host = new HostSession(t, sim, me, {
-        admit: async h => {
-          const s = state;
-          if (h.user === me) return 'You are already on this farm in another window';
-          if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under ☰ → Farmers`;
-          const known = s.netKeys?.[h.user];
-          if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;
-          if (host.users.length >= 6) return 'This farm already has 6 farmers online';
-          if (!known) void command({ type: 'netKey', by: me, user: h.user, key: h.key });
-          const theirs = h.copies.find(c => c.farmId === s.farmId);
-          if (theirs && relation({ rev: saver.rev, revBy: me, lineage: saver.lineage } as SaveBlob, { rev: theirs.rev, revBy: theirs.revBy, lineage: theirs.lineage } as SaveBlob) === 'newer') {
-            const yes = await coop.ask(`🌾 ${h.user} has a newer copy`, `${h.user} played this farm on their own (saved ${ago(theirs.savedAt)}). Carry on from their copy? Yours is kept in 🗂️ Backups.`, 'Use theirs', 'Keep mine');
-            if (yes) return PULL;
-          }
-          return null;
-        },
-        saveInfo: () => ({ rev: saver.rev, lineage: saver.lineage }),
-        online: users => {
-          const was = onlineKey.split(',').filter(Boolean);
-          for (const u of users) if (!was.includes(u) && u !== me) hud.toast(`👋 ${u} joined the farm`);
-          for (const u of was) if (!users.includes(u) && u !== me) hud.toast(`${u} left the farm 👋`);
-          onlineKey = users.join(',');
-          coop.update(); hud.updateFarmers();
-        },
-        emote: onEmote,
-        mirror: (json, rev, lineage) => {
-          const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
-          if (!s) { hud.toast('Their copy could not be opened — carrying on with yours'); return; }
-          void saves.saveBackup(state.farmId, 'replaced', makeBlob(state, saver, me, Date.now())).catch(() => {});
-          for (const v of s.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; }
-          sim.setState(s);
-          saver.adopt(rev, lineage);
-          void save();
-          hud.toast('🌾 Carrying on from their copy of the farm');
-        },
-      }, code);
-      for (const p of pending.splice(0)) void host.submit(p.c).then(p.done);
-      net = host;
-      onlineKey = me;
-      void command({ type: 'online', by: me, users: [me] });
-      coop.update();
+      startHosting(t, code);
+      if (!state.netCode) void command({ type: 'netCode', by: me, code });
       return code;
     },
-    close: () => {
-      if (!net) return;
-      if (net.role === 'guest') { void leave(false); return; }
-      net.close();
-      net = null;
-      void command({ type: 'online', by: me, users: [me] });
-      hud.toast('The farm is closed to friends — playing on alone');
-      coop.update(); hud.updateFarmers();
+    // leaving: friends still here keep the farm running (the next one takes it over)
+    close: () => { if (net) void leave(false); },
+    offline: () => {
+      void command({ type: 'netCode', by: me, code: null }).then(r => {
+        if (r) { hud.toast(r); return; }
+        net?.close(); net = null; pred = null; world.local = null;
+        void command({ type: 'online', by: me, users: [me] });
+        hud.toast('The farm is offline now — playing on alone');
+        coop.update(); hud.updateFarmers();
+      });
     },
     emote: e => net?.emote(e),
     command: c => command(c),
@@ -355,19 +442,32 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
   }, hud.root);
   hud.tools.prepend(coop.pill, coop.teamBtn, coop.emoteBtn);
+  // opened an online farm nobody was on: this phone runs it
+  if (opts.host) startHosting(opts.host.transport, opts.host.code);
   if (guest) {
     const hk = guest.hooks;
-    hk.hostLeft = () => {
+    // the phone running the farm left: the next farmer online takes it over (same code, same farm)
+    hk.hostLost = old => {
       if (stopped) return;
       void save();
-      coop.tell('👋 The host left', `${hostName} closed the farm. It was saved on their device and on yours — you can carry on with it from 🏠 My farms.`, 'OK', () => void leave(false));
+      const others = (state.online ?? []).filter(u => u !== old);
+      const rank = Math.max(0, others.indexOf(me));
+      coop.setStatus(rank === 0 ? `🔄 ${old} left — taking the farm over…` : `🔄 ${old} left — reconnecting…`);
+      clearTimeout(takeoverTimer);
+      takeoverTimer = window.setTimeout(() => takeOver(old), 400 + rank * 5000);
+    };
+    hk.hostFound = user => {
+      clearTimeout(takeoverTimer);
+      hostName = user;
+      coop.setStatus(null);
+      hud.toast(`🤝 ${user}’s phone runs the farm now`);
     };
     hk.saved = (rev, lineage) => { hostRev = rev; hostLineage = lineage; };
     hk.emote = onEmote;
     hk.waiting = on => coop.setStatus(on ? `⏳ Waiting for ${hostName}…` : null);
     hk.syncing = () => { coop.setStatus('🔄 Syncing…'); setTimeout(() => coop.setStatus(null), 2500); };
     guest.session.attach(sim);
-    setTimeout(() => hud.toast(`🤝 You’re on ${hostName}’s farm — live!`), 600);
+    setTimeout(() => hud.toast(`🤝 You’re on ${state.name} with ${hostName} — live!`), 600);
   }
   // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
   // presence (§17): tell the farm who is here and what time it is, now and every minute
@@ -546,7 +646,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         // live: the host runs ticks and sends them out; a guest runs the ticks it has received
         net.pump(dt * 1000);
         world.alpha = net.alpha;
-        if (pred) { pred.update(state, dt * 1000); world.local = pred.active ? id => pred!.local(id) : null; }
+        if (pred && net.role === 'guest' && net.connected) { pred.update(state, dt * 1000); world.local = pred.active ? id => pred!.local(id) : null; }
       } else {
         acc += dt * 1000;
         while (acc >= TICK_MS) {
@@ -581,10 +681,20 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   }
   requestAnimationFrame(frame);
   // a phone that kept the game in the background for a while catches up on return, like a reopen (§4.4)
-  let hiddenAt = 0;
+  let hiddenAt = 0, handoff = 0, handedOff = false;
   document.addEventListener('visibilitychange', () => {
     last = performance.now(); acc = 0;
-    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      // the farm can't wait for a phone in a pocket: friends here take it over
+      if (net?.role === 'host' && net.peerCount) {
+        handoff = window.setTimeout(() => { if (document.hidden && net?.role === 'host' && net.peerCount) { void save(); net.close(); net = null; handedOff = true; } }, 3000);
+      }
+      return;
+    }
+    clearTimeout(handoff);
+    // back after a while on a live farm: open it again (it may be running on a friend's phone now)
+    if (!stopped && (handedOff || (net && hiddenAt && Date.now() - hiddenAt > 8000 && (net.role === 'guest' || net.peerCount)))) { void rejoin(); return; }
     if (hiddenAt && !stopped) {
       void command({ type: 'hello', by: me, now: Date.now() });
       // live, the farm waited for everyone (it doesn't jump ahead under friends' feet)

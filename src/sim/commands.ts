@@ -60,6 +60,7 @@ export type Command =
   // live sessions and team jobs (§18, §1a.7, M8) — online / netKey come only from the host
   | { type: 'online'; by: FarmerId; users: FarmerId[] }
   | { type: 'netKey'; by: FarmerId; user: FarmerId; key: string }
+  | { type: 'netCode'; by: FarmerId; code: string | null }
   | { type: 'teamStore'; by: FarmerId; good: GoodId; litres: number }
   | { type: 'teamVote'; by: FarmerId; slot: number; on: boolean };
 
@@ -130,6 +131,13 @@ export function apply(s: GameState, c: Command): string | null {
       if (!s.netKeys) s.netKeys = {};
       if (typeof c.key !== 'string' || c.key.length > 128) return 'Bad key';
       if (!s.netKeys[c.user]) s.netKeys[c.user] = c.key;
+      return null;
+    }
+    case 'netCode': {
+      // any farmer can put the farm online; only the owner takes it offline again
+      if (c.code === null) { if (c.by !== s.owner) return 'Only the owner can take the farm offline'; s.netCode = undefined; return null; }
+      if (typeof c.code !== 'string' || !/^[A-Z2-9]{5}$/.test(c.code)) return 'Bad code';
+      if (!s.netCode) s.netCode = c.code;
       return null;
     }
     case 'teamStore': return teamStore(s, c.by, c.good, c.litres);

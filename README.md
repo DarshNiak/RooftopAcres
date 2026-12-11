@@ -170,9 +170,13 @@ Milestone **M7 (together while apart)** — friends who play at different times 
 - Saves move to format v7 (adds the farm's `presence`: a bounded log of 1500 lines and 6000 track points).
 
 Milestone **M8 (play together live + weekly team jobs)**:
-- **🌐 Open the farm** (the globe by the farmer chips): you get a 5-letter code. Friends who are farmers on it
-  open Rooftop Acres → 🤝 **Join a friend** → type the code. Peer-to-peer (WebRTC; the lobby is found over public
-  Nostr relays), up to 6 farmers. The opener's tab is the host: keep it open while you play.
+- **🌐 Put the farm online** (the globe by the farmer chips): it gets a 5-letter code **for good**. Friends who are
+  farmers on it open Rooftop Acres → 🤝 **Join a friend** → type the code, once; after that the farm opens online
+  for everyone. Peer-to-peer (WebRTC; the lobby is found over public Nostr relays), up to 6 farmers.
+- **The farm stays up whether you are there or not**, like a farm on a server: opening it joins whoever is on it
+  right now; if nobody is, your phone runs it (after catching up on the time it sat). When the farmer whose phone
+  runs it leaves, closes the game or puts the phone away for a few seconds, the next farmer online takes it over —
+  same code, same farm, nobody loses their cab. Coming back just joins it again. The owner can take a farm offline.
 - Everyone plays the **same farm at the same time**: each drives their own machine, everything stays in step
   (lockstep with a check every 5 s that heals itself). A friend's chip gets a green dot; tap a name to follow them.
 - **Driving on a friend's farm never waits for the network**: the machine you drive runs on your own phone and
@@ -188,8 +192,8 @@ Milestone **M8 (play together live + weekly team jobs)**:
   finale needs half the farm online together (at least 2) and is driven by hand. Each farmer beyond two adds 10%.
   Two trophies unlock **Co-op Gold** machines in the Shop. **🌙 Plan a farm night**: tick the times you can make;
   the best time gets a reminder.
-- Saves move to format v8. Limits: strict networks without a TURN relay may fail to connect; when the host
-  closes the farm the session ends (everyone keeps their copy).
+- Saves move to format v8. Limits: strict networks without a TURN relay may fail to connect; there is no server,
+  so the farm lives on its farmers' phones — a farmer who has never been on it can join only while someone is.
 
 ## Develop
 ```bash

@@ -141,6 +141,8 @@ export function driveInput(s: GameState, by: FarmerId, id: number, steer: number
   const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
   v.drive!.steer = q(steer);
   v.drive!.throttle = q(throttle);
+  // inputs mean this copy drives it again (a guest who took the farm over, M8)
+  if (v.drive!.remote) delete v.drive!.remote;
   return null;
 }
 

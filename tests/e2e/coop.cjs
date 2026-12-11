@@ -87,14 +87,38 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     await shot(A, 'team');
     await closeAll(A);
 
-    // the host closes the farm: the friend is told
+    // the host leaves: the farm stays up — the friend's tab runs it now, same code
     await A.click('.netpill'); await A.click('[data-close]');
-    await B.waitForSelector('.away', { timeout: 8000 }).catch(() => check(false, 'guest not told the host left'));
-    await shot(B, 'hostleft');
+    await A.waitForSelector('.careers', { timeout: 15000 });
+    const took = await B.waitForFunction(() => window.ra.net?.role === 'host', null, { timeout: 8000 }).then(() => true, () => false);
+    check(took, 'friend did not take the farm over when the host left');
+    const t1 = await B.evaluate(() => window.ra.state.tick);
+    await B.waitForTimeout(800);
+    check(await B.evaluate(t => window.ra.state.tick > t, t1), 'the farm stopped after the host left');
+    check(await B.evaluate(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').drive?.by) === 'vortex', 'friend lost their cab in the hand-over');
+    await shot(B, 'takeover');
+
+    // the farmer comes back: opening the farm joins it where it runs now
+    // (two tabs share one browser's login: log back in as the host first)
+    await A.click('[data-k=logout]');
+    await A.fill('input[name=user]', 'Yumpri'); await A.fill('input[name=pin]', '1234'); await A.click('button[type=submit]');
+    await A.waitForSelector('[data-play]');
+    await A.click('[data-play]');
+    const back = await A.waitForFunction(() => window.ra?.net?.role === 'guest', null, { timeout: 20000 }).then(() => true, () => false);
+    if (!back) console.log('DEBUG A:', JSON.stringify(await A.evaluate(() => document.body.innerText.slice(0, 300))), '| net', await A.evaluate(() => window.ra?.net?.role), '| B:', await B.evaluate(() => [...document.querySelectorAll('.away, .sheet h2')].map(e => e.textContent).join(' / ')), await B.evaluate(() => window.ra.net?.users));
+    check(back, 'returning farmer did not join the running farm');
+    if (back) {
+      await A.waitForTimeout(1500);
+      const on = await B.evaluate(() => window.ra.state.online);
+      check(JSON.stringify(on) === '["vortex","yumpri"]', `online after coming back: ${JSON.stringify(on)}`);
+      const code2 = await A.evaluate(() => window.ra.state.netCode);
+      check(code2 === code, `farm code changed: ${code2} vs ${code}`);
+    }
+    await shot(A, 'rejoined');
   } catch (e) { fails.push(String(e).split('\n')[0]); }
   check(errs.length === 0, `console errors: ${errs.slice(0, 3).join(' | ')}`);
   await browser.close();
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) { console.log(`✗ co-op (two tabs) ${secs} s\n  - ${fails.join('\n  - ')}`); process.exit(1); }
-  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, identical copies, team sheet, host left · ${secs} s`);
+  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, identical copies, team sheet, host leaves → friend runs the farm → host rejoins · ${secs} s`);
 })();

@@ -35,7 +35,22 @@ type Wire =
   | { k: 'saved'; rev: number; lineage: [number, string][] }
   | { k: 'bye'; user: string }
   | { k: 'pull'; farmId: string }
-  | { k: 'mirror'; json: string; rev: number; lineage: [number, string][] };
+  | { k: 'mirror'; json: string; rev: number; lineage: [number, string][] }
+  /** "I am running this farm" (on start and to each newcomer): two hosts settle who keeps it */
+  | { k: 'host'; user: string; at: number; n: number }
+  /** someone opening the farm, looking for whoever runs it */
+  | { k: 'probe'; user: string; at: number };
+
+/** A guest gives up on a host that has sent no ticks for this long (its phone went to sleep). */
+export const HOST_STALL_MS = 10_000;
+/** Ticks a new host keeps the farmers who were online for them to reconnect (cabs stay theirs). */
+const GRACE_TICKS = 120;
+/** Does claim a beat claim b? More farmers connected, then the earlier start, then the name. */
+export function claimWins(a: { user: string; at: number; n: number }, b: { user: string; at: number; n: number }): boolean {
+  if (a.n !== b.n) return a.n > b.n;
+  if (a.at !== b.at) return a.at < b.at;
+  return a.user < b.user;
+}
 
 /** What the session needs from the game. */
 export interface NetSim {
@@ -58,12 +73,19 @@ export interface HostHooks {
   emote?(by: string, e: string): void;
   /** A guest sent its own copy of the farm (admit() answered PULL): continue from it. */
   mirror?(json: string, rev: number, lineage: [number, string][]): void;
+  /** Another host already runs this farm with more farmers (or started first): hand over and join it. */
+  yield?(to: string): void;
 }
 export interface GuestHooks {
   /** The host's farm arrived for the first time: start playing it. */
   start(s: GameState, m: StateMsg): void;
   denied(reason: string): void;
-  hostLeft(): void;
+  /** The host left (or went quiet): someone takes over — maybe us. */
+  hostLost(old: string): void;
+  /** A host is running the farm again (after hostLost). */
+  hostFound?(user: string): void;
+  /** Nobody is running this farm right now (opening it): run it ourselves. Only with `probe`. */
+  alone?(): void;
   saved?(rev: number, lineage: [number, string][]): void;
   emote?(by: string, e: string): void;
   /** Waiting for the host's next tick for a while (true) or not any more (false). */
@@ -87,11 +109,25 @@ export class HostSession {
   private poses = new Map<string, { e: Entry; at: number }[]>();
   private poseBuf = new Map<string, { depth: number; primed: boolean; calm: number }>();
   private acc = 0;
-  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string) {
-    net.onMessage((m: Wire, from) => void this.onMessage(m, from));
-    net.onPeer(() => { /* wait for hello */ }, id => this.dropPeer(id));
+  private closed = false;
+  /** farmers who were online with the last host: kept as online for a moment while they reconnect */
+  private expect: Set<string>;
+  private grace: number;
+  readonly since = Date.now();
+  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string, opts: { expect?: string[] } = {}) {
+    this.expect = new Set((opts.expect ?? []).filter(u => u !== me));
+    this.grace = this.expect.size ? GRACE_TICKS : 0;
+    net.onMessage((m: Wire, from) => { if (!this.closed) void this.onMessage(m, from); });
+    net.onPeer(id => { if (!this.closed) this.claim(id); }, id => { if (!this.closed) this.dropPeer(id); });
+    this.claim();
   }
-  get users(): string[] { return [this.me, ...[...this.peers.values()].map(p => p.user).filter(u => u !== this.me)]; }
+  get users(): string[] {
+    const here = [...this.peers.values()].map(p => p.user).filter(u => u !== this.me);
+    return [this.me, ...here, ...[...this.expect].filter(u => !here.includes(u))];
+  }
+  /** How many other farmers are connected. */
+  get peerCount() { return this.peers.size; }
+  private claim(to?: PeerId) { this.net.send({ k: 'host', user: this.me, at: this.since, n: this.peers.size } satisfies Wire, to); }
 
   submit(c: Command): Promise<string | null> { return new Promise(done => this.local.push({ c, w: { done } })); }
 
@@ -133,6 +169,8 @@ export class HostSession {
     mine.forEach((p, i) => p.w.done(res[i]));
     const s2 = this.sim.state();
     if (this.peers.size && s2.tick % HASH_EVERY === 0) this.net.send({ k: 'h', t: s2.tick, h: hashState(s2) } satisfies Wire);
+    // farmers who never came back after a hand-over are offline now (their cabs are freed)
+    if (this.grace > 0 && --this.grace === 0) { this.expect.clear(); this.onlineChanged(); }
   }
 
   /** Tell guests the host saved (they keep a mirror with the same rev). */
@@ -141,7 +179,10 @@ export class HostSession {
   /** After the host replaced its state: everyone gets the new copy. */
   resendAll() { for (const id of this.peers.keys()) this.sendState(id, true); }
 
+  /** Leave: friends still here take the farm over (they get bye and pick the next host). */
   close() {
+    if (this.closed) return;
+    this.closed = true;
     this.net.send({ k: 'bye', user: this.me } satisfies Wire);
     this.net.leave();
     this.peers.clear();
@@ -196,6 +237,13 @@ export class HostSession {
         return;
       }
       case 'bye': this.dropPeer(from); return;
+      case 'host': {
+        // two hosts of one farm (opened at once, or one woke up from sleep): the stronger keeps it
+        if (m.user === this.me && from === this.net.selfId) return;
+        if (claimWins(m, { user: this.me, at: this.since, n: this.peers.size })) this.hooks.yield?.(m.user);
+        else this.claim(from);
+        return;
+      }
       case 'mirror': {
         const user = this.pulling.get(from);
         if (!user) return;
@@ -212,6 +260,7 @@ export class HostSession {
     // one seat per farmer: an older connection of the same user is dropped
     for (const [id, p] of this.peers) if (p.user === user) this.peers.delete(id);
     this.peers.set(from, { user });
+    this.expect.delete(user);
     this.sendState(from);
     this.onlineChanged();
   }
@@ -248,12 +297,66 @@ export class GuestSession {
   private waitingSince = 0;
   private isWaiting = false;
   private syncing = false;
+  private retired = false;
+  private lastBundle = Date.now();
+  /** the host's user name (from its state message) */
+  hostUser = '';
+  /** probing (opening a farm): others looking for the farm too, and when we started */
+  private probers = new Map<PeerId, { user: string; at: number }>();
+  private readonly probeAt = Date.now();
+  private probeTimer: ReturnType<typeof setInterval> | null = null;
+  private heard = false;
   users: string[] = [];
-  constructor(private net: Transport, private sim: NetSim | null, readonly me: string, private hello: Hello, private hooks: GuestHooks, readonly code: string) {
-    net.onMessage((m: Wire, from) => this.onMessage(m, from));
-    net.onPeer(id => { if (!this.started) this.net.send(this.hello, id); }, id => { if (id === this.host) this.hooks.hostLeft(); });
+  constructor(private net: Transport, private sim: NetSim | null, readonly me: string, private hello: Hello, private hooks: GuestHooks, readonly code: string,
+    opts: { probe?: number } = {}) {
+    net.onMessage((m: Wire, from) => { if (!this.retired) this.onMessage(m, from); });
+    net.onPeer(id => {
+      if (this.retired) return;
+      if (!this.host) this.net.send(this.hello, id);
+      if (this.probeTimer) this.net.send({ k: 'probe', user: this.me, at: this.probeAt } satisfies Wire, id);
+    }, id => {
+      if (this.retired) return;
+      this.probers.delete(id);
+      if (id === this.host) this.lostHost();
+    });
     this.net.send(hello);
-    this.helloTimer = setInterval(() => { if (!this.started) this.net.send(this.hello); }, 1500);
+    this.helloTimer = setInterval(() => { if (!this.host) this.net.send(this.hello); }, 1500);
+    // opening a farm: if nobody answers within `probe` ms (and nobody who looked first is still looking), run it ourselves
+    if (opts.probe !== undefined && hooks.alone) {
+      const quiet = opts.probe;
+      this.net.send({ k: 'probe', user: this.me, at: this.probeAt } satisfies Wire);
+      this.probeTimer = setInterval(() => {
+        if (this.started || this.heard) { this.stopProbe(); return; }
+        if (Date.now() - this.probeAt < quiet) return;
+        const first = [...this.probers.values()].every(p => p.at > this.probeAt || (p.at === this.probeAt && p.user > this.me));
+        if (first) { this.stopProbe(); this.hooks.alone!(); }
+      }, 250);
+    }
+  }
+  private stopProbe() { if (this.probeTimer) { clearInterval(this.probeTimer); this.probeTimer = null; } }
+  /** Connected to a host that is running the farm. */
+  get connected() { return !!this.host; }
+  get transport() { return this.net; }
+  /** Stop being a guest without leaving the room (we are taking the farm over on this transport). */
+  retire(): Transport {
+    this.retired = true;
+    this.stopProbe();
+    if (this.helloTimer) { clearInterval(this.helloTimer); this.helloTimer = null; }
+    for (const w of this.waiters.values()) w.done('The farm is changing hands — try again');
+    this.waiters.clear();
+    return this.net;
+  }
+  /** The host is gone: keep our copy, look for (or become) the next one. */
+  private lostHost() {
+    if (!this.host) return;
+    const old = this.hostUser;
+    // a host that only went quiet is told we moved on
+    this.net.send({ k: 'bye', user: this.me } satisfies Wire, this.host);
+    this.host = null;
+    this.bundles.clear(); this.hashes.clear();
+    for (const w of this.waiters.values()) w.done('Reconnecting…');
+    this.waiters.clear();
+    this.hooks.hostLost(old);
   }
   /** The game is ready to run the farm (after start()). */
   attach(sim: NetSim) { this.sim = sim; }
@@ -269,7 +372,9 @@ export class GuestSession {
 
   /** Run the ticks we have bundles for; catches up faster when behind. */
   pump(ms: number, tickMs = TICK_MS_NET, now = Date.now()): number {
-    if (!this.sim || !this.started) return 0;
+    if (!this.sim || !this.started || this.retired) return 0;
+    if (this.host && now - this.lastBundle > HOST_STALL_MS) { this.lostHost(); return 0; }
+    if (!this.host) return 0;
     const s = this.sim.state();
     const behind = this.bundles.size;
     // play the host's ticks at a steady pace with a tick or two in hand, so a late packet doesn't
@@ -296,7 +401,7 @@ export class GuestSession {
   sendMirror(json: string, rev: number, lineage: [number, string][]) { if (this.host) this.net.send({ k: 'mirror', json, rev, lineage } satisfies Wire, this.host); }
 
   close() {
-    if (this.helloTimer) clearInterval(this.helloTimer);
+    this.retire();
     this.net.send({ k: 'bye', user: this.me } satisfies Wire);
     this.net.leave();
   }
@@ -326,24 +431,35 @@ export class GuestSession {
   private onMessage(m: Wire, from: PeerId) {
     switch (m.k) {
       case 'state': {
+        // only from our host, or from whoever runs the farm now when we have none
+        if (this.host && from !== this.host) return;
         const s = JSON.parse(m.json) as GameState;
+        const fresh = this.host !== from;
         this.host = from;
+        this.hostUser = m.host;
+        this.lastBundle = Date.now();
+        this.stopProbe();
+        if (fresh) { this.bundles.clear(); this.hashes.clear(); }
         for (const t of [...this.bundles.keys()]) if (t < m.tick) this.bundles.delete(t);
         for (const t of [...this.hashes.keys()]) if (t <= m.tick) this.hashes.delete(t);
         this.syncing = false;
         if (!this.started) {
           this.started = true;
-          if (this.helloTimer) { clearInterval(this.helloTimer); this.helloTimer = null; }
           this.hooks.start(s, m);
-        } else this.sim?.setState(s);
+        } else {
+          this.sim?.setState(s);
+          if (fresh) this.hooks.hostFound?.(m.host);
+        }
         return;
       }
-      case 'deny': if (!this.started) { if (this.helloTimer) clearInterval(this.helloTimer); this.hooks.denied(m.reason); } return;
-      case 'b': if (from === this.host || !this.host) this.bundles.set(m.t, m.c); return;
+      case 'deny': if (!this.started) { if (this.helloTimer) clearInterval(this.helloTimer); this.stopProbe(); this.hooks.denied(m.reason); } return;
+      case 'b': if (from === this.host) { this.bundles.set(m.t, m.c); this.lastBundle = Date.now(); } return;
       case 'h': if (from === this.host) this.hashes.set(m.t, m.h); return;
       case 'saved': if (from === this.host) this.hooks.saved?.(m.rev, m.lineage); return;
       case 'emote': this.hooks.emote?.(m.by, m.e); return;
-      case 'bye': if (from === this.host) this.hooks.hostLeft(); return;
+      case 'bye': this.probers.delete(from); if (from === this.host) this.lostHost(); return;
+      case 'host': this.heard = true; this.stopProbe(); if (!this.host) this.net.send(this.hello, from); return;
+      case 'probe': if (m.user !== this.me) this.probers.set(from, { user: m.user, at: m.at }); return;
       case 'pull': if (!this.started || from === this.host) { this.host = from; this.hooks.pull?.(m.farmId); } return;
       default: return;
     }

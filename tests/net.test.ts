@@ -4,7 +4,7 @@ import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
 import { MemoryHub } from '../src/net/transport';
-import { GuestSession, HostSession, NET_VERSION, type Hello, type NetSim } from '../src/net/session';
+import { claimWins, GuestSession, HostSession, NET_VERSION, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
 import { apply } from '../src/sim/commands';
@@ -35,7 +35,7 @@ function pair(opts: { admit?: (h: Hello) => string | null } = {}) {
   const guest = new GuestSession(hub.join(), null, FRIEND, hello(hs), {
     start: s => { gs = s; events.push('start'); },
     denied: r => events.push('denied:' + r),
-    hostLeft: () => events.push('hostLeft'),
+    hostLost: old => events.push('hostLost:' + old),
   }, 'ABCDE');
   guest.attach(simOf(() => gs!, s => { gs = s; }));
   return { hub, host, guest, hs: () => hs, gs: () => gs, events };
@@ -125,7 +125,7 @@ describe('lockstep co-op (§18.1)', () => {
     await run(q, 3);
     q.host.close();
     q.hub.flush();
-    expect(q.events).toContain('hostLeft');
+    expect(q.events).toContain('hostLost:' + OWNER);
   });
 
   it('a guest drives on its own phone: no waiting, and both farms still match', async () => {
@@ -194,5 +194,82 @@ describe('lockstep co-op (§18.1)', () => {
     // nothing painted that the farm didn't work
     const vj = pred.view(s).jobs.find(j => j.id === job.id)!;
     expect(vj.mask.join('')).toBe(job.mask.join(''));
+  });
+
+  it('the farm stays up when the host leaves: the next farmer runs it, others carry on with them', async () => {
+    const THIRD = 'kiwi';
+    const hub = new MemoryHub();
+    const base = farm(); base.members.push(THIRD);
+    let hs = JSON.parse(JSON.stringify(base)) as GameState;
+    const admit = { admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [[1, OWNER]] as [number, string][] }) };
+    const host = new HostSession(hub.join(), simOf(() => hs, s => { hs = s; }), OWNER, admit, 'ABCDE');
+    const mk = (user: string) => {
+      const box: { s: GameState | null; lost: string[]; found: string[] } = { s: null, lost: [], found: [] };
+      const hooks: GuestHooks = { start: s => { box.s = s; }, denied: () => {}, hostLost: o => box.lost.push(o), hostFound: u => box.found.push(u) };
+      const g = new GuestSession(hub.join(), null, user, hello(hs, user), hooks, 'ABCDE');
+      g.attach(simOf(() => box.s!, s => { box.s = s; }));
+      return { g, box };
+    };
+    const a = mk(FRIEND), b = mk(THIRD);
+    const all = async (n: number, hosts: () => HostSession[], guests: () => GuestSession[]) => {
+      for (let i = 0; i < n; i++) {
+        for (const h of hosts()) h.tick();
+        for (let k = 0; k < 3; k++) { hub.flush(); await Promise.resolve(); }
+        for (const g of guests()) g.pump(100);
+      }
+    };
+    await all(10, () => [host], () => [a.g, b.g]);
+    expect(hs.online).toEqual([OWNER, FRIEND, THIRD]);
+    const t = hs.vehicles.find(v => v.model === 't_rusty')!;
+    void b.g.submit({ type: 'enterDrive', by: THIRD, vehicle: t.id });
+    await all(5, () => [host], () => [a.g, b.g]);
+    // the host closes the game
+    host.close();
+    hub.flush();
+    expect(a.box.lost).toEqual([OWNER]);
+    expect(b.box.lost).toEqual([OWNER]);
+    // the first farmer still online runs it from their copy (as main.ts does)
+    const online = a.box.s!.online.filter(u => u !== OWNER);
+    expect(online[0]).toBe(FRIEND);
+    let ns = a.box.s!;
+    const nh = new HostSession(a.g.retire(), simOf(() => ns, s => { ns = s; }), FRIEND, admit, 'ABCDE', { expect: online.filter(u => u !== FRIEND) });
+    await all(3, () => [nh], () => [b.g]);
+    expect(b.box.found).toEqual([FRIEND]);
+    // nobody lost their cab in the hand-over
+    expect(ns.vehicles.find(v => v.id === t.id)!.drive?.by).toBe(THIRD);
+    void b.g.submit({ type: 'note', by: THIRD, text: 'still here' });
+    await all(150, () => [nh], () => [b.g]);
+    expect(ns.online).toEqual([FRIEND, THIRD]);
+    expect(ns.presence.notes.some(n => n.by === THIRD)).toBe(true);
+    for (let i = 0; i < 6; i++) { hub.flush(); await Promise.resolve(); b.g.pump(100); }
+    expect(JSON.stringify(b.box.s)).toBe(JSON.stringify(ns));
+    // and the farm is still at the same code: a returning farmer joins the new host
+    const back = mk(OWNER);
+    await all(5, () => [nh], () => [b.g, back.g]);
+    expect(back.box.s?.tick).toBe(ns.tick);
+    expect(nh.users).toContain(OWNER);
+  });
+
+  it('opening a farm nobody is on: run it; two hosts of one farm settle on one', async () => {
+    const hub = new MemoryHub(true);
+    const s = farm();
+    let alone = 0;
+    const hooks: GuestHooks = { start: () => {}, denied: () => {}, hostLost: () => {}, alone: () => { alone++; } };
+    const g = new GuestSession(hub.join(), null, FRIEND, hello(s), hooks, 'ABCDE', { probe: 0 });
+    await new Promise(r => setTimeout(r, 400));
+    expect(alone).toBe(1);
+    g.close();
+    // the stronger claim keeps the farm: more farmers, then the earlier start
+    expect(claimWins({ user: 'b', at: 5, n: 1 }, { user: 'a', at: 1, n: 0 })).toBe(true);
+    expect(claimWins({ user: 'b', at: 1, n: 0 }, { user: 'a', at: 5, n: 0 })).toBe(true);
+    expect(claimWins({ user: 'b', at: 1, n: 0 }, { user: 'a', at: 1, n: 0 })).toBe(false);
+    let yieldedA = '', yieldedB = '';
+    let sa = farm(), sb = farm();
+    const A = new HostSession(hub.join(), simOf(() => sa, x => { sa = x; }), OWNER, { admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [] }), yield: u => { yieldedA = u; } }, 'ABCDE');
+    await new Promise(r => setTimeout(r, 5));
+    const B = new HostSession(hub.join(), simOf(() => sb, x => { sb = x; }), FRIEND, { admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [] }), yield: u => { yieldedB = u; } }, 'ABCDE');
+    expect(yieldedB).toBe(OWNER);
+    expect(yieldedA).toBe('');
+    A.close(); B.close();
   });
 });

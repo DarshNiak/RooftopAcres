@@ -44,6 +44,8 @@ export class Predictor {
   }
 
   /** Per frame: run our machine at 10 Hz on our own clock. */
+  /** Current wheel and pedals (to hand them to the sim when we take the farm over). */
+  get inputs() { return this.input; }
   update(s: GameState, ms: number) {
     this.acc += ms;
     let k = 0;
@@ -51,7 +53,10 @@ export class Predictor {
     if (this.acc > STEP_MS) this.acc = STEP_MS; // after a stall carry on, don't sprint
   }
 
+  private lastS: GameState | null = null;
   private step(s: GameState) {
+    // a fresh copy of the farm (resync, new host): carry on from where it has our machine
+    if (s !== this.lastS) { this.lastS = s; this.rec = this.prev = null; }
     const v = s.vehicles.find(x => x.drive?.by === this.me);
     if (!v) { this.rec = this.prev = null; this.stopped = false; return; }
     if (this.stopped) return;
