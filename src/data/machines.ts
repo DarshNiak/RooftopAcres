@@ -1,7 +1,7 @@
 // Machines (§6.2). Starter tools are 4 m and quick so early field jobs take 2–3 min (§1a.2). Speeds are simulation m/s (already gamified). Upkeep per game day.
 export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
 export type ToolType = 'harvester' | 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
-export type Brand = 'HSAY' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold';
+export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold';
 export type MachineId = string;
 
 export interface MachineDef {
@@ -21,7 +21,7 @@ export interface MachineDef {
 
 const T = (id: string, name: string, brand: Brand, hp: number, roadSpeed: number, price: number, upkeep: number, tier: number, length = 4.2): MachineDef =>
   ({ id, name, kind: 'tractor', brand, hp, roadSpeed, price, upkeep, tier, length });
-const I = (id: string, name: string, tool: ToolType, width: number, hpNeeded: number, workSpeed: number, price: number, tier: number, brand: Brand = 'HSAY', length = 2.6): MachineDef =>
+const I = (id: string, name: string, tool: ToolType, width: number, hpNeeded: number, workSpeed: number, price: number, tier: number, brand: Brand = 'Bramble', length = 2.6): MachineDef =>
   ({ id, name, kind: 'implement', brand, tool, width, hpNeeded, workSpeed, price, upkeep: Math.round(price / 1500), tier, length });
 
 const H = (id: string, name: string, brand: Brand, hp: number, tank: number, unloadRate: number, width: number, workSpeed: number, price: number, upkeep: number, tier: number, length: number): MachineDef =>
@@ -29,11 +29,11 @@ const H = (id: string, name: string, brand: Brand, hp: number, tank: number, unl
 
 export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...T('t_rusty', 'Old Rusty', 'Ironoak', 70, 8.0, 0, 10, 1, 3.8), sellFloor: 1500 },
-  T('t_small', 'HSAY 90', 'HSAY', 90, 8.0, 24000, 20, 2, 4.0),
+  T('t_small', 'Bramble 90', 'Bramble', 90, 8.0, 24000, 20, 2, 4.0),
   T('t_mid', 'Ironoak 140', 'Ironoak', 140, 9.0, 58000, 40, 5, 4.6),
   T('t_big', 'Northfjord 220', 'Northfjord', 220, 10.0, 115000, 70, 9, 5.2),
   T('t_huge', 'Sunvale Titan 400', 'Sunvale', 400, 10.5, 260000, 120, 15, 6.6),
-  H('h_small', 'HSAY Reaper 5', 'HSAY', 180, 4000, 400, 5, 4.0, 42000, 40, 3, 6.4),
+  H('h_small', 'Bramble Reaper 5', 'Bramble', 180, 4000, 400, 5, 4.0, 42000, 40, 3, 6.4),
   H('h_mid', 'Ironoak Harvest 7', 'Ironoak', 300, 9000, 700, 7, 3.4, 125000, 80, 8, 7.4),
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
   // Co-op Gold (M8): team-job rewards — a little better than their size, and golden
@@ -41,13 +41,13 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...H('h_gold', 'Co-op Gold Harvester', 'CoopGold', 360, 12000, 1000, 8, 4.0, 150000, 70, 10, 7.6), gold: true },
   // NPCs (§7.5 contractor, §8.3 Valley Freight): drive the valley, never owned
   { ...H('h_contract', "Bill's Harvest Co.", 'Northfjord', 300, 1e9, 900, 6, 4.5, 0, 0, 1, 7.4), roadSpeed: 10, npc: true },
-  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'HSAY', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, tier: 1, length: 7.5, npc: true },
+  { id: 'npc_truck', name: 'Valley Freight', kind: 'utility', brand: 'Bramble', hp: 300, roadSpeed: 19, price: 0, upkeep: 0, tier: 1, length: 7.5, npc: true },
   { ...I('p_small', 'Plough 4 m', 'plough', 4, 60, 5.0, 0, 1, 'Ironoak', 2.8), sellFloor: 800 },
   I('p_mid', 'Plough 5 m', 'plough', 5, 120, 4.0, 18000, 6, 'Ironoak', 3.4),
   I('p_big', 'Plough 8 m', 'plough', 8, 200, 4.2, 42000, 11, 'Ironoak', 4.0),
-  I('c_small', 'Cultivator 4 m', 'cultivator', 4, 70, 5.0, 7500, 2, 'HSAY', 2.2),
-  I('c_mid', 'Cultivator 7 m', 'cultivator', 7, 130, 5.5, 21000, 6, 'HSAY', 2.6),
-  I('c_big', 'Cultivator 12 m', 'cultivator', 12, 260, 6.0, 55000, 13, 'HSAY', 3.0),
+  I('c_small', 'Cultivator 4 m', 'cultivator', 4, 70, 5.0, 7500, 2, 'Bramble', 2.2),
+  I('c_mid', 'Cultivator 7 m', 'cultivator', 7, 130, 5.5, 21000, 6, 'Bramble', 2.6),
+  I('c_big', 'Cultivator 12 m', 'cultivator', 12, 260, 6.0, 55000, 13, 'Bramble', 3.0),
   { ...I('s_small', 'Seeder 4 m', 'seeder', 4, 60, 5.5, 0, 1, 'Sunvale', 2.4), sellFloor: 700 },
   I('s_mid', 'Seeder 6 m', 'seeder', 6, 120, 5.0, 26000, 5, 'Sunvale', 2.8),
   I('s_big', 'Seeder 12 m', 'seeder', 12, 240, 5.5, 68000, 12, 'Sunvale', 3.2),
@@ -55,10 +55,10 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   I('pl_big', 'Planter 9 m', 'planter', 9, 180, 5.0, 48000, 12, 'Northfjord', 3.0),
   I('f_small', 'Fertiliser spreader 12 m', 'spreader', 12, 50, 6.0, 4500, 2, 'Sunvale', 1.8),
   I('f_big', 'Fertiliser spreader 24 m', 'spreader', 24, 110, 7.0, 19000, 9, 'Sunvale', 2.2),
-  I('m_small', 'Mower 3 m', 'mower', 3, 50, 5.5, 6000, 1, 'HSAY', 1.6),
-  I('m_big', 'Triple mower 9 m', 'mower', 9, 140, 6.0, 32000, 8, 'HSAY', 2.2),
-  { ...I('tr_small', 'Trailer 6 000 L', 'trailer', 0, 50, 0, 0, 1, 'HSAY', 4.4), kind: 'trailer', capacity: 6000 },
-  { ...I('tr_mid', 'Trailer 16 000 L', 'trailer', 0, 100, 0, 14000, 4, 'HSAY', 6.0), kind: 'trailer', capacity: 16000 },
+  I('m_small', 'Mower 3 m', 'mower', 3, 50, 5.5, 6000, 1, 'Bramble', 1.6),
+  I('m_big', 'Triple mower 9 m', 'mower', 9, 140, 6.0, 32000, 8, 'Bramble', 2.2),
+  { ...I('tr_small', 'Trailer 6 000 L', 'trailer', 0, 50, 0, 0, 1, 'Bramble', 4.4), kind: 'trailer', capacity: 6000 },
+  { ...I('tr_mid', 'Trailer 16 000 L', 'trailer', 0, 100, 0, 14000, 4, 'Bramble', 6.0), kind: 'trailer', capacity: 16000 },
   { ...I('tr_big', 'Auger wagon 24 000 L', 'trailer', 0, 160, 0, 38000, 10, 'Northfjord', 6.4), kind: 'trailer', capacity: 24000 },
 ] as MachineDef[]).map(m => [m.id, m]));
 
