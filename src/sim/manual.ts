@@ -126,7 +126,8 @@ export function emptyCabs(s: GameState) {
   for (const v of s.vehicles) if (v.drive) leaveCab(s, v);
   for (const v of s.vehicles) {
     v.rider = undefined;
-    if (v.user && !s.jobs.some(j => j.tractor === v.id || j.implement === v.id)) { v.lastDriver = v.user; v.user = undefined; }
+    // a hired driver's job keeps the name of who started it; a hand job left half done (paused) does not
+    if (v.user && !v.errand && !s.jobs.some(j => (j.tractor === v.id || j.implement === v.id) && j.phase !== 'manual')) { v.lastDriver = v.user; v.user = undefined; }
   }
 }
 function leaveCab(s: GameState, v: Vehicle) {
