@@ -2,6 +2,7 @@
 // drive it yourself to the Riverside Mill, the Grain Co-op or town. Driving it
 // pays better than Valley Freight, orders pay a bonus, and a smooth trip (no
 // bumps) earns a driving-score tip (§1a.4).
+import { grandpaName } from '../data/grandpa';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { POIS, inRect } from '../data/map';
@@ -21,7 +22,7 @@ export const DROPS: DropId[] = ['mill', 'coop', 'town'];
 export const DROP_NAME: Record<DropId, string> = { mill: 'Riverside Mill', coop: 'Grain Co-op', town: 'Willowbrook Town' };
 /** Price paid when you drive it there yourself (Valley Freight pays 95%). */
 export const SELF_DELIVERY = 1.05;
-const CUSTOMERS: Record<DropId, string[]> = { mill: ['Tomasz', 'Mabel'], coop: ['Grandpa Ike', 'Dr. Vale'], town: ['Priti', 'Rosa', 'Ollie', 'Juno'] };
+const CUSTOMERS: Record<DropId, string[]> = { mill: ['Tomasz', 'Mabel'], coop: ['{gp}', 'Dr. Vale'], town: ['Priti', 'Rosa', 'Ollie', 'Juno'] };
 
 export interface Order { id: number; drop: DropId; who: string; good: GoodId; litres: number; coins: number; xp: number }
 
@@ -36,7 +37,7 @@ export function refillOrders(s: GameState) {
     const good = goods[Math.floor(rand(s) * goods.length)];
     const litres = Math.round((2 + Math.floor(rand(s) * 3)) * 1000 * farmSize(s) / 500) * 500;
     const bonus = 1.25 + Math.floor(rand(s) * 4) * 0.05;
-    const list = CUSTOMERS[drop];
+    const list = CUSTOMERS[drop].map(n => n === '{gp}' ? grandpaName(s.farmId) : n);
     s.orders.push({
       id: s.nextId++, drop, who: list[Math.floor(rand(s) * list.length)], good, litres,
       coins: Math.round((litres / 1000) * GOODS[good].base * bonus / 10) * 10, xp: 20 + Math.floor(litres / 200),

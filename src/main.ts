@@ -657,7 +657,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     world.dirty = true;
     if (v?.drive?.by === me) await command({ type: 'exitDrive', by: me, vehicle: id });
   }
-  // ---- Grandpa Ike's guide + the story (M13 step 3): new farms (or a friend's farm in its first minutes)
+  // ---- the neighbour grandpa's guide + the story (M13 step 3): new farms (or a friend's farm in its first minutes)
   const guideOn = TEST_MODE ? new URLSearchParams(location.search).has('guide') : true;
   const guide = new Guide(getState, () => world.cam, state.farmId, me, hud.root, guideOn && (!!opts.fresh || state.tick < STARTER_TICKS), (x, y) => { world.follow = null; world.cam.x = x; world.cam.y = y; world.dirty = true; });
   coop.pill.addEventListener('click', () => guide.flag('friends'));
