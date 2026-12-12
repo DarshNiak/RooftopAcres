@@ -1,4 +1,5 @@
 import { watchViewport } from './viewport';
+import { freshStart, tidyFreshParam } from './fresh';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts, userId } from './account/profiles';
@@ -58,6 +59,7 @@ document.addEventListener('pointerdown', e => {
 }, { capture: true });
 
 watchViewport();
+tidyFreshParam();
 // ---- device detection (§3.2): body.touch / body.portrait drive the layout
 const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 document.body.classList.toggle('touch', touch);
@@ -373,6 +375,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     command: c => command(c).then(r => { if (r) { sfx('error'); haptic(30); } return r; }),
     team: () => coop.openTeam(),
     farmers: () => coop.openOnline(),
+    fresh: async erase => {
+      if (!erase) await stopSaving();
+      else { clearInterval(saveTimer); clearInterval(helloTimer); stopped = true; net?.close(); net = null; }
+      await freshStart(erase);
+    },
     guide: () => guide.restart(),
     story: () => void playStory(document.body, state.name),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },

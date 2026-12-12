@@ -1204,6 +1204,7 @@ Rule: **every action gets (1) immediate visual feedback, (2) a sound, (3) a rewa
 - **Language:** English (all strings in `src/i18n/en.ts` for later translation).
 - **Profile:** gamertag, colour, keepsake (changes propagate to farms on next join).
 - **Storage:** "Your farms are saved in this browser" + Export all, storage used, request persistent storage.
+- **Fresh start:** "Clear cache & restart" saves, then clears the service worker, Cache Storage, cookies and session storage and reloads with a cache-busting `?fresh=` address (tidied away on load) — the only way to force an update in a home-screen web app, which has no refresh button. Farms stay. "Erase everything on this phone…" (two taps) also clears localStorage and IndexedDB; online farms return on sign-in.
 
 ---
 
