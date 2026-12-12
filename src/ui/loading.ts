@@ -5,6 +5,8 @@ export interface Loading {
   say(text: string): void;
   /** offer a way out after `after` ms (e.g. "Play offline instead") */
   skip(label: string, after: number, fn: () => void): void;
+  /** a big button above the way out (e.g. "Close the other window and play here") */
+  action(label: string, fn: () => void): void;
   remove(): void;
   el: HTMLElement;
 }
@@ -18,10 +20,11 @@ export function showLoading(parent: HTMLElement, title: string, text: string): L
     <h2>${esc(title)}</h2>
     <div class="road" aria-hidden="true"><span class="tractor">🚜</span><i class="dash"></i></div>
     <p class="msg" role="status" aria-live="polite">${esc(text)}</p>
+    <div class="actbox"></div>
     <div class="skipbox"></div>
   </div>`;
   parent.append(el);
-  const msg = el.querySelector('.msg')!, box = el.querySelector<HTMLElement>('.skipbox')!;
+  const msg = el.querySelector('.msg')!, box = el.querySelector<HTMLElement>('.skipbox')!, act = el.querySelector<HTMLElement>('.actbox')!;
   let timer = 0;
   return {
     el,
@@ -36,6 +39,14 @@ export function showLoading(parent: HTMLElement, title: string, text: string): L
         box.append(b);
         box.classList.add('show');
       }, after) as unknown as number;
+    },
+    action: (label, fn) => {
+      act.innerHTML = '';
+      if (!label) return;
+      const b = document.createElement('button');
+      b.className = 'primary big'; b.textContent = label;
+      b.addEventListener('click', fn);
+      act.append(b);
     },
     remove: () => { clearTimeout(timer); el.remove(); },
   };

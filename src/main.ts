@@ -12,7 +12,7 @@ import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
-import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
@@ -219,6 +219,9 @@ async function openGame(farmId: string, me: string): Promise<boolean> {
  * An online farm (M8): it lives at its code. Opening it joins whoever is running it right now;
  * if nobody is, this phone runs it (after the offline catch-up, as if it had kept going).
  */
+/** deny reason when you open a farm that's already open in another window of yours */
+const ALREADY_HERE = 'You are already on this farm in another window';
+
 async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?: string }, me: string, bks: BackupRec[]) {
   const st = opened.state, code = st.netCode!;
   const ld = showLoading(app, `🌐 ${st.name}`, 'Connecting to the farm network…');
@@ -244,7 +247,18 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
   const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
   const hooks: GuestHooks = {
     start: (s, m) => { if (done) return; done = true; ld.remove(); void startGuest(g!, hooks, s, m, me); },
-    denied: r => { if (done) return; g?.close(); msg(r); ld.skip('Play my copy offline', 0, () => { g?.close(); solo(); }); },
+    denied: r => {
+      if (done) return;
+      g?.close();
+      // the other window saved and stepped aside: open the farm afresh (its newest copy) and carry on here
+      if (r === MOVED) { ld.action('', () => {}); msg('✅ The other window saved and closed — opening the farm here…'); setTimeout(() => location.reload(), 900); return; }
+      msg(r);
+      if (r === ALREADY_HERE) ld.action('Close the other window and play here', () => {
+        ld.action('', () => {}); msg('Asking the other window to save and close…');
+        g = new GuestSession(openTransport(code), null, me, { ...hello, kick: true }, hooks, code);
+      });
+      ld.skip('Play my copy offline', 0, () => { g?.close(); solo(); });
+    },
     hostLost: () => {},
     pull: farmId => void saves.load(farmId).then(b => {
       const s = b && readState(b);
@@ -316,6 +330,13 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   const saveTimer = setInterval(save, 10_000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void save().then(() => pusher?.flush()); });
   window.addEventListener('pagehide', () => void save().then(() => pusher?.flush()));
+  let movingOut = false;
+  /** This window gave the farm to another one (MOVED): stop and say so. */
+  const showMoved = () => {
+    const ld = showLoading(document.body, `🌐 ${state.name}`, 'You opened this farm in another window, so it carries on there. Everything here is saved.');
+    ld.el.style.zIndex = '9999';
+    ld.action('Play here instead', () => location.reload());
+  };
   const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; net?.close(); net = null; await saver.flush(); await within(pusher?.flush() ?? Promise.resolve(), 4000); };
   window.addEventListener('pagehide', () => { net?.close(); });
   const leave = async (logout: boolean) => {
@@ -441,7 +462,17 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     const host: HostSession = new HostSession(t, sim, me, {
       admit: async h => {
         const s = state;
-        if (h.user === me) return 'You are already on this farm in another window';
+        if (h.user === me) {
+          if (!h.kick) return ALREADY_HERE;
+          // you, opening it in another window, asked this one to step aside: save everything (here and in
+          // the cloud) first, then let that window in and close this one
+          if (!movingOut) {
+            movingOut = true;
+            await save(); await saver.flush(); await within(pusher?.flush() ?? Promise.resolve(), 4000);
+            setTimeout(() => void stopSaving().then(showMoved), 400);         // after the answer has gone out
+          }
+          return MOVED;
+        }
         if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under 🌐 Farmers`;
         const known = s.netKeys?.[h.user];
         if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;

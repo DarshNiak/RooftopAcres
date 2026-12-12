@@ -628,6 +628,8 @@ body.portrait .pv-slot { min-height: 170px; }
 .loading .road .dash { position: absolute; left: 0; right: 0; top: 30px; height: 3px; background: repeating-linear-gradient(90deg, #B9AF93 0 14px, transparent 14px 28px); animation: roadmove 0.9s linear infinite; }
 .loading .tractor { position: absolute; top: 2px; left: 0; font-size: 28px; animation: drive 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
 .loading .msg { min-height: 2.6em; margin: 0 0 6px; color: #5C5040; }
+.loading .actbox { display: flex; justify-content: center; margin: 4px 0 6px; }
+.loading .actbox:empty { display: none; }
 .loading .skipbox { min-height: 34px; opacity: 0; transition: opacity 500ms; }
 .loading .skipbox.show { opacity: 1; }
 .linkbtn { background: none; border: none; min-height: 0; padding: 6px 10px; color: #6A6252; font-weight: 600; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
