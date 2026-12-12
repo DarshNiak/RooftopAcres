@@ -330,9 +330,9 @@ body:not(.touch) .dkeys { display: block; }
 .dkeys kbd, .dmini kbd { display: inline-block; min-width: 18px; text-align: center; border-radius: 5px; padding: 0 5px; background: #FFF4DE; color: #2A2622; font: inherit; font-size: 11px; box-shadow: 0 2px 0 #8A7A62; }
 
 /* hide modes: phone hides the farm HUD, laptop hides the on-screen controls */
-body.drive-clean .topbar, body.drive-clean .dstatus, body.drive-clean .dhint, body.drive-clean .toasts { display: none; }
-body.drive-clean .dtop { top: calc(10px + var(--safe-t)); }
-body.drive-clean .speedo { top: calc(70px + var(--safe-t)); }
+body.driving.hud-hidden .topbar, body.driving.hud-hidden .dstatus, body.driving.hud-hidden .dhint, body.driving.hud-hidden .toasts { display: none; }
+body.driving.hud-hidden .dtop { top: calc(10px + var(--safe-t)); }
+body.driving.hud-hidden .speedo { top: calc(70px + var(--safe-t)); }
 body.drive-noctl .wheel, body.drive-noctl .pedals, body.drive-noctl .dtools, body.drive-noctl .dkeys { display: none; }
 body.drive-noctl .dmini { display: block; }
 body.drive-noctl .dhint { bottom: calc(28px + var(--safe-b)); }
@@ -732,3 +732,13 @@ body:not(.portrait) .guide.up { top: auto; bottom: calc(12px + var(--safe-b)); }
 .garrow.side { margin: -20px 0 0 6px; } .garrow.side span { animation-name: garrows; }
 @keyframes garrowu { 50% { transform: translateY(10px); } }
 @keyframes garrows { 50% { transform: translateX(10px); } }
+
+/* hide the HUD (eye button): only the farmers online, the eye and driving controls stay */
+.hudeye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.hudeye.on { background: #3E2F22; color: #FFF4DE; }
+body.hud-hidden .topbar, body.hud-hidden .tabbar, body.hud-hidden .cambtns > :not(.hudeye), body.hud-hidden .jobchips, body.hud-hidden .guide, body.hud-hidden .garrow,
+body.hud-hidden .presence .goalpill, body.hud-hidden .presence .tools, body.hud-hidden .presence .avatar.mini:not(.online), body.hud-hidden .presence .avatar.more { display: none; }
+body.hud-hidden .presence, body.hud-hidden:not(.portrait) .presence { top: calc(8px + var(--safe-t)); left: calc(8px + var(--safe-l)); }
+body.hud-hidden .cambtns { bottom: calc(16px + var(--safe-b)); }
+/* in the cab the cab's own eye is the switch; the farmers online sit under its top row */
+body.driving.hud-hidden .presence { display: flex; top: calc(70px + var(--safe-t)); right: auto; pointer-events: none; }

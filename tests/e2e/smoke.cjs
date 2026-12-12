@@ -329,6 +329,12 @@ async function run(browser, r) {
     check(await page.waitForFunction(() => window.ra.state.presence.keepsakes[window.ra.me] === 'mug', null, { timeout: 5000 }).then(() => true, () => false), 'keepsake picked (🌐 Farmers sheet)');
     await shot('farmers');
     await page.click('.panel .close');
+    // the eye hides the whole HUD (farmers stay), and brings it back
+    await page.click('.hudeye');
+    check(await page.evaluate(() => document.body.classList.contains('hud-hidden') && getComputedStyle(document.querySelector('.tabbar')).display === 'none' && getComputedStyle(document.querySelector('.presence .avatar')).display !== 'none'), 'eye hides the HUD, farmers stay');
+    await shot('hudhidden');
+    await page.click('.hudeye');
+    check(await page.evaluate(() => !document.body.classList.contains('hud-hidden') && getComputedStyle(document.querySelector('.tabbar')).display !== 'none'), 'eye brings the HUD back');
     // M7: the journal opens and shows my own lines
     await page.click('[data-k=close]').catch(() => {});
     await page.click('.journalbtn');

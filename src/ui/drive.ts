@@ -3,6 +3,7 @@
 // seed, load and deliver, cruise control, and an eye button that hides the farm HUD.
 // PC: W/S (or ↑/↓) pedals, A/D (or ←/→) steer, X cruise, Q hitch, E raise/lower,
 // R equipment, T seed, L load, G deliver, C camera, H hide the on-screen controls, F exit.
+import { hudHidden, onHudHidden, setHudHidden } from './hudhide';
 import type { Command } from '../sim/commands';
 import type { GameState, Vehicle } from '../sim/state';
 import { MACHINES, OP_VERB } from '../data/machines';
@@ -97,7 +98,7 @@ function gaugeSvg(): string {
 /** Big round game button: icon + label. */
 export const gbtn = (cls: string, icon: string, label: string) => h('button', `gbtn ${cls}`, `<span class="face">${icon}</span><small>${label}</small>`) as HTMLButtonElement;
 
-type HideMode = 'none' | 'hud' | 'controls';
+type HideMode = 'none' | 'controls';
 
 export class DriveUI {
   readonly root = h('div', 'drive');
@@ -155,7 +156,8 @@ export class DriveUI {
     pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
     const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> gear F/R · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
-    try { const m = localStorage.getItem('ra.driveHide') as HideMode | null; if (m === 'hud' || m === 'controls') this.hide = m; } catch { /* private mode */ }
+    try { if (localStorage.getItem('ra.driveHide') === 'controls') this.hide = 'controls'; } catch { /* private mode */ }
+    onHudHidden(() => { if (this.active) this.applyHide(); });
     // nothing in the drive layer pans the map
     this.root.addEventListener('pointerdown', e => { if (e.target !== this.root) e.stopPropagation(); });
 
@@ -231,22 +233,22 @@ export class DriveUI {
   close() {
     this.id = -1;
     this.root.classList.remove('open');
-    document.body.classList.remove('driving', 'drive-clean', 'drive-noctl');
+    document.body.classList.remove('driving', 'drive-noctl');
   }
 
-  /** Phone: hide the farm HUD for a clear view. Laptop: hide the on-screen wheel, pedals and buttons (keys still work). */
+  /** Phone: hide the farm HUD for a clear view (the same eye as the farm view's). Laptop: hide the on-screen wheel, pedals and buttons (keys still work). */
   private toggleHide() {
-    const touch = document.body.classList.contains('touch');
-    this.hide = this.hide !== 'none' ? 'none' : touch ? 'hud' : 'controls';
+    if (document.body.classList.contains('touch')) { setHudHidden(!hudHidden()); return; }
+    this.hide = this.hide === 'controls' ? 'none' : 'controls';
     try { localStorage.setItem('ra.driveHide', this.hide); } catch { /* private mode */ }
     this.applyHide();
   }
   private applyHide() {
-    const b = document.body.classList;
-    b.toggle('drive-clean', this.hide === 'hud');
-    b.toggle('drive-noctl', this.hide === 'controls');
-    this.bHide.querySelector('.face')!.innerHTML = this.hide === 'none' ? ICON.eye : ICON.eyeOff;
-    this.bHide.classList.toggle('on', this.hide !== 'none');
+    const touch = document.body.classList.contains('touch');
+    document.body.classList.toggle('drive-noctl', !touch && this.hide === 'controls');
+    const on = touch ? hudHidden() : this.hide === 'controls';
+    this.bHide.querySelector('.face')!.innerHTML = on ? ICON.eyeOff : ICON.eye;
+    this.bHide.classList.toggle('on', on);
   }
   /** Change gear (F ⇄ R). Cruise only works going forward, so it switches off. */
   private shift() {

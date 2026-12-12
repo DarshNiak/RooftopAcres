@@ -49,7 +49,7 @@ export class RideUI {
   close() {
     this.id = -1;
     this.root.classList.remove('open');
-    document.body.classList.remove('driving', 'drive-clean', 'drive-noctl');
+    document.body.classList.remove('driving', 'drive-noctl');
   }
 
   /** Per frame: leave when the ride is over (driver got out, or someone else took the seat). */
