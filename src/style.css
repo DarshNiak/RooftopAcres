@@ -659,3 +659,10 @@ body.portrait .pv-slot { min-height: 170px; }
 .farmlist .minfo { flex: 1; margin-left: 4px; }
 .farmlist .macts { display: inline-flex; gap: 6px; }
 .addfarmer { margin-top: 4px; }
+
+/* iOS home-screen app (src/viewport.ts): full-screen layers reach the real bottom of the screen */
+html.ios-full, html.ios-full body { height: var(--app-h); }
+html.ios-full #app, html.ios-full canvas.world, html.ios-full canvas.world-overlay, html.ios-full .hud, html.ios-full .splash,
+html.ios-full .screen, html.ios-full .levelup, html.ios-full .drive, html.ios-full .replay, html.ios-full .finder, html.ios-full .intro {
+  bottom: auto; height: var(--app-h);
+}

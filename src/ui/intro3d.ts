@@ -1,6 +1,7 @@
 // The opening shot (every start, about 8 s): a sunrise fly-in over a small low-poly farm, a tractor on the
 // lane, chimney smoke, drifting clouds, then the title. Its own renderer and scene, thrown away when done.
 // Tap anywhere to skip. Nothing here touches the game, so a failure just means no intro.
+import { viewHeight } from '../viewport';
 import {
   AmbientLight, BoxGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Fog, Group, HemisphereLight, Mesh,
   MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer,
@@ -134,7 +135,7 @@ export function playIntro(parent: HTMLElement): Promise<void> {
     scene.add(hemi, amb, sun);
     const w = build(scene);
     const cam = new PerspectiveCamera(48, 1, 0.5, 800);
-    const resize = () => { const W = window.innerWidth, H = window.innerHeight; renderer.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.8 ? 62 : 48; cam.updateProjectionMatrix(); };
+    const resize = () => { const W = window.innerWidth, H = viewHeight(); renderer.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.8 ? 62 : 48; cam.updateProjectionMatrix(); };
     resize(); window.addEventListener('resize', resize);
 
     // camera path: high and far → low and close to the porch

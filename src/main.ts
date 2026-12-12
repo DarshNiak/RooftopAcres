@@ -1,3 +1,4 @@
+import { watchViewport } from './viewport';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
 import { Accounts, userId } from './account/profiles';
@@ -53,6 +54,7 @@ document.addEventListener('pointerdown', e => {
   haptic(8);
 }, { capture: true });
 
+watchViewport();
 // ---- device detection (§3.2): body.touch / body.portrait drive the layout
 const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 document.body.classList.toggle('touch', touch);
