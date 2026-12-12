@@ -1,7 +1,7 @@
 // Crashes (on foot / hand driving): a machine driven hard into another falls apart — cosmetically,
 // it keeps its load and fuel — and stays in bits until a farmer walks up and repairs it.
-// Who breaks: the machine whose front did the hitting (moving forward into the other). Head to head,
-// both. Backing into something, the one backing. Deterministic: no trig, no randomness.
+// Who breaks: a machine's front is its battering ram — the machine a front hits falls apart. Head to
+// head, both. Nobody's front in it (a back into a side), the one driven into. Deterministic: no trig, no randomness.
 import { MACHINES } from '../data/machines';
 import { bodyCircles } from './collide';
 import { emit } from './events';
@@ -40,32 +40,32 @@ function facing(a: Vehicle, b: Vehicle): boolean {
   return d > 1e-6 && (a.dir.x * dx + a.dir.y * dy) > 0.5 * d;
 }
 
-/** Which machines a crash of v (going at `speed` just before, + forward) into other at this head-on speed breaks (none below CRASH_SPEED). */
-export function whoBreaks(s: GameState, v: Vehicle, other: Vehicle, impact: number, speed = v.speed): Vehicle[] {
+/** Which machines a crash of v into other at this head-on speed breaks (none below CRASH_SPEED). */
+export function whoBreaks(s: GameState, v: Vehicle, other: Vehicle, impact: number): Vehicle[] {
   if (!(impact >= CRASH_SPEED)) return [];
   const mine = canWreck(s, v) && !v.wreck, theirs = canWreck(s, other) && !other.wreck;
-  const vFront = facing(v, other) && speed > 0.5;
-  const oFront = facing(other, v);
+  const vFront = facing(v, other), oFront = facing(other, v);
   if (vFront && oFront) return [...(mine ? [v] : []), ...(theirs ? [other] : [])];   // head to head: both
-  if (vFront) return mine ? [v] : [];                                                 // v's front did it
-  if (oFront && other.speed > 0.5) return theirs ? [other] : [];                      // driven into v by its front
-  return mine ? [v] : [];                                                             // v backed or slid into it
+  if (oFront) return mine ? [v] : [];                                                 // other's front hit v: v breaks
+  return theirs ? [other] : [];                                                       // v's front (or back) hit other: other breaks
 }
 
 /** v's crash (head-on speed `impact`, into `other`): break whoever it breaks. */
-export function crash(s: GameState, v: Vehicle, other: Vehicle | null, impact: number, speed: number, leave: (v: Vehicle) => void) {
+export function crash(s: GameState, v: Vehicle, other: Vehicle | null, impact: number, leave: (v: Vehicle) => void) {
   if (!other) return;
-  for (const x of whoBreaks(s, v, other, impact, speed)) wreck(s, x, x === v ? other : v, leave);
+  // who rammed whom, read before anyone leaves a cab (head to head, both drivers hop out)
+  const drivers = new Map([[v.id, v.drive?.by], [other.id, other.drive?.by]]);
+  for (const x of whoBreaks(s, v, other, impact)) wreck(s, x, x === v ? other : v, drivers.get((x === v ? other : v).id), leave);
 }
 
-function wreck(s: GameState, x: Vehicle, by: Vehicle, leave: (v: Vehicle) => void) {
+function wreck(s: GameState, x: Vehicle, by: Vehicle, culprit: FarmerId | undefined, leave: (v: Vehicle) => void) {
   const driver = x.drive?.by;
   // flung away from what it hit
   const dx = x.pos.x - by.pos.x, dy = x.pos.y - by.pos.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
   x.wreck = { tick: s.tick, nx: Math.round(dx / d * 100) / 100, ny: Math.round(dy / d * 100) / 100 };
   if (x.drive) leave(x);
   x.speed = 0; x.slip = 0; x.mode = 'parked';
-  emit({ k: 'wreck', vehicle: x.id, driver });
+  emit({ k: 'wreck', vehicle: x.id, driver, ...(culprit ? { by: culprit } : {}) });
 }
 
 /** repair: a farmer by the bits puts the machine back together (the client checks they're standing there). */
