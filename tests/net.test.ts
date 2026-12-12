@@ -248,6 +248,33 @@ describe('lockstep co-op (§18.1)', () => {
     } finally { spy.mockRestore(); }
   });
 
+  it('on a bad long-distance link, lost ticks are asked for again and lost actions are resent, done once only', async () => {
+    let clock = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const p = pair();
+      await run(p, 3);
+      const t = p.hs().vehicles.find(v => v.model === 't_rusty')!;
+      // lose the next three bundles to the friend, and the friend's first try at getting in
+      let bundles = 30, cmds = 1;
+      p.hub.lose = (m: any) => (m.k === 'b' && bundles-- > 0) || (m.k === 'cmd' && m.c?.type === 'enterDrive' && cmds-- > 0);
+      const r = p.guest.submit({ type: 'enterDrive', by: FRIEND, vehicle: t.id });
+      const notes = p.hs().presence.notes.length;
+      void p.guest.submit({ type: 'note', by: FRIEND, text: 'once' });
+      for (let i = 0; i < 80; i++) { clock += 100; await run(p, 1); }
+      expect(await r).toBeNull();
+      expect(p.hs().vehicles.find(v => v.id === t.id)!.drive?.by).toBe(FRIEND);
+      // a repeat of an action that did arrive is not done twice
+      expect(p.hs().presence.notes.length).toBe(notes + 1);
+      expect(p.gs()!.tick).toBe(p.hs().tick);
+      expect(JSON.stringify(p.gs())).toBe(JSON.stringify(p.hs()));
+      // the host never got the friend's note twice even though the friend resent it while stuck
+      p.hub.lose = undefined;
+      for (let i = 0; i < 20; i++) { clock += 100; await run(p, 1); }
+      expect(p.hs().presence.notes.filter(n => n.text === 'once').length).toBe(1);
+    } finally { spy.mockRestore(); }
+  });
+
   it('a new host (after a hand-over) frees the old host’s cab at once', () => {
     const hub = new MemoryHub();
     let s = farm();

@@ -37,6 +37,8 @@ abstract class Base implements Transport {
 export class MemoryHub {
   private members: MemoryTransport[] = [];
   private queue: (() => void)[] = [];
+  /** Tests of a bad link: return true to lose a message on the way. */
+  lose?: (msg: unknown) => boolean;
   constructor(readonly sync = false) {}
   join(): MemoryTransport {
     const t = new MemoryTransport(this);
@@ -45,6 +47,7 @@ export class MemoryHub {
     return t;
   }
   /** @internal */ post(from: MemoryTransport, msg: unknown, to?: PeerId) {
+    if (this.lose?.(msg)) return;
     const data = JSON.stringify(msg); // as on the wire: no shared objects
     for (const m of this.members) {
       if (m === from || (to && m.selfId !== to)) continue;
@@ -99,7 +102,10 @@ export class LocalTransport extends Base {
   private lag = Number(new URLSearchParams(globalThis.location?.search ?? '').get('lag')) || 0;
   private lastAt = 0;
   private fifo: { at: number; msg: unknown; to?: PeerId }[] = [];
+  /** ?drop=0.05 (testing): that share of messages is lost on the way, like a bad long-distance link */
+  private drop = Number(new URLSearchParams(globalThis.location?.search ?? '').get('drop')) || 0;
   send(msg: unknown, to?: PeerId) {
+    if (this.drop && Math.random() < this.drop && (msg as { k?: string })?.k !== 'state') return;
     if (!this.lag) { this.post('msg', msg, to); return; }
     const at = Math.max(this.lastAt, performance.now() + this.lag * (0.5 + Math.random()));
     this.lastAt = at;
@@ -135,14 +141,18 @@ export class TrysteroTransport extends Base {
       this.room.onPeerJoin((c: { peerId: string }) => this.joined(c.peerId));
       this.room.onPeerLeave((c: { peerId: string }) => this.left(c.peerId));
       this.act = a;
-      for (const [d, to] of this.out.splice(0)) void a.send(d, to ? { target: to } : undefined).catch(() => {});
+      for (const [d, to] of this.out.splice(0)) this.trySend(d, to, 0);
     });
   }
   /** Trystero names peers itself; ours is only used locally. */
   send(msg: unknown, to?: PeerId) {
     const d = JSON.stringify(msg);
     if (!this.act) { this.out.push([d, to]); return; }
-    void this.act.send(d, to ? { target: to } : undefined).catch(() => {});
+    this.trySend(d, to, 0);
+  }
+  /** A send can fail on a busy or far-away link (the channel's buffer is full, it is reconnecting): try again a few times. */
+  private trySend(d: string, to: PeerId | undefined, n: number) {
+    void this.act!.send(d, to ? { target: to } : undefined).catch(() => { if (n < 4) setTimeout(() => this.trySend(d, to, n + 1), 150 * (n + 1)); });
   }
   leave() { void this.ready.then(() => this.room?.leave()); }
 }

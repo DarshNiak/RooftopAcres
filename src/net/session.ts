@@ -42,6 +42,8 @@ type Wire =
   | { k: 'b'; t: number; c: Entry[] }
   | { k: 'h'; t: number; h: number }
   | { k: 'resync' }
+  /** guest → host: a tick's bundle never came (lost on a poor link): send me the ticks from t on again */
+  | { k: 'need'; t: number }
   | { k: 'emote'; by: string; e: string }
   | FootMsg
   | { k: 'saved'; rev: number; lineage: [number, string][] }
@@ -61,6 +63,10 @@ type Wire =
 export const HOST_STALL_MS = 10_000;
 /** Ticks a new host keeps the farmers who were online for them to reconnect (cabs stay theirs). */
 const GRACE_TICKS = 120;
+/** Ticks of bundles the host keeps to resend to a guest that lost some (a minute). */
+const KEEP_TICKS = 600;
+/** A guest stuck on a missing tick asks for it again after this long, and for a whole fresh copy after this. */
+export const NEED_MS = 1200, RESYNC_MS = 7000;
 /** A guest sends a heartbeat this often… */
 export const ALIVE_MS = 2000;
 /** …and the host lets a guest go (frees their cab, takes them off the online list) after this long without a word:
@@ -120,7 +126,9 @@ export interface GuestHooks {
   pull?(farmId: string): void;
 }
 
-interface Waiter { done: (r: string | null) => void }
+interface Waiter { done: (r: string | null) => void; c?: Command; at?: number; tries?: number }
+/** A guest sends an action again if the farm hasn't done it after this long (the message may have been lost). */
+const RESEND_MS = 1500;
 
 // ------------------------------------------------------------------ host
 export class HostSession {
@@ -128,6 +136,10 @@ export class HostSession {
   private peers = new Map<PeerId, { user: string }>();
   /** when we last heard anything from each guest */
   private heardAt = new Map<PeerId, number>();
+  /** the bundles sent lately, by tick (to resend what a guest lost) */
+  private sent = new Map<number, Entry[]>();
+  /** action numbers each guest has already sent (an action sent twice is done once) */
+  private seenSeq = new Map<string, Set<number>>();
   private pulling = new Map<PeerId, string>();
   private local: { c: Command; w: Waiter }[] = [];
   private queue: Entry[] = [];
@@ -194,7 +206,11 @@ export class HostSession {
       this.queue.push(...q.splice(0, n > 25 ? n - b.depth : n > b.depth * 2 ? 2 : 1).map(x => x.e));
     }
     const entries: Entry[] = [...mine.map((p, i) => [this.me, -1 - i, p.c] as Entry), ...this.queue.splice(0)];
-    if (this.peers.size) this.net.send({ k: 'b', t: s.tick, c: entries } satisfies Wire);
+    if (this.peers.size) {
+      this.net.send({ k: 'b', t: s.tick, c: entries } satisfies Wire);
+      this.sent.set(s.tick, entries);
+      this.sent.delete(s.tick - KEEP_TICKS);
+    }
     const res = this.sim.step(entries.map(e => e[2]));
     mine.forEach((p, i) => p.w.done(res[i]));
     const s2 = this.sim.state();
@@ -250,6 +266,12 @@ export class HostSession {
       case 'cmd': {
         const p = this.peers.get(from);
         if (!p || !m.c || HOST_ONLY.has(m.c.type)) return;
+        // sent again because the first try seemed lost: do it once only
+        const seen = this.seenSeq.get(p.user) ?? new Set<number>();
+        this.seenSeq.set(p.user, seen);
+        if (seen.has(m.seq)) return;
+        seen.add(m.seq);
+        if (seen.size > 600) for (const q of seen) { if (q < m.seq - 500) seen.delete(q); }
         // a guest acts only as themself
         const e: Entry = [p.user, m.seq, { ...m.c, by: p.user } as Command];
         const q = this.poses.get(p.user);
@@ -268,6 +290,15 @@ export class HostSession {
         return;
       }
       case 'resync': if (this.peers.has(from)) this.sendState(from, true); return;
+      case 'need': {
+        // a guest lost some ticks on the way: send them again, or a fresh copy if they're too old
+        if (!this.peers.has(from) || typeof m.t !== 'number') return;
+        const now = this.sim.state().tick;
+        if (m.t >= now) return;
+        if (!this.sent.has(m.t)) { this.sendState(from, true); return; }
+        for (let t = m.t; t < now && t < m.t + 200; t++) { const c = this.sent.get(t); if (c) this.net.send({ k: 'b', t, c } satisfies Wire, from); }
+        return;
+      }
       case 'emote': {
         const p = this.peers.get(from);
         if (!p || !EMOTE_OK.test(m.e)) return;
@@ -308,6 +339,7 @@ export class HostSession {
     for (const [id, p] of this.peers) if (p.user === user) this.peers.delete(id);
     this.peers.set(from, { user });
     this.heardAt.set(from, this.now());
+    this.seenSeq.delete(user);                                           // a new connection numbers its actions afresh
     this.expect.delete(user);
     this.sendState(from);
     this.onlineChanged();
@@ -349,6 +381,8 @@ export class GuestSession {
   private retired = false;
   private lastBundle = Date.now();
   private lastAlive = 0;
+  private lastNeed = 0;
+  private lastResync = 0;
   /** the host that let us go for going quiet (we rejoin it) */
   private droppedBy: PeerId | null = null;
   /** the host's user name (from its state message) */
@@ -416,7 +450,7 @@ export class GuestSession {
   submit(c: Command): Promise<string | null> {
     const seq = ++this.seq;
     return new Promise(done => {
-      this.waiters.set(seq, { done });
+      this.waiters.set(seq, { done, c, at: Date.now() });
       if (this.host) this.net.send({ k: 'cmd', seq, c } satisfies Wire, this.host);
       else done('Not connected to the host');
     });
@@ -428,6 +462,14 @@ export class GuestSession {
     if (this.host && now - this.lastBundle > HOST_STALL_MS) { this.lostHost(); return 0; }
     if (!this.host) return 0;
     if (now - this.lastAlive >= ALIVE_MS) { this.lastAlive = now; this.net.send({ k: 'alive' } satisfies Wire, this.host); }
+    // an action the farm hasn't done yet may have been lost on the way: send it again (the host does it once only)
+    for (const [seq, w] of this.waiters) {
+      if (!w.c || w.c.type === 'pose' || now - (w.at ?? now) < RESEND_MS) continue;
+      w.at = now;
+      // still nothing after many tries: it was likely done during a fresh copy of the farm, which shows the truth
+      if ((w.tries = (w.tries ?? 0) + 1) > 8) { this.waiters.delete(seq); w.done(null); continue; }
+      this.net.send({ k: 'cmd', seq, c: w.c } satisfies Wire, this.host);
+    }
     const s = this.sim.state();
     const behind = this.bundles.size;
     // play the host's ticks at a steady pace with a tick or two in hand, so a late packet doesn't
@@ -442,8 +484,16 @@ export class GuestSession {
     this.acc = n ? Math.max(0, this.acc - n * tickMs) : Math.min(this.acc, tickMs * 2);
     if (!this.bundles.has(this.sim.state().tick)) {
       if (!this.waitingSince) this.waitingSince = now;
-      else if (!this.isWaiting && now - this.waitingSince > 2500) { this.isWaiting = true; this.hooks.waiting?.(true); }
+      else {
+        const stuck = now - this.waitingSince;
+        // a tick lost on the way (a poor link drops a message now and then): ask for it again, then for a fresh copy
+        if (stuck > NEED_MS && now - this.lastNeed > NEED_MS) { this.lastNeed = now; this.net.send({ k: 'need', t: this.sim.state().tick } satisfies Wire, this.host); }
+        if (stuck > RESYNC_MS && now - this.lastResync > RESYNC_MS) { this.lastResync = now; this.syncing = true; this.net.send({ k: 'resync' } satisfies Wire, this.host); }
+        if (!this.isWaiting && stuck > 2500) { this.isWaiting = true; this.hooks.waiting?.(true); }
+      }
     } else this.waitingSince = 0;
+    // a resync answer that never came: allow another
+    if (this.syncing && now - this.lastResync > RESYNC_MS * 2) this.syncing = false;
     if (n && this.isWaiting) { this.isWaiting = false; this.waitingSince = 0; this.hooks.waiting?.(false); }
     return n;
   }
@@ -475,7 +525,7 @@ export class GuestSession {
     if (want !== undefined) {
       this.hashes.delete(s2.tick);
       if (want !== hashState(s2) && !this.syncing && this.host) {
-        this.syncing = true;
+        this.syncing = true; this.lastResync = Date.now();
         this.hooks.syncing?.();
         this.net.send({ k: 'resync' } satisfies Wire, this.host);
       }
