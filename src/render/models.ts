@@ -753,3 +753,49 @@ export function modelOf(id: string): Prim[] {
   cache.set(id, p);
   return p;
 }
+
+/** The machine's footprint seen from above, in its own frame (x forward from its position, y sideways):
+ *  the box that covers the whole body — wheels, bonnet, header, mirrors. Used for bumping into it on foot. */
+export interface Footprint { back: number; front: number; half: number }
+const prints = new Map<string, Footprint>();
+export function footprint(id: string): Footprint {
+  let f = prints.get(id);
+  if (f) return f;
+  let back = Infinity, front = -Infinity, half = 0;
+  const grow = (x0: number, x1: number, y: number) => { back = Math.min(back, x0); front = Math.max(front, x1); half = Math.max(half, y); };
+  for (const p of modelOf(id)) {
+    if (p.fine || (p.t === 'box' && p.pipe)) continue;
+    if (p.t === 'box') {
+      const c = Math.abs(Math.cos(p.yw ?? 0)), s = Math.abs(Math.sin(p.yw ?? 0));
+      const hx = (p.l * c + p.w * s) / 2, hy = (p.l * s + p.w * c) / 2;
+      grow(p.x - hx, p.x + hx, Math.abs(p.y) + hy);
+    } else if (p.t === 'cyl') {
+      const ax = p.axis ?? 'y';
+      if (ax === 'y') grow(p.x - p.r, p.x + p.r, Math.abs(p.y) + p.w / 2);
+      else if (ax === 'x') grow(p.x - p.w / 2, p.x + p.w / 2, Math.abs(p.y) + p.r);
+      else grow(p.x - p.r, p.x + p.r, Math.abs(p.y) + p.r);
+    } else {
+      const b = p.bevel ?? 0;
+      for (const q of p.pts) grow(q[0] - b, q[0] + b, Math.abs(p.y) + p.w / 2 + b);
+    }
+  }
+  if (!Number.isFinite(back)) { const L = MACHINES[id]?.length ?? 4; back = -L / 2; front = L / 2; half = 1.2; }
+  f = { back, front, half };
+  prints.set(id, f);
+  return f;
+}
+
+/** How far a point is outside a machine's footprint box (negative inside: how deep), and the push-out direction. */
+export function outsideFootprint(id: string, pos: { x: number; y: number }, dir: { x: number; y: number }, x: number, y: number): { d: number; nx: number; ny: number } {
+  const f = footprint(id), dx = x - pos.x, dy = y - pos.y;
+  const u = dx * dir.x + dy * dir.y, v = -dx * dir.y + dy * dir.x;        // along, across
+  const cu = Math.max(f.back, Math.min(f.front, u)), cv = Math.max(-f.half, Math.min(f.half, v));
+  let ou = u - cu, ov = v - cv, d = Math.hypot(ou, ov);
+  if (d < 1e-6) {
+    // inside: push out through the nearest side
+    const opts: [number, number, number][] = [[f.front - u, 1, 0], [u - f.back, -1, 0], [f.half - v, 0, 1], [v + f.half, 0, -1]];
+    opts.sort((a, b) => a[0] - b[0]);
+    [ou, ov] = [opts[0][1], opts[0][2]]; d = -opts[0][0];
+  } else { ou /= d; ov /= d; }
+  return { d, nx: ou * dir.x - ov * dir.y, ny: ou * dir.y + ov * dir.x };
+}

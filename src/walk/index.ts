@@ -7,8 +7,9 @@ import { settings } from '../audio/core';
 import { sfx } from '../audio/sfx';
 import { TEST_MODE } from '../config';
 import { MACHINES } from '../data/machines';
-import { bodyCircles, sceneryHit } from '../sim/collide';
+import { sceneryHit } from '../sim/collide';
 import type { GameState, Vehicle } from '../sim/state';
+import { outsideFootprint } from '../render/models';
 import { heightAt } from '../render/terrain';
 import type { WorldRenderer } from '../render/world';
 import type { FootMsg } from '../net/session';
@@ -81,11 +82,9 @@ export class WalkMode {
     for (const v of this.state().vehicles) {
       if (Math.abs(v.pos.x - x) > 14 || Math.abs(v.pos.y - y) > 14) continue;
       const p = this.world.pose(v);
-      for (const c of bodyCircles(v.model, p.pos, p.dir)) {
-        const dx = c.x - x, dy = c.y - y, rr = c.r + r, d2 = dx * dx + dy * dy;
-        // solid — but if a machine has rolled onto you, you can still step out of it
-        if (d2 < rr * rr && (!this.walker || d2 < (c.x - this.walker.x) ** 2 + (c.y - this.walker.y) ** 2)) return true;
-      }
+      // the whole machine is solid (a box round its body) — but if one has rolled onto you, you can still step out
+      const d = outsideFootprint(v.model, p.pos, p.dir, x, y).d;
+      if (d < r && (!this.walker || d < outsideFootprint(v.model, p.pos, p.dir, this.walker.x, this.walker.y).d)) return true;
     }
     return false;
   };
@@ -176,20 +175,19 @@ export class WalkMode {
     for (const v of this.state().vehicles) {
       if (Math.abs(v.speed) < MACHINE_KNOCK || Math.abs(v.pos.x - w.x) > 14 || Math.abs(v.pos.y - w.y) > 14) continue;
       const p = this.world.pose(v);
-      for (const c of bodyCircles(v.model, p.pos, p.dir)) {
-        const dx = w.x - c.x, dy = w.y - c.y, d = Math.hypot(dx, dy);
-        if (d > c.r + 0.36 + 0.12) continue;
-        // only if it's coming at you (not just you walking into its side)
-        const vx = p.dir.x * v.speed, vy = p.dir.y * v.speed;
-        if (d > 1e-3 && (vx * dx + vy * dy) / d < MACHINE_KNOCK * 0.5) continue;
-        const nx = d > 1e-3 ? dx / d : -p.dir.y, ny = d > 1e-3 ? dy / d : p.dir.x;
-        const hit = Math.abs(v.speed);
-        if (this.knockedApart(vx * 0.9 + nx * (1.5 + hit * 0.25), vy * 0.9 + ny * (1.5 + hit * 0.25))) {
-          sfx('thunk', { gain: 0.7, gap: 0.1 });
-          for (let i = 0; i < 8; i++) this.world.fx.spawn('dust', w.x, w.y, 0.6, { size: 0.5, vx: vx * 0.3 + (Math.random() - 0.5) * 3, vy: vy * 0.3 + (Math.random() - 0.5) * 3, vz: 1.5, c: '#E8D9B8' });
-        }
-        return;
+      // the moment any part of the machine's body box touches you
+      const o = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y);
+      if (o.d > 0.36 + 0.08) continue;
+      const nx = o.nx, ny = o.ny;
+      // only if it's coming at you (not just you walking into its side)
+      const vx = p.dir.x * v.speed, vy = p.dir.y * v.speed;
+      if (vx * nx + vy * ny < MACHINE_KNOCK * 0.5) continue;
+      const hit = Math.abs(v.speed);
+      if (this.knockedApart(vx * 0.9 + nx * (1.5 + hit * 0.25), vy * 0.9 + ny * (1.5 + hit * 0.25))) {
+        sfx('thunk', { gain: 0.7, gap: 0.1 });
+        for (let i = 0; i < 8; i++) this.world.fx.spawn('dust', w.x, w.y, 0.6, { size: 0.5, vx: vx * 0.3 + (Math.random() - 0.5) * 3, vy: vy * 0.3 + (Math.random() - 0.5) * 3, vz: 1.5, c: '#E8D9B8' });
       }
+      return;
     }
   }
 
@@ -250,12 +248,12 @@ export class WalkMode {
     this.stillFor = w.speed > 0.05 || !w.grounded ? 0 : this.stillFor + dt;
     if (this.stillFor < 1.2) this.world.dirty = true;
     // a machine within reach: offer to get in
-    let best: number | null = null, bd = 2.4;                            // metres from the machine's side
+    let best: number | null = null, bd = 1.6;                            // metres from the machine's side
     for (const v of this.state().vehicles) {
       if (!drivable(v) || (v.drive && v.drive.by)) continue;
       if (Math.abs(v.pos.x - w.x) > 12 || Math.abs(v.pos.y - w.y) > 12) continue;
       const p = this.world.pose(v);
-      for (const c of bodyCircles(v.model, p.pos, p.dir)) { const d = Math.hypot(c.x - w.x, c.y - w.y) - c.r; if (d < bd) { bd = d; best = v.id; } }
+      const d = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y).d; if (d < bd) { bd = d; best = v.id; }
     }
     if (best !== this.near) { this.near = best; this.stick.offer(best === null ? null : 'Get in'); }
     this.saveT += dt;

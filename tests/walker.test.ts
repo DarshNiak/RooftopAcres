@@ -72,3 +72,20 @@ describe('the wooden-doll bump (src/walk/farmer3d)', () => {
     expect(f.root.position.x).toBe(10);
   });
 });
+
+describe('a machine’s body box (bumping into it on foot)', () => {
+  it('covers the whole machine, nose to tail and mirror to mirror, wherever it faces', async () => {
+    const { footprint, outsideFootprint } = await import('../src/render/models');
+    const f = footprint('t_mid');
+    expect(f.front).toBeGreaterThan(2.2);                                 // well past the old circle in the middle
+    expect(f.back).toBeLessThan(-1.8);
+    expect(f.half).toBeGreaterThan(1);
+    const pos = { x: 100, y: 50 }, dir = { x: 0, y: 1 };                  // facing +y
+    const nose = outsideFootprint('t_mid', pos, dir, 100, 50 + f.front + 0.5);
+    expect(nose.d).toBeCloseTo(0.5, 5); expect(nose.ny).toBeCloseTo(1, 5);
+    const side = outsideFootprint('t_mid', pos, dir, 100 + f.half + 1, 50);
+    expect(side.d).toBeCloseTo(1, 5); expect(Math.abs(side.nx)).toBeCloseTo(1, 5);
+    expect(outsideFootprint('t_mid', pos, dir, 100, 50.2).d).toBeLessThan(0);   // inside
+    expect(footprint('h_small').front).toBeGreaterThan(4);                // the header counts
+  });
+});
