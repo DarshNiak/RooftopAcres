@@ -73,7 +73,7 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
  */
 export function turnRadius(model: MachineId): number {
   const d = MACHINES[model];
-  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 4.6 + d.length * 0.25;
+  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 3.4 + d.length * 0.2;
 }
 
 /** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
