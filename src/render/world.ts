@@ -318,7 +318,6 @@ export class WorldRenderer {
     (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
     this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
     if (this.chase !== null) { this.sky.fog.near = 120; this.sky.fog.far = CHASE_FAR - 20; }
-    else if (cam.walkDist !== null) { this.sky.fog.near = 110; this.sky.fog.far = 900; }
     else { this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700; }
     // weather (M14): fog closes in; rain and snow shorten the view a little
     { const k = 1 - 0.8 * look.fog - 0.25 * Math.max(look.rain, look.snowfall); this.sky.fog.near *= Math.max(0.12, k * k); this.sky.fog.far *= Math.max(0.25, k); }
