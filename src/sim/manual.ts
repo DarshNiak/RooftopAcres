@@ -14,7 +14,7 @@ import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
-import { GEARS, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
+import { GEARS, LOW_LOADED, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, planJob, SILO_SPOT, startJob, stopErrand } from './jobs';
 import { store } from './market';
@@ -329,7 +329,12 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   let top = topSpeed(s, v);
   let rig = rigOf(s, v);
   // low gear: slow, but twice the pull (still only as much as the tyres can grip)
-  if (gear === 'L') { if (!toolOf(s, v)?.lowered) top *= LOW_TOP; rig = { ...rig, hp: rig.hp * LOW_TORQUE }; }
+  if (gear === 'L') {
+    // the gear's own top speed; a lowered tool loads the engine and holds it a little below that (never faster than the tool may go)
+    const road = MACHINES[v.model].roadSpeed ?? 6, free = (onRoad(v.pos.x, v.pos.y, 1) ? road : road * HAND_OFFROAD) * LOW_TOP;
+    top = toolOf(s, v)?.lowered ? Math.min(top, free * LOW_LOADED) : free;
+    rig = { ...rig, hp: rig.hp * LOW_TORQUE };
+  }
   const surf = surfaceAt(s, v.pos.x, v.pos.y);
   let sp = v.speed;
   if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);

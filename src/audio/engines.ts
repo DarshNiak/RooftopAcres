@@ -177,7 +177,7 @@ class Voice {
     if (box === 'N' || box === 'L') {
       // N: nothing on the wheels, the pedal revs it freely · L: one low gear, high revs at a walking pace
       this.gear = 0;
-      target = box === 'N' ? 0.04 + 0.96 * e.push : clamp(Math.abs(e.spd) / Math.max(1, e.max * 0.5), 0, 1.1) * 0.8 + e.push * 0.2;
+      target = box === 'N' ? 0.04 + 0.96 * e.push : clamp(Math.abs(e.spd) / Math.max(1, e.max * 0.7), 0, 1.1) * 0.8 + e.push * 0.2;
     } else {
       const sf = clamp(Math.abs(e.spd) / Math.max(1, e.max), 0, 1.15), G = 5, gf = sf * G;
       if (gf > this.gear + 0.98 && this.gear < G - 1 && e.push > 0.05) this.shift(t, 1);

@@ -11,8 +11,10 @@ import type { GameState, Gear, Vehicle } from './state';
 
 /** Seconds of lugging in D before the engine blows. */
 export const STRAIN_BLOW = 5;
-/** Low gear: top speed with nothing in the ground (× the normal top), and pulling power (× the engine's). */
-export const LOW_TOP = 0.5;
+/** Low gear: top speed with nothing in the ground (× the normal top), what's left of it with a tool
+ *  dragging in the soil (the load holds it back), and pulling power (× the engine's). */
+export const LOW_TOP = 0.7;
+export const LOW_LOADED = 0.9;
 export const LOW_TORQUE = 2;
 export const GEARS: readonly Gear[] = ['D', 'N', 'R', 'L'];
 
