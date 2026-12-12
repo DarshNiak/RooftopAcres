@@ -11,6 +11,9 @@ export type SimEvent =
   | { k: 'fetch'; tractor: Id; implement: Id }
   | { k: 'power'; vehicle: Id; on: boolean }
   | { k: 'bump'; vehicle: Id; strength: number }
+  /** a machine crashed into bits (its driver, if any, is out on foot) / was put back together */
+  | { k: 'wreck'; vehicle: Id; driver?: string }
+  | { k: 'repaired'; vehicle: Id }
   | { k: 'lower'; vehicle: Id; down: boolean }
   | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number; fin?: string }
   | { k: 'jobDone'; jobId: Id; fieldId: Id; tractor: Id }

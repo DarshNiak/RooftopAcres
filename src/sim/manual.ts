@@ -13,6 +13,7 @@ import { dailyProgress } from './daily';
 import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
+import { crash, struckMachine } from './wreck';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, planJob, SILO_SPOT, startJob, stopErrand } from './jobs';
 import { store } from './market';
@@ -91,6 +92,7 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   if (d.npc) return 'That machine isn’t ours';
   if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick the tractor to drive';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
+  if (v.wreck) return 'It’s in bits — walk up to it and repair it 🔧';
   for (const o of s.vehicles) { if (o !== v && o.drive?.by === by) leaveCab(s, o); if (o.rider === by) o.rider = undefined; }
   // taking over from the hired driver: work in progress becomes yours, the rest is called off
   const job = s.jobs.find(j => (j.tractor === v.id || j.implement === v.id) && !pausedManual(s, j));
@@ -279,7 +281,10 @@ export function tickManual(s: GameState, dt: number) {
     if (!v.drive) continue;
     // a friend's machine in a live session moves on their own phone and arrives as `pose` (M8)
     if (v.drive.remote) continue;
-    hitBump(s, v, moveDriven(s, v, dt));
+    const before = v.speed;
+    const impact = moveDriven(s, v, dt);
+    hitBump(s, v, impact);
+    if (lastStruck !== null) { crash(s, v, byId(s, lastStruck) ?? null, impact, before, x => leaveCab(s, x)); if (!v.drive) continue; }
     driveEffects(s, v, dt);
   }
 }
@@ -298,7 +303,10 @@ function hitBump(s: GameState, v: Vehicle, impact: number) {
  * head-on impact speed of a collision (0 if none). A guest runs this on its own copy of its
  * machine every frame so driving never waits on the network (net/predict.ts).
  */
+/** The machine the last moveDriven() ran into (id), or null: for crashes (sim/wreck.ts). */
+export let lastStruck: number | null = null;
 export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
+  lastStruck = null;
   const thr = v.drive!.throttle / 100;
   // steering follows the wheel with a little lag (power steering)
   v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
@@ -332,6 +340,7 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
     // bounce off the head-on part, slide along the rest (scrape); bumps count the head-on speed only
     const b = bounce(vx, vy, n);
     impact = b.impact;
+    lastStruck = struckMachine(s, v, pos, dir)?.id ?? null;
     vx = b.vx; vy = b.vy;
     const slid = { x: v.pos.x + vx * dt + swing.x, y: v.pos.y + vy * dt + swing.y };
     if (!machineHit(s, v, slid, dir)) { v.pos = slid; v.dir = dir; }
@@ -387,6 +396,7 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   // a heading must be a unit vector; nothing drives 6 m in a tenth of a second
   if (dl < 0.98 || dl > 1.02 || jx * jx + jy * jy > 36 || p[4] > 30 || p[4] < -30) return 'Bad pose';
   v.drive!.remote = true;
+  const before = v.speed;
   v.pos = { x: p[0], y: p[1] }; v.dir = { x: p[2], y: p[3] };
   v.speed = p[4]; v.slip = p[5]; v.steerA = p[6];
   const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
@@ -398,6 +408,12 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
     } else pullImplement(s, v);
   }
   hitBump(s, v, p[9]);
+  // p[14]: the machine it ran into on the driver's phone (-1 none) — only if it's right there
+  const other = p.length >= 15 && p[14] >= 0 ? byId(s, Math.round(p[14])) : undefined;
+  if (other && Math.abs(other.pos.x - v.pos.x) < 20 && Math.abs(other.pos.y - v.pos.y) < 20) {
+    crash(s, v, other, p[9], before, x => leaveCab(s, x));
+    if (!v.drive) return null;
+  }
   driveEffects(s, v, POSE_DT);
   return null;
 }

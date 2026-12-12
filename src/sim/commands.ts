@@ -4,6 +4,7 @@ import type { FarmerId, GameState } from './state';
 import type { CropId } from '../data/crops';
 import type { OpKind } from '../data/machines';
 import { cancelJob, fetchTool, startJob, stopErrand } from './jobs';
+import { repair } from './wreck';
 import { sell } from './market';
 import type { GoodId } from '../data/goods';
 import { claimChest, newDay } from './daily';
@@ -61,6 +62,8 @@ export type Command =
   | { type: 'stopErrand'; by: FarmerId; vehicle: number }
   | { type: 'unride'; by: FarmerId; vehicle: number }
   | { type: 'exitDrive'; by: FarmerId; vehicle: number }
+  /** put a crashed machine back together (sim/wreck.ts) */
+  | { type: 'repair'; by: FarmerId; vehicle: number }
   | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
   | { type: 'pose'; by: FarmerId; vehicle: number; p: number[] }
   | { type: 'hitch'; by: FarmerId; vehicle: number }
@@ -168,6 +171,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'stopErrand': stopErrand(s, c.vehicle); return null;
     case 'unride': return exitRide(s, c.by, c.vehicle);
     case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
+    case 'repair': return repair(s, c.by, c.vehicle);
     case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);
     case 'pose': return drivePose(s, c.by, c.vehicle, c.p);
     case 'hitch': return hitchToggle(s, c.by, c.vehicle);

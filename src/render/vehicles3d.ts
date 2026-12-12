@@ -7,7 +7,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { modelOf, trailerBed, type Box, type Cyl, type Ext } from './models';
+import { modelOf, partsOf, trailerBed, type Box, type Cyl, type Ext } from './models';
 import { GOODS } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { colored } from './props3d';
@@ -179,6 +179,45 @@ function template(model: string): Template {
   templates.set(model, t);
   return t;
 }
+/** A machine's crash parts (models.ts partsOf): one solid + one glass geometry per part, centred on the part. */
+interface PartTemplate { name: string; solid: BufferGeometry | null; glass: BufferGeometry | null; centre: Vector3; size: Vector3 }
+const partTemplates = new Map<string, PartTemplate[]>();
+function partTemplate(model: string): PartTemplate[] {
+  const hit = partTemplates.get(model);
+  if (hit) return hit;
+  const prims = modelOf(model), names = partsOf(model);
+  let top = 0;
+  for (const p of prims) top = Math.max(top, p.t === 'box' ? p.z + p.h : p.t === 'ext' ? Math.max(...p.pts.map(q => q[1])) : p.z + p.r);
+  const lists = new Map<string, { solid: BufferGeometry[]; glass: BufferGeometry[] }>();
+  prims.forEach((p, i) => {
+    const name = names[i];
+    if (!name) return;
+    const g = p.t === 'box' ? boxGeo(p) : p.t === 'ext' ? extGeo(p) : cylGeo(p);
+    let l = lists.get(name);
+    if (!l) { l = { solid: [], glass: [] }; lists.set(name, l); }
+    if (p.c === GLASS) l.glass.push(stripUv(g)); else l.solid.push(paint(g, p.lamp ? LAMP_C : p.beacon ? '#F29A2E' : p.c, 0, top));
+  });
+  const out: PartTemplate[] = [];
+  for (const [name, l] of lists) {
+    const solid = l.solid.length ? mergeGeometries(l.solid) : null, glass = l.glass.length ? mergeGeometries(l.glass) : null;
+    const bb = (solid ?? glass)!; bb.computeBoundingBox();
+    const box3 = bb.boundingBox!.clone();
+    if (solid && glass) { glass.computeBoundingBox(); box3.union(glass.boundingBox!); }
+    const centre = box3.getCenter(new Vector3()), size = box3.getSize(new Vector3());
+    solid?.translate(-centre.x, -centre.y, -centre.z); glass?.translate(-centre.x, -centre.y, -centre.z);
+    out.push({ name, solid, glass, centre, size });
+  }
+  partTemplates.set(model, out);
+  return out;
+}
+const LAMP_C = '#FFF4D6';
+/** Seeded random numbers (the same bits land in the same places on every phone). */
+function seeded(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/** A flying bit of a crashed machine: where it rests when whole, where it is now, how it moves. */
+interface Bit { o: Object3D; rest: Vector3; restRot: [number, number, number]; v: Vector3; w: Vector3; rr: number; from?: { p: Vector3; r: [number, number, number] } }
+/** How long the bits fly before they lie still, and how long they take to click back on a repair. */
+export const WRECK_FLY = 2.6, WRECK_REJOIN = 0.9;
+
 /** Plain geometry for single-colour materials: same attributes everywhere so they merge. */
 function stripUv(g: BufferGeometry) {
   const n = g.index ? g.toNonIndexed() : g;
@@ -212,6 +251,11 @@ export class VehicleObj {
   private loadKey = '';
   private last: { x: number; y: number } | null = null;
   readonly t: Template;
+  /** crashed: the parts flying / lying about, and the merged meshes they stand in for */
+  private wreckG: Group | null = null; private bits: Bit[] = []; private whole: Object3D[] = [];
+  private wreckT = 0; private rejoinT = -1; private baseBit: Bit | null = null; private drop = 0; private seen = false; private wreckKey = '';
+  /** a bit hits the ground (strength 0..1) / all back together: for sounds */
+  onClonk: ((strength: number) => void) | null = null;
 
   constructor(readonly model: string) {
     const t = this.t = template(model);
@@ -281,7 +325,7 @@ export class VehicleObj {
   /** Place for this frame. */
   /** Draw the fine detail only within `far` metres of the camera. */
   near(cam: Vector3, far = 150) {
-    if (this.fine) this.fine.visible = this.root.position.distanceToSquared(cam) < far * far;
+    if (this.fine && !this.wreckG) this.fine.visible = this.root.position.distanceToSquared(cam) < far * far;
   }
 
   update(v: Vehicle, pos: { x: number; y: number }, dir: { x: number; y: number }, dt: number, night: number, silo: { x: number; y: number }, rough = 0) {
@@ -387,6 +431,122 @@ export class VehicleObj {
     const on = v.mode !== 'parked' ? night : night * 0.0;
     for (const l of this.lamps) (l.material as MeshStandardMaterial).emissiveIntensity = 0.2 + on * 3;
     if (this.pool) { this.pool.visible = on > 0.05; poolMat.opacity = 0.5; }
+    this.wreckStep(v, dir, dt);
+    this.seen = true;
+  }
+
+  /** In bits right now (or clicking back together)? */
+  get broken() { return !!this.wreckG; }
+  /** Still moving (flying apart or clicking back): keep drawing frames. */
+  get wrecking() { return !!this.wreckG && (this.rejoinT >= 0 || this.wreckT < WRECK_FLY); }
+
+  /** Crashed (sim/wreck.ts): fall to bits — wheels roll off, roof, cab, bonnet, mudguards fly — and lie
+   *  there; repaired: everything flies back into place. Seen for the first time already wrecked (joining,
+   *  reopening the farm), the bits are simply lying where they fell. */
+  private wreckStep(v: Vehicle, dir: { x: number; y: number }, dt: number) {
+    const key = v.wreck ? `${v.wreck.tick}` : '';
+    if (key && key !== this.wreckKey) { this.breakUp(v, dir, this.seen); this.wreckKey = key; }
+    if (!this.wreckG) return;
+    if (!key && this.rejoinT < 0) { this.rejoinT = 0; this.wreckKey = ''; for (const b of this.bits) b.from = { p: b.o.position.clone(), r: [b.o.rotation.x, b.o.rotation.y, b.o.rotation.z] }; }
+    // the machine sits still on the ground while it's in bits
+    this.chassis.rotation.set(0, 0, 0); this.chassis.position.y = 0; this.pitch = this.roll = this.heave = 0; this.pitchV = this.rollV = this.heaveV = 0;
+    for (const w of this.wheels) w.piv.scale.y = 1;
+    if (this.rejoinT >= 0) {
+      this.rejoinT += dt;
+      const u = Math.min(1, this.rejoinT / WRECK_REJOIN), c = 1.7, k = 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+      for (const b of this.bits) {
+        b.o.position.lerpVectors(b.from!.p, b.rest, k);
+        b.o.position.y += Math.sin(u * Math.PI) * 1.4;
+        const m = Math.min(1, u * 1.2);
+        b.o.rotation.set(b.from!.r[0] + (b.restRot[0] - b.from!.r[0]) * m, b.from!.r[1] + (b.restRot[1] - b.from!.r[1]) * m, b.from!.r[2] + (b.restRot[2] - b.from!.r[2]) * m);
+      }
+      const y = -this.drop * (1 - k);
+      this.body.position.y = y; if (this.tool) this.tool.position.y = this.toolY + y;
+      if (u >= 1) this.mend();
+      return;
+    }
+    if (this.wreckT < WRECK_FLY) { this.fly(Math.min(dt, 0.05)); }
+    const base = this.baseBit;
+    this.body.position.y = base ? base.o.position.y - base.rest.y : -this.drop;
+    if (this.tool) this.tool.position.y = this.toolY + this.body.position.y;
+  }
+
+  private breakUp(v: Vehicle, dir: { x: number; y: number }, live: boolean) {
+    if (this.wreckG) this.mend();
+    const rnd = seeded(v.id * 7919 + v.wreck!.tick);
+    const g = this.wreckG = new Group();
+    this.chassis.add(g);
+    // hide the merged meshes (keep the pipe, the grain heap and the tool)
+    this.whole = this.body.children.filter(o => o !== this.pipe && o !== this.load && (o as Mesh).isMesh);
+    for (const o of this.whole) o.visible = false;
+    // flung along (nx, ny) in the world → the machine's own frame (x forward, z sideways)
+    const nx = v.wreck!.nx, ny = v.wreck!.ny, lx = nx * dir.x + ny * dir.y, lz = -nx * dir.y + ny * dir.x;
+    const parts = partTemplate(this.model);
+    const base = parts.find(p => p.name === 'body');
+    // the chassis falls flat onto the ground once its wheels are gone
+    this.drop = base ? Math.max(0, base.centre.y - base.size.y / 2 - 0.05) : 0.4;
+    this.bits = [];
+    const add = (o: Object3D, rest: Vector3, rr: number, kick: number, up: number, isBase = false) => {
+      o.position.copy(rest);
+      const out = new Vector3(rest.x, 0, rest.z).normalize();
+      const b: Bit = { o, rest: rest.clone(), restRot: [o.rotation.x, o.rotation.y, o.rotation.z], rr,
+        v: isBase ? new Vector3(lx * 1.2, 1.5, lz * 1.2)
+          : new Vector3((out.x * (1.5 + rnd() * 2.5) + lx * (1.5 + rnd() * 3)) * kick, up * (0.7 + rnd() * 0.6), (out.z * (1.5 + rnd() * 2.5) + lz * (1.5 + rnd() * 3)) * kick),
+        w: isBase ? new Vector3((rnd() - 0.5) * 0.8, (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.8) : new Vector3((rnd() - 0.5) * 10, (rnd() - 0.5) * 8, (rnd() - 0.5) * 10) };
+      this.bits.push(b);
+    };
+    if (base) add(this.partMesh(base), base.centre, base.size.y / 2, 0, 0, true);
+    this.baseBit = base ? this.bits[0] : null;
+    for (const p of parts) {
+      if (p === base) continue;
+      const up = p.name === 'roof' ? 7.5 : p.name === 'cab' ? 5.5 : p.name === 'bonnet' ? 6 : 4.5;
+      add(this.partMesh(p), p.centre, Math.min(p.size.x, p.size.y, p.size.z) / 2, 1, up);
+    }
+    // the wheels roll off sideways
+    for (const w of this.wheels) {
+      const b: Bit = { o: w.piv, rest: w.piv.position.clone(), restRot: [0, 0, 0], rr: Math.min(w.r * 0.45, 0.35),
+        v: new Vector3(lx * (1 + rnd() * 2), 2 + rnd() * 2.5, Math.sign(w.piv.position.z || 1) * (2.5 + rnd() * 2.5) + lz * 1.5),
+        w: new Vector3((rnd() - 0.5) * 6, (rnd() - 0.5) * 3, (rnd() - 0.5) * 6) };
+      w.piv.rotation.set(0, 0, 0);
+      this.bits.push(b);
+    }
+    this.wreckT = 0; this.rejoinT = -1;
+    if (!live) { const c = this.onClonk; this.onClonk = null; while (this.wreckT < WRECK_FLY) this.fly(1 / 60); this.onClonk = c; }
+  }
+
+  private partMesh(p: PartTemplate): Object3D {
+    const o = new Group();
+    if (p.solid) { const m = new Mesh(p.solid, bodyMat); m.castShadow = true; m.receiveShadow = true; o.add(m); }
+    if (p.glass) o.add(new Mesh(p.glass, glassMat));
+    this.wreckG!.add(o);
+    return o;
+  }
+
+  /** One step of the bits flying, bouncing and sliding to a stop. */
+  private fly(h: number) {
+    this.wreckT += h;
+    for (const b of this.bits) {
+      b.v.y -= 14 * h;
+      b.o.position.addScaledVector(b.v, h);
+      b.o.rotation.x += b.w.x * h; b.o.rotation.y += b.w.y * h; b.o.rotation.z += b.w.z * h;
+      if (b.o.position.y < b.rr) {
+        b.o.position.y = b.rr;
+        if (b.v.y < -1.5) this.onClonk?.(Math.min(1, -b.v.y / 8));
+        b.v.y = b.v.y < -0.8 ? -b.v.y * 0.32 : 0;
+        b.v.x *= 0.6; b.v.z *= 0.6; b.w.multiplyScalar(0.5);
+      }
+      if (b.o.position.y <= b.rr + 0.01) { const f = Math.max(0, 1 - 3.5 * h); b.v.x *= f; b.v.z *= f; b.w.multiplyScalar(Math.max(0, 1 - 5 * h)); }
+    }
+  }
+
+  /** All back together: the merged meshes again. */
+  private mend() {
+    for (const b of this.bits) { b.o.position.copy(b.rest); b.o.rotation.set(...b.restRot); }
+    if (this.wreckG) { this.chassis.remove(this.wreckG); this.wreckG = null; }
+    for (const o of this.whole) o.visible = true;
+    if (this.fine) this.fine.visible = true;
+    this.body.position.y = 0;
+    this.bits = []; this.whole = []; this.rejoinT = -1; this.wreckT = 0;
   }
 
   /** A knock (collision): the body jolts and bounces back on its springs. */

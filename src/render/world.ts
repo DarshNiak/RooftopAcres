@@ -112,6 +112,8 @@ export class WorldRenderer {
   }
   /** A machine hit something (bump event): jolt its body on the springs. */
   kick(id: number, strength: number) { this.vobjs.get(id)?.kick(strength); this.dirty = true; }
+  /** a bit of a crashed machine hits the ground (for the clonk) */
+  onVehicleClonk: ((id: number, x: number, y: number, strength: number) => void) | null = null;
   private ring = selectionRing();
   /** full-screen multiply quad for the time-of-day grade */
   private grade = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
@@ -347,7 +349,11 @@ export class WorldRenderer {
     for (const v of s.vehicles) {
       seen.add(v.id);
       let o = this.vobjs.get(v.id);
-      if (!o || o.model !== v.model) { if (o) this.scene.remove(o.root); o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root); }
+      if (!o || o.model !== v.model) {
+        if (o) this.scene.remove(o.root);
+        o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root);
+        const vid = v.id; o.onClonk = st => { const p = this.pose(v).pos; this.onVehicleClonk?.(vid, p.x, p.y, st); };
+      }
       const p = this.pose(v);
       o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP, this.roughAt(s, v.id, p.pos.x, p.pos.y));
       o.near(cam.three.position);

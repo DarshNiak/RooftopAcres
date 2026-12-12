@@ -78,8 +78,8 @@ export class WalkStick {
     if (!on) { this.keys.clear(); this.sx = this.sy = 0; this.knob.style.transform = ''; this.touchId = null; }
   }
   /** Name the machine you can get into (or hide the button). */
-  offer(label: string | null) {
+  offer(label: string | null, icon = '🚜') {
     this.getInBtn.hidden = !label;
-    if (label) this.getInBtn.querySelector('small')!.textContent = label;
+    if (label) { this.getInBtn.querySelector('small')!.textContent = label; this.getInBtn.querySelector('b')!.textContent = icon; }
   }
 }

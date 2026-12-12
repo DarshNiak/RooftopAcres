@@ -28,6 +28,8 @@ export interface WalkHooks {
   busy(): boolean;
   /** send our farmer's spot / a bump to the friends in co-op (nothing when farming alone) */
   send?(m: FootMsg): void;
+  /** put a crashed machine back together */
+  repair?(id: number): void;
 }
 
 /** Running into a friend faster than this (closing speed, m/s) knocks you both apart. */
@@ -41,7 +43,7 @@ export class WalkMode {
   readonly farmer: Farmer3D;
   readonly stick: WalkStick;
   private attached = false;
-  private near: number | null = null;
+  private near: number | null = null; private nearFix = false;
   private saveT = 0; private stillFor = 0; private wasBusy = false;
   private key: string;
   readonly friends: Friends;
@@ -121,6 +123,7 @@ export class WalkMode {
     if (this.near === null) return;
     const id = this.near;
     this.walker.jump();
+    if (this.nearFix) { sfx('clank', { gain: 0.6 }); this.hooks.repair?.(id); return; }
     sfx('whoosh', { gain: 0.4 });
     setTimeout(() => this.hooks.enterDrive(id), 180);
   }
@@ -248,14 +251,19 @@ export class WalkMode {
     this.stillFor = w.speed > 0.05 || !w.grounded ? 0 : this.stillFor + dt;
     if (this.stillFor < 1.2) this.world.dirty = true;
     // a machine within reach: offer to get in
-    let best: number | null = null, bd = 1.6;                            // metres from the machine's side
+    // …or a crashed one lying in bits: offer to repair it (from a little further, the bits are spread out)
+    let best: number | null = null, bd = 1.6, fix = false;               // metres from the machine's side
     for (const v of this.state().vehicles) {
       if (!drivable(v) || (v.drive && v.drive.by)) continue;
-      if (Math.abs(v.pos.x - w.x) > 12 || Math.abs(v.pos.y - w.y) > 12) continue;
+      if (Math.abs(v.pos.x - w.x) > 14 || Math.abs(v.pos.y - w.y) > 14) continue;
       const p = this.world.pose(v);
-      const d = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y).d; if (d < bd) { bd = d; best = v.id; }
+      const d = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y).d - (v.wreck ? 1.6 : 0);
+      if (d < bd) { bd = d; best = v.id; fix = !!v.wreck; }
     }
-    if (best !== this.near) { this.near = best; this.stick.offer(best === null ? null : 'Get in'); }
+    if (best !== this.near || fix !== this.nearFix) {
+      this.near = best; this.nearFix = fix;
+      this.stick.offer(best === null ? null : fix ? 'Repair' : 'Get in', fix ? '🔧' : '🚜');
+    }
     this.saveT += dt;
     if (this.saveT > 2) { this.saveT = 0; try { localStorage.setItem(this.key, JSON.stringify({ x: Math.round(w.x * 10) / 10, y: Math.round(w.y * 10) / 10 })); } catch { /* private mode */ } }
   }

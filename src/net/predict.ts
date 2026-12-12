@@ -5,7 +5,7 @@
 // Until then, what you see of your own machine is this local copy (view()).
 import type { Command } from '../sim/commands';
 import type { GameState, Job, Vehicle } from '../sim/state';
-import { moveDriven, needsPower, POSE_DT, toolOf } from '../sim/manual';
+import { lastStruck, moveDriven, needsPower, POSE_DT, toolOf } from '../sim/manual';
 import { markRect, workStrip } from '../sim/fields';
 import { MACHINES } from '../data/machines';
 import { inRect } from '../data/map';
@@ -68,7 +68,7 @@ export class Predictor {
     this.paintAhead(view, car);
     this.n++;
     const p = [car.pos.x, car.pos.y, car.dir.x, car.dir.y, car.speed, car.slip ?? 0, car.steerA ?? 0, this.input.steer, this.input.throttle, bump];
-    if (impl) p.push(impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y);
+    p.push(...(impl ? [impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y] : [0, 0, 0, 0]), lastStruck ?? -1);
     this.send({ type: 'pose', by: this.me, vehicle: v.id, p });
   }
 

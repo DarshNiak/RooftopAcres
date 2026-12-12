@@ -36,6 +36,8 @@ export class Juice {
   private reduce() { return settings.reduceMotion; }
 
   /** Positional gain & pan for a world point (§24.1): fades over ~80 m from the view centre. */
+  /** A bit of a crashed machine landing. */
+  clonk(x: number, y: number, strength: number) { const pl = this.place(x, y); if (pl.gain > 0.03) sfx('clonk', { ...pl, gain: pl.gain * (0.3 + 0.6 * strength), gap: 0.03 }); }
   private place(x: number, y: number): { gain: number; pan: number } {
     const cam = this.world.cam;
     const d = Math.hypot(x - cam.x, y - cam.y);
@@ -62,6 +64,24 @@ export class Juice {
       }
       case 'hitch': { const t = veh(e.tractor); if (t) { sfx(e.off ? 'thunk' : 'clank', this.place(t.pos.x, t.pos.y)); haptic(e.off ? 12 : 25); } break; }
       case 'power': { const v = veh(e.vehicle); if (v) sfx(e.on ? 'whoosh' : 'pour_stop', { ...this.place(v.pos.x, v.pos.y), gap: 0.3 }); break; }
+      case 'wreck': {
+        // a crash: a big wooden-metal thwack, a burst of dust, the phone shakes
+        const v = veh(e.vehicle);
+        if (!v) break;
+        const pl = this.place(v.pos.x, v.pos.y);
+        sfx('bonk', { ...pl, gain: Math.min(1, pl.gain * 1.4), gap: 0.1 }); sfx('clank', { ...pl, gap: 0.1 }); sfx('thunk', { ...pl, gap: 0.05 });
+        if (e.driver === this.me) haptic(120);
+        for (let i = 0; i < 16; i++) this.fx.spawn('dust', v.pos.x + (Math.random() - 0.5) * 3, v.pos.y + (Math.random() - 0.5) * 3, 0.8, { size: 0.8, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, vz: 2 + Math.random() * 2, c: '#D9C8A8' });
+        break;
+      }
+      case 'repaired': {
+        const v = veh(e.vehicle);
+        if (!v) break;
+        const pl = this.place(v.pos.x, v.pos.y);
+        sfx('snap', { ...pl, gap: 0.1 }); setTimeout(() => sfx('sparkle', pl), 700);
+        this.fx.burst('sparkle', v.pos.x, v.pos.y, 2, 14, 2);
+        break;
+      }
       case 'bump': {
         const v = veh(e.vehicle);
         if (!v) break;
