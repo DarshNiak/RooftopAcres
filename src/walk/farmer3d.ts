@@ -127,7 +127,7 @@ export class Farmer3D {
       // back into root space (root has no rotation now, only position)
       p.o.position.sub(this.root.position);
       this.root.add(p.o);
-      const sp = 0.6 + Math.random() * 0.7, up = 2.2 + Math.random() * 2.4;
+      const sp = 0.6 + Math.random() * 0.7, up = 2.2 + Math.random() * 2.4 + Math.min(4, Math.hypot(ix, iy) * 0.3);   // a harder hit throws higher
       p.v.set(ix * sp + (Math.random() - 0.5) * 2.4, up + (p.o === this.head ? 1.5 : 0), iy * sp + (Math.random() - 0.5) * 2.4);
       p.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 18);
       p.from = undefined;
