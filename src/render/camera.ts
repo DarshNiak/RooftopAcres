@@ -30,18 +30,15 @@ export class Camera {
   chaseDist = 30;
   /** extra look-around angle from dragging in the chase view; springs back */
   chaseLook = 0;
-  /** walk mode: following the farmer on foot from this distance (m); null = not walking */
-  walkDist: number | null = null;
   /** following a vehicle (or driving): zoom keeps it centred instead of zooming toward the pointer */
   tracking = false;
   private key = '';
   readonly three = new PerspectiveCamera(FOV, 1, 1, 4000);
 
-  get dist() { return this.chaseAz !== null ? this.chaseDist : this.walkDist ?? BASE_DIST / this.zoom; }
+  get dist() { return this.chaseAz !== null ? this.chaseDist : BASE_DIST / this.zoom; }
   /** Pitch above the horizon: steeper when far out, lower when close in. */
   get pitch() {
     if (this.chaseAz !== null) return (15 + this.chaseDist * 0.3) * Math.PI / 180;
-    if (this.walkDist !== null) return Math.min(56, 38 + this.walkDist * 0.35) * Math.PI / 180;
     const t = Math.min(1, Math.max(0, (this.zoom - 0.3) / (ZOOM_MAX - 0.3)));
     return (56 - 22 * Math.sqrt(t)) * Math.PI / 180;
   }
@@ -62,7 +59,7 @@ export class Camera {
   }
 
   /** Place the three.js camera from (x, y, zoom, yaw). */
-  private keyNow() { return `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}|${this.chaseAz}|${this.chaseDist}|${this.chaseLook}|${this.walkDist}`; }
+  private keyNow() { return `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}|${this.chaseAz}|${this.chaseDist}|${this.chaseLook}`; }
   sync() {
     this.key = this.keyNow();
     const c = this.three;
@@ -72,7 +69,7 @@ export class Camera {
     const p = this.pitch, d = this.dist;
     const h = Math.cos(p) * d;
     c.position.set(this.x + Math.cos(az) * h, Math.sin(p) * d + (chase ? 1.5 : 0), this.y + Math.sin(az) * h);
-    c.lookAt(this.x, chase ? 1.6 : this.walkDist !== null ? 0.8 : 0, this.y);
+    c.lookAt(this.x, chase ? 1.6 : 0, this.y);
     // the chase view looks along the ground: draw ~420 m (fogged out) so far chunks are culled
     c.near = Math.max(0.5, d * 0.02); c.far = chase ? CHASE_FAR : d * 6 + 2500;
     c.updateProjectionMatrix();
@@ -122,7 +119,6 @@ export class Camera {
   }
   zoomAt(factor: number, sx: number, sy: number) {
     if (this.chaseAz !== null) { this.chaseDist = Math.min(70, Math.max(11, this.chaseDist / factor)); this.sync(); return; }
-    if (this.walkDist !== null) { this.walkDist = Math.min(60, Math.max(6, this.walkDist / factor)); this.sync(); return; }
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * factor));
     // following a machine: zoom in / out on it, it stays centred
     if (this.tracking) { this.zoom = z; this.sync(); return; }
