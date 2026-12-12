@@ -14,7 +14,7 @@ const EMOTE_OK = /^.{1,4}$/u;
 export const HASH_EVERY = 50;
 export const TICK_MS_NET = 100;
 /** Commands only the host may issue (a guest's copy is dropped). */
-const HOST_ONLY = new Set<Command['type']>(['catchUp', 'online', 'netKey']);
+const HOST_ONLY = new Set<Command['type']>(['catchUp', 'online', 'netKey', 'codeJoin']);
 
 /** A farm copy the guest already has (to compare with the host's, §19.3). */
 export interface Copy { farmId: string; rev: number; revBy: string; lineage: [number, string][]; savedAt: number }

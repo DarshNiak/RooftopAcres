@@ -130,6 +130,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **No stuck name tags, really (v0.39.10)**: a machine shows a name only while someone drives it or a hired job / fetch run they started is going; a stuck name on a tractor left halfway through a hand job (paused) is cleaned up too.
 - **Typing in sheets (v0.39.11)**: a sheet no longer redraws while you type in it, so the phone keyboard stays open (adding a farmer took one letter at a time); it catches up as soon as you leave the box.
 - **Grandpa on top (v0.39.12)**: the guide's card (and every sheet and button of the game screen) shows above the walking joystick and Jump button, not under them.
+- **Shared farms are live farms (v0.40.0)**: adding a farmer puts the farm online at once, and a farm with friends on it always opens live (from the farms list too — no code needed), with a code every phone works out the same; whoever joins with the code becomes one of the farm's farmers automatically.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired

@@ -14,7 +14,7 @@ import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
 import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { emptyCabs } from './sim/manual';
-import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
+import { cleanCode, codeForFarm, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
 import { bestSlot, TEAM_NAME } from './sim/team';
@@ -216,7 +216,11 @@ async function openGame(farmId: string, me: string): Promise<boolean> {
   if (!opened || !canAccess(opened.state, me)) return false;
   const bks = await saves.backups(farmId).catch(() => [] as BackupRec[]);
   accounts.setLastFarm(farmId);
-  if (opened.state.netCode && opened.state.members.length) { void openOnline(opened, me, bks); return true; }
+  // a farm shared with friends always opens live (its own code if it never had one: every phone works out the same)
+  if (opened.state.members.length) {
+    if (!opened.state.netCode) opened.state.netCode = codeForFarm(farmId);
+    void openOnline(opened, me, bks); return true;
+  }
   startGame(opened.state, opened.blob, me, bks, { restored: opened.restored });
   return true;
 }
@@ -495,7 +499,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
           }
           return MOVED;
         }
-        if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under 🌐 Farmers`;
+        // joined with the farm's code: that's the invitation — they're one of its farmers from now on
+        if (!canAccess(s, h.user)) {
+          if (s.members.length >= 15) return 'This farm already has 16 farmers';
+          void command({ type: 'codeJoin', by: me, user: h.user });
+        }
         const known = s.netKeys?.[h.user];
         if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;
         if (host.users.length >= 6) return 'This farm already has 6 farmers online';
@@ -567,7 +575,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     info: () => net ? { role: net.role, code: net.code, users: net.role === 'host' ? net.users : (state.online?.length ? state.online : [hostName, me]), host: net.role === 'host' ? me : hostName } : null,
     open: async () => {
       if (net) return net.code;
-      const code = state.netCode ?? newCode();
+      const code = state.netCode ?? codeForFarm(state.farmId);
       const t = openTransport(code);
       if (t instanceof TrysteroTransport) await t.ready.catch(() => { throw new Error('Could not go online — check the internet connection'); });
       startHosting(t, code);

@@ -3,7 +3,7 @@ import { createFarm, type GameState } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
-import { MemoryHub } from '../src/net/transport';
+import { codeForFarm, MemoryHub } from '../src/net/transport';
 import { CLAIM_TICKS, claimWins, footOk, GuestSession, HostSession, NET_VERSION, newerBuild, PEER_SILENT_MS, UPDATE, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
@@ -324,6 +324,30 @@ describe('lockstep co-op (§18.1)', () => {
     await run(p, CLAIM_TICKS * 2 + 2);
     expect(p.guest.connected).toBe(true);
     expect(p.guest.hostNearby).toBe(false);
+  });
+
+  it('a farm worked out its own code the same on every phone; joining with it makes you one of its farmers (only the host can add you)', async () => {
+    expect(codeForFarm('farm-123')).toBe(codeForFarm('farm-123'));
+    expect(codeForFarm('farm-123')).not.toBe(codeForFarm('farm-124'));
+    expect(codeForFarm('farm-123')).toMatch(/^[A-HJ-NP-Z2-9]{5}$/);
+    const p = pair();
+    await run(p, 3);
+    // a guest can't add anyone itself
+    void p.guest.submit({ type: 'codeJoin', by: FRIEND, user: 'stranger' });
+    await run(p, 3);
+    expect(p.hs().members).not.toContain('stranger');
+    // the host lets in someone who joined with the code
+    const r1 = p.host.submit({ type: 'codeJoin', by: OWNER, user: 'Newbie' });
+    await run(p, 3);
+    expect(await r1).toBeNull();
+    expect(p.hs().members).toContain('newbie');
+    expect(p.gs()!.members).toContain('newbie');
+    // already on the farm: nothing changes
+    const n = p.hs().members.length;
+    const r2 = p.host.submit({ type: 'codeJoin', by: OWNER, user: FRIEND });
+    await run(p, 2);
+    expect(await r2).toBeNull();
+    expect(p.hs().members.length).toBe(n);
   });
 
   it('the host asks about a joining farmer once, however many times they say hello meanwhile', async () => {
