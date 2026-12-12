@@ -13,6 +13,7 @@ import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
 import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { emptyCabs } from './sim/manual';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
@@ -306,7 +307,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   menu.root.remove();
   let state = initial;
   // nobody is still sitting in a cab from a previous visit (not when joining a friend: their farm is live, the cabs really are taken)
-  if (!opts.guest) for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
+  if (!opts.guest) emptyCabs(state);
   // a guest drives its own machine on its own phone (net/predict.ts); everything shows that copy
   let pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
   // a crash we drive into shows at once on this phone; the farm confirms it a round trip later (render + juice carry on)
@@ -520,7 +521,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
         if (!s) { hud.toast('Their copy could not be opened — carrying on with yours'); return; }
         void saves.saveBackup(state.farmId, 'replaced', makeBlob(state, saver, me, Date.now())).catch(() => {});
-        for (const v of s.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; }
+        emptyCabs(s);
         sim.setState(s);
         saver.adopt(rev, lineage);
         void save();

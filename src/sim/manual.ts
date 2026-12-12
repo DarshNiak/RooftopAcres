@@ -120,6 +120,15 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
 
 /** Someone left the session (or the cab): park their machine where it stands. */
 export function leaveCabOf(s: GameState, v: Vehicle) { leaveCab(s, v); }
+/** Opening a saved farm (nobody is on it yet): everyone is out of the cabs, and a machine nobody is using
+ *  carries no farmer's name (a save made mid-drive used to bring the driver's tag back for good). */
+export function emptyCabs(s: GameState) {
+  for (const v of s.vehicles) if (v.drive) leaveCab(s, v);
+  for (const v of s.vehicles) {
+    v.rider = undefined;
+    if (v.user && !s.jobs.some(j => j.tractor === v.id || j.implement === v.id)) { v.lastDriver = v.user; v.user = undefined; }
+  }
+}
 function leaveCab(s: GameState, v: Vehicle) {
   const by = v.drive?.by;
   v.drive = undefined;
