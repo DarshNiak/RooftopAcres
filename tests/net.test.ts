@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createFarm, type GameState } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
 import { MemoryHub } from '../src/net/transport';
-import { claimWins, footOk, GuestSession, HostSession, NET_VERSION, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
+import { claimWins, footOk, GuestSession, HostSession, NET_VERSION, PEER_SILENT_MS, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
 import type { Vehicle } from '../src/sim/state';
@@ -220,6 +220,45 @@ describe('lockstep co-op (§18.1)', () => {
     expect(wreckedAt).toBeGreaterThan(seen[0].at);                        // the friend saw it first
     expect(seen[0].hits).toEqual([{ id: b.id, nx: b.wreck!.nx, ny: b.wreck!.ny }]);   // the same machine, flung the same way
     expect(a.wreck).toBeUndefined();
+  });
+
+  it('a friend who goes quiet in a cab (phone locked, app hidden) loses the seat: the cab is freed; they come back on their own', async () => {
+    let clock = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const p = pair();
+      await run(p, 3);
+      const t = p.hs().vehicles.find(v => v.model === 't_rusty')!;
+      expect(await (async () => { const r = p.guest.submit({ type: 'enterDrive', by: FRIEND, vehicle: t.id }); await run(p, 4); return r; })()).toBeNull();
+      expect(p.hs().vehicles.find(v => v.id === t.id)!.drive?.by).toBe(FRIEND);
+      // still there: the heartbeat keeps the seat while the host's clock runs on
+      for (let i = 0; i < 20; i++) { clock += 1000; await run(p, 1); }
+      expect(p.host.users).toContain(FRIEND);
+      // the friend's phone goes to sleep: nothing from it any more
+      for (let i = 0; i < 4; i++) { clock += PEER_SILENT_MS / 3; p.host.tick(); }
+      p.host.tick();
+      expect(p.host.users).toEqual([OWNER]);
+      expect(p.hs().vehicles.find(v => v.id === t.id)!.drive).toBeUndefined();   // no lock, no name tag
+      expect(p.hs().online).toEqual([OWNER]);
+      // the phone wakes: told it was let go, it says hello again and is back on the farm (out of the cab)
+      await run(p, 6);
+      expect(p.host.users).toEqual([OWNER, FRIEND]);
+      expect(p.events).not.toContain('hostLost:' + OWNER);
+      expect(JSON.stringify(p.gs())).toBe(JSON.stringify(p.hs()));
+    } finally { spy.mockRestore(); }
+  });
+
+  it('a new host (after a hand-over) frees the old host’s cab at once', () => {
+    const hub = new MemoryHub();
+    let s = farm();
+    const t = s.vehicles.find(v => v.model === 't_rusty')!;
+    expect(apply(s, { type: 'enterDrive', by: OWNER, vehicle: t.id })).toBeNull();
+    s.online = [OWNER, FRIEND];
+    // the owner's phone (the host) left; the friend runs the farm now, nobody else to wait for
+    const h = new HostSession(hub.join(), simOf(() => s, x => { s = x; }), FRIEND, { admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [[1, FRIEND]] }) }, 'ABCDE');
+    h.tick();
+    expect(s.vehicles.find(v => v.id === t.id)!.drive).toBeUndefined();
+    expect(s.online).toEqual([FRIEND]);
   });
 
   it('the farm stays up when the host leaves: the next farmer runs it, others carry on with them', async () => {

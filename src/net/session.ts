@@ -9,7 +9,7 @@ import type { GameState } from '../sim/state';
 import { hashState } from '../sim/hash';
 import type { PeerId, Transport } from './transport';
 
-export const NET_VERSION = 1;
+export const NET_VERSION = 2;
 const EMOTE_OK = /^.{1,4}$/u;
 export const HASH_EVERY = 50;
 export const TICK_MS_NET = 100;
@@ -46,6 +46,10 @@ type Wire =
   | FootMsg
   | { k: 'saved'; rev: number; lineage: [number, string][] }
   | { k: 'bye'; user: string }
+  /** a guest's heartbeat: still here (a phone that goes quiet loses its seat and its cab) */
+  | { k: 'alive' }
+  /** host → a guest it let go for going quiet: you're off the farm; say hello again to come back */
+  | { k: 'drop' }
   | { k: 'pull'; farmId: string }
   | { k: 'mirror'; json: string; rev: number; lineage: [number, string][] }
   /** "I am running this farm" (on start and to each newcomer): two hosts settle who keeps it */
@@ -57,6 +61,11 @@ type Wire =
 export const HOST_STALL_MS = 10_000;
 /** Ticks a new host keeps the farmers who were online for them to reconnect (cabs stay theirs). */
 const GRACE_TICKS = 120;
+/** A guest sends a heartbeat this often… */
+export const ALIVE_MS = 2000;
+/** …and the host lets a guest go (frees their cab, takes them off the online list) after this long without a word:
+ *  their phone is locked, the app is in the background, or the connection died without a goodbye. */
+export const PEER_SILENT_MS = 15_000;
 /** Does claim a beat claim b? More farmers connected, then the earlier start, then the name. */
 export function claimWins(a: { user: string; at: number; n: number }, b: { user: string; at: number; n: number }): boolean {
   if (a.n !== b.n) return a.n > b.n;
@@ -117,6 +126,8 @@ interface Waiter { done: (r: string | null) => void }
 export class HostSession {
   readonly role = 'host' as const;
   private peers = new Map<PeerId, { user: string }>();
+  /** when we last heard anything from each guest */
+  private heardAt = new Map<PeerId, number>();
   private pulling = new Map<PeerId, string>();
   private local: { c: Command; w: Waiter }[] = [];
   private queue: Entry[] = [];
@@ -129,12 +140,16 @@ export class HostSession {
   private expect: Set<string>;
   private grace: number;
   readonly since = Date.now();
-  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string, opts: { expect?: string[] } = {}) {
+  private now: () => number;
+  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string, opts: { expect?: string[]; now?: () => number } = {}) {
+    this.now = opts.now ?? Date.now;
     this.expect = new Set((opts.expect ?? []).filter(u => u !== me));
     this.grace = this.expect.size ? GRACE_TICKS : 0;
-    net.onMessage((m: Wire, from) => { if (!this.closed) void this.onMessage(m, from); });
+    net.onMessage((m: Wire, from) => { if (!this.closed) { if (this.peers.has(from)) this.heardAt.set(from, this.now()); void this.onMessage(m, from); } });
     net.onPeer(id => { if (!this.closed) this.claim(id); }, id => { if (!this.closed) this.dropPeer(id); });
     this.claim();
+    // a new host (after a hand-over) says at once who is here: the old host's cab is freed straight away
+    this.onlineChanged();
   }
   get users(): string[] {
     const here = [...this.peers.values()].map(p => p.user).filter(u => u !== this.me);
@@ -186,6 +201,13 @@ export class HostSession {
     if (this.peers.size && s2.tick % HASH_EVERY === 0) this.net.send({ k: 'h', t: s2.tick, h: hashState(s2) } satisfies Wire);
     // farmers who never came back after a hand-over are offline now (their cabs are freed)
     if (this.grace > 0 && --this.grace === 0) { this.expect.clear(); this.onlineChanged(); }
+    // a guest gone quiet (phone locked, app hidden, link dead without a goodbye) loses their seat: told so, they reconnect when back
+    const now = this.now();
+    for (const id of [...this.peers.keys()]) {
+      if (now - (this.heardAt.get(id) ?? now) <= PEER_SILENT_MS) continue;
+      this.net.send({ k: 'drop' } satisfies Wire, id);
+      this.dropPeer(id);
+    }
   }
 
   /** Tell guests the host saved (they keep a mirror with the same rev). */
@@ -285,6 +307,7 @@ export class HostSession {
     // one seat per farmer: an older connection of the same user is dropped
     for (const [id, p] of this.peers) if (p.user === user) this.peers.delete(id);
     this.peers.set(from, { user });
+    this.heardAt.set(from, this.now());
     this.expect.delete(user);
     this.sendState(from);
     this.onlineChanged();
@@ -296,6 +319,7 @@ export class HostSession {
   }
   private dropPeer(id: PeerId) {
     const p = this.peers.get(id);
+    this.heardAt.delete(id);
     if (!this.peers.delete(id)) return;
     if (p && ![...this.peers.values()].some(x => x.user === p.user)) { this.poses.delete(p.user); this.poseBuf.delete(p.user); }
     this.onlineChanged();
@@ -324,6 +348,9 @@ export class GuestSession {
   private syncing = false;
   private retired = false;
   private lastBundle = Date.now();
+  private lastAlive = 0;
+  /** the host that let us go for going quiet (we rejoin it) */
+  private droppedBy: PeerId | null = null;
   /** the host's user name (from its state message) */
   hostUser = '';
   /** probing (opening a farm): others looking for the farm too, and when we started */
@@ -400,6 +427,7 @@ export class GuestSession {
     if (!this.sim || !this.started || this.retired) return 0;
     if (this.host && now - this.lastBundle > HOST_STALL_MS) { this.lostHost(); return 0; }
     if (!this.host) return 0;
+    if (now - this.lastAlive >= ALIVE_MS) { this.lastAlive = now; this.net.send({ k: 'alive' } satisfies Wire, this.host); }
     const s = this.sim.state();
     const behind = this.bundles.size;
     // play the host's ticks at a steady pace with a tick or two in hand, so a late packet doesn't
@@ -460,7 +488,8 @@ export class GuestSession {
         // only from our host, or from whoever runs the farm now when we have none
         if (this.host && from !== this.host) return;
         const s = JSON.parse(m.json) as GameState;
-        const fresh = this.host !== from;
+        const fresh = this.host !== from, sameHost = from === this.droppedBy;
+        this.droppedBy = null;
         this.host = from;
         this.hostUser = m.host;
         this.lastBundle = Date.now();
@@ -474,7 +503,7 @@ export class GuestSession {
           this.hooks.start(s, m);
         } else {
           this.sim?.setState(s);
-          if (fresh) this.hooks.hostFound?.(m.host);
+          if (fresh && !sameHost) this.hooks.hostFound?.(m.host);
         }
         return;
       }
@@ -485,6 +514,16 @@ export class GuestSession {
       case 'emote': this.hooks.emote?.(m.by, m.e); return;
       case 'walk': case 'bonk': if (from === this.host && footOk(m)) this.hooks.foot?.(m); return;
       case 'bye': this.probers.delete(from); if (from === this.host) this.lostHost(); return;
+      case 'drop': {
+        // the host let us go while we were quiet (asleep, hidden): same host, so just say hello again for a fresh copy
+        if (from !== this.host) return;
+        this.host = null; this.droppedBy = from;
+        this.bundles.clear(); this.hashes.clear();
+        for (const w of this.waiters.values()) w.done('Reconnecting…');
+        this.waiters.clear();
+        this.net.send(this.hello, from);
+        return;
+      }
       case 'host': this.heard = true; this.stopProbe(); if (!this.host) this.net.send(this.hello, from); return;
       case 'probe': if (m.user !== this.me) this.probers.set(from, { user: m.user, at: m.at }); return;
       case 'pull': if (!this.started || from === this.host) { this.host = from; this.hooks.pull?.(m.farmId); } return;
