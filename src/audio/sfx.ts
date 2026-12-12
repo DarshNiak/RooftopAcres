@@ -1,8 +1,8 @@
 // SFX recipes (§24.3). sfx('coin'), sfx('plink', { n: 3 }), positional via { gain, pan }.
-import { bus, ctx, duckMusic, noise, out, tone, type Place } from './core';
+import { bus, ctx, duckMusic, noise, noiseLoop, out, tone, type Place } from './core';
 
 const last = new Map<string, number>();
-const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kaching: 0.6, horn: 0.6, cough: 1.4, hack: 1.6, blowout: 1.2 };
+const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kaching: 0.6, horn: 0.6, cough: 1.4, hack: 1.8, blowout: 1.2 };
 
 export type SfxName = 'click' | 'tab' | 'open_card' | 'close_card' | 'coin' | 'kaching' | 'plink' | 'chime' | 'fanfare' | 'thunk'
   | 'clank' | 'stamp' | 'horn' | 'cash_register' | 'poof' | 'sparkle' | 'pour_stop' | 'error' | 'level_up' | 'photo'
@@ -51,9 +51,14 @@ export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = 
     case 'bird': for (let i = 0; i < 2 + Math.floor(Math.random() * 3); i++) tone(o, (3000 + Math.random() * 600) * r, 0.06, 'sine', 0.05, i * 0.09, 5000); break;
     case 'hopper': tone(o, 1800 * r, 0.02, 'square', 0.04); noise(o, 0.05, 0.1, 2500, 2, 0.02); break;
     case 'whoosh': noise(o, 0.5, 0.15, 300, 0.8, 0, 'bandpass', 2500); break;
-    // a farmer coughing in the smoke: three rough, voiced barks, the last one weaker
-    case 'hack': for (let i = 0; i < 3; i++) { const d = i * 0.32 + (i === 2 ? 0.12 : 0), g = i === 2 ? 0.6 : 1;
-      noise(o, 0.14, 0.32 * g, 900 + i * 120, 1.1, d, 'bandpass', 500); tone(o, 210 - i * 15, 0.11, 'sawtooth', 0.05 * g, d, 150); noise(o, 0.05, 0.18 * g, 2400, 0.8, d, 'highpass'); } break;
+    // a tiny toy farmer coughing in the smoke: two quick barks, a big one with a rattle, then a squeaky wheeze back in
+    case 'hack': {
+      const p = 640 * r;
+      toyCough(o, 0, 0.8, p); toyCough(o, 0.24, 0.7, p * 1.06);
+      toyCough(o, 0.62, 1, p * 0.94, 3);
+      wheeze(o, 1.12, 0.5, r);
+      break;
+    }
     // the engine lets go: a deep bang, a metal clatter and a gasp of steam
     case 'blowout': tone(o, 90, 0.5, 'sine', 0.5, 0, 35); noise(o, 0.35, 0.45, 500, 0.7, 0, 'lowpass', 120);
       for (let i = 0; i < 5; i++) tone(o, 900 + i * 330, 0.07, 'triangle', 0.06, 0.12 + i * 0.07, 500);
@@ -78,4 +83,43 @@ function fanfare(o: AudioNode) {
     tone(lp, f * 1.005, d, 'sawtooth', 0.05, i * 0.18, 0, 0.02);
     noise(o, 0.08, 0.08, 2500, 0.7, i * 0.18, 'highpass');
   });
+}
+
+/** One cough, voiced like a tiny toy: a burst of breath through the throat, then the voice catching on it.
+ *  Both run through three vowel formants ("uh"), pitched up about 1.6× for a little character.
+ *  `rattle` > 1 adds that many quick aftershocks (the "hu-hu-hu" of a big cough). */
+function toyCough(dest: AudioNode, when: number, vol: number, pitch: number, rattle = 1) {
+  if (!ctx) return;
+  const c = ctx, t0 = c.currentTime + when;
+  const mix = c.createGain(); mix.gain.value = 0.5; mix.connect(dest);
+  const ins: AudioNode[] = [];
+  for (const [f, q, g] of [[1050, 5, 1], [1950, 7, 0.55], [3800, 8, 0.25]]) {
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (0.97 + Math.random() * 0.06); bp.Q.value = q;
+    const bg = c.createGain(); bg.gain.value = g * 2.2;
+    bp.connect(bg); bg.connect(mix); ins.push(bp);
+  }
+  for (let k = 0; k < rattle; k++) {
+    const t = t0 + k * 0.15, kv = vol * (k === 0 ? 1 : 0.6 - k * 0.1), len = k === 0 ? 0.2 : 0.13;
+    // the burst: breath forced out past the closed throat — sharp start, quick fall
+    const n = noiseLoop(); if (!n) return;
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.22 * kv, t + 0.012); ng.gain.setTargetAtTime(0.0001, t + 0.03, len * 0.35);
+    n.connect(ng); for (const i of ins) ng.connect(i);
+    n.start(t, Math.random()); n.stop(t + len * 2);
+    // the voice catching: a buzzy squeak that drops in pitch as the breath runs out
+    const v = c.createOscillator(); v.type = 'sawtooth';
+    v.frequency.setValueAtTime(pitch * (k === 0 ? 1.12 : 1), t + 0.01); v.frequency.exponentialRampToValueAtTime(pitch * 0.72, t + len + 0.02);
+    const vg = c.createGain(); vg.gain.setValueAtTime(0.0001, t + 0.01); vg.gain.linearRampToValueAtTime(0.2 * kv, t + 0.035); vg.gain.setTargetAtTime(0.0001, t + 0.07, len * 0.3);
+    v.connect(vg); for (const i of ins) vg.connect(i);
+    v.start(t); v.stop(t + len * 2);
+    // the little click of the throat letting go
+    noise(dest, 0.015, 0.025 * kv, 2600, 1.2, t - c.currentTime, 'highpass');
+  }
+}
+
+/** Gasping back in after a coughing fit: a thin, squeaky, rising whistle of breath. */
+function wheeze(dest: AudioNode, when: number, vol: number, r: number) {
+  if (!ctx) return;
+  noise(dest, 0.42, 0.1 * vol, 2600 * r, 9, when, 'bandpass', 4200 * r);
+  tone(dest, 1500 * r, 0.4, 'sine', 0.05 * vol, when + 0.03, 2300 * r, 0.12);
+  tone(dest, 3000 * r, 0.3, 'sine', 0.015 * vol, when + 0.08, 4400 * r, 0.1);
 }
