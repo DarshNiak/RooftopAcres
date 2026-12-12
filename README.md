@@ -128,6 +128,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Hand over on leaving (v0.39.8)**: the phone running a live farm hands it to the friends there the moment it leaves the app (iPhones stop the page at once, so it used to take 10 s); a friend takes over in under half a second, and the phone rejoins as a guest when it comes back.
 - **No stuck name tags (v0.39.9)**: a farm saved while someone was driving no longer opens with their name stuck over the machine (the seat was emptied but the tag stayed); farms that already have a stuck tag are cleaned up when opened.
 - **No stuck name tags, really (v0.39.10)**: a machine shows a name only while someone drives it or a hired job / fetch run they started is going; a stuck name on a tractor left halfway through a hand job (paused) is cleaned up too.
+- **Typing in sheets (v0.39.11)**: a sheet no longer redraws while you type in it, so the phone keyboard stays open (adding a farmer took one letter at a time); it catches up as soon as you leave the box.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
