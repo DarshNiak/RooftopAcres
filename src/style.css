@@ -742,3 +742,14 @@ body.hud-hidden .presence, body.hud-hidden:not(.portrait) .presence { top: calc(
 body.hud-hidden .cambtns { bottom: calc(16px + var(--safe-b)); }
 /* in the cab the cab's own eye is the switch; the farmers online sit under its top row */
 body.driving.hud-hidden .presence { display: flex; top: calc(70px + var(--safe-t)); right: auto; pointer-events: none; }
+
+/* phone cab: steering wheel, pedals and gear stay big; every other control is smaller */
+body.touch .dtools { gap: 13px; }
+body.touch .dtools .gbtn, body.touch:not(.portrait) .dtools .gbtn { width: 44px; height: 44px; }
+body.touch .dtools .gbtn .ico, body.touch:not(.portrait) .dtools .gbtn .ico { width: 20px; height: 20px; }
+body.touch .dtools .gbtn small, body.touch .pedals .cruise small, body.touch .gbtn.top small { font-size: 9px; padding: 0 5px; bottom: -7px; }
+body.touch:not(.portrait) .dtools { gap: 8px; }
+body.touch .pedals .cruise { width: 42px; height: 42px; left: 22px; bottom: 120px; }
+body.touch .pedals .cruise .ico { width: 19px; height: 19px; }
+body.touch .gbtn.top { width: 40px; height: 40px; }
+body.touch .gbtn.top .ico { width: 19px; height: 19px; }
