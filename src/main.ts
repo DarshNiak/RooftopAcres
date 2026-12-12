@@ -450,6 +450,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (c.type === 'lowerTool') pred.flagTool(state, c.vehicle, { lowered: c.down });
       if (c.type === 'toolPower') pred.flagTool(state, c.vehicle, { on: c.on });
       if (c.type === 'exitDrive') pred.stop();
+      if (c.type === 'gear') pred.setGear(c.gear);
     }
     return net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
   };
@@ -799,6 +800,18 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         else hud.toast(`💥 ${name} fell apart${e.by ? ` — ${e.by} rammed it` : ''}`);
         // with walking off nobody can get to the bits: whoever did it (or drove it) puts it back after a few seconds
         if (!walk.on && (e.driver === me || (!e.driver && e.by === me))) setTimeout(() => void command({ type: 'repair', by: me, vehicle: e.vehicle }), 6000);
+        void save();
+      } else if (e.k === 'strain') {
+        // the engine lugs (sim/engine.ts): a plough in D — shift down before it blows
+        if (e.by === me) hud.toast('🔥 The engine is struggling! Shift to L 🐢 or ease off');
+      } else if (e.k === 'engineOut') {
+        // the engine blew out (sim/engine.ts): the driver is thrown out coughing, walks over and fixes it
+        const v = state.vehicles.find(v => v.id === e.vehicle), name = v ? MACHINES[v.model].name : 'A machine';
+        if (drive.active && drive.vehicleId === e.vehicle) void exitDrive();
+        if (ride.active && ride.vehicleId === e.vehicle) void exitRide();
+        if (e.driver === me) hud.toast(`💨 *cough cough* ${name}'s engine blew out!${walk.on ? ' Walk up to it and fix it 🔧 — and plough in L next time 🐢' : ' Fixing it… plough in L next time 🐢'}`);
+        else hud.toast(`💨 ${name}'s engine blew out${e.driver ? ` — ${e.driver} ploughed in D` : ''}`);
+        if (!walk.on && e.driver === me) setTimeout(() => void command({ type: 'repair', by: me, vehicle: e.vehicle }), 6000);
         void save();
       } else if (e.k === 'repaired') { world.dirty = true; void save(); }
       else if (e.k === 'stage') {

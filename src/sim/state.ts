@@ -34,6 +34,9 @@ export interface Field {
 export interface PathPt { x: number; y: number; s: 0 | 1 | 2 | 3; low?: 0 | 1 }
 export interface Vec { x: number; y: number }
 
+/** Gearbox (hand driving): D drive, N neutral (revs only), R reverse, L low (slow, strong — for heavy tools). */
+export type Gear = 'D' | 'N' | 'R' | 'L';
+
 export interface Vehicle {
   id: Id; model: string; kind: 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
   pos: Vec; dir: Vec; speed: number;
@@ -50,7 +53,7 @@ export interface Vehicle {
   tank?: { good?: GoodId; litres: number };
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
   /** remote: a guest in a live session drives it on their own phone and sends `pose` (M8) */
-  drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean };
+  drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean; gear?: Gear };
   /** ride along (M8.6): a second farmer sitting in the cab; they work the tool, the driver steers */
   rider?: FarmerId;
   /** errand (M8.7): a parked tractor driving itself to an implement to hitch it (drop = first leave its old one at home) */
@@ -73,6 +76,10 @@ export interface Vehicle {
   trip?: { bumps: number; start: number };
   /** crashed (sim/wreck.ts): in bits since `tick`, flung along (nx, ny); can't be driven till a farmer repairs it */
   wreck?: { tick: number; nx: number; ny: number };
+  /** the engine blew out of it (lugging a lowered plough in D): lies beside it until repaired (sim/engine.ts) */
+  engineOut?: { tick: number; nx: number; ny: number };
+  /** seconds the engine has been lugging (D with a heavy tool in the soil); it blows at STRAIN_BLOW */
+  strain?: number;
 }
 
 export interface Job {

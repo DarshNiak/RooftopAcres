@@ -7,6 +7,7 @@ import { POIS } from './data/map';
 import { haptic, settings } from './audio/core';
 import { needsPower, toolWorking } from './sim/manual';
 import { sfx } from './audio/sfx';
+import { STRAIN_BLOW } from './sim/engine';
 import { updateEngines, type EngineInput, type Layer } from './audio/engines';
 import { updateAmbience } from './audio/ambience';
 import { lookOf } from './render/seasonlook';
@@ -72,6 +73,29 @@ export class Juice {
         sfx('bonk', { ...pl, gain: Math.min(1, pl.gain * 1.4), gap: 0.1 }); sfx('clank', { ...pl, gap: 0.1 }); sfx('thunk', { ...pl, gap: 0.05 });
         if (e.driver === this.me) haptic(120);
         for (let i = 0; i < 16; i++) this.fx.spawn('dust', v.pos.x + (Math.random() - 0.5) * 3, v.pos.y + (Math.random() - 0.5) * 3, 0.8, { size: 0.8, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, vz: 2 + Math.random() * 2, c: '#D9C8A8' });
+        break;
+      }
+      case 'strain': {
+        // the engine starts to lug: a shudder in the hands
+        const v = veh(e.vehicle);
+        if (v && e.by === this.me) haptic(40);
+        break;
+      }
+      case 'engineOut': {
+        // the engine lets go: a bang, a black cloud, the driver thrown out coughing
+        const v = veh(e.vehicle);
+        if (!v) break;
+        const pl = this.place(v.pos.x, v.pos.y), len = MACHINES[v.model].length;
+        sfx('blowout', { ...pl, gain: Math.min(1, pl.gain * 1.3), gap: 0.1 });
+        setTimeout(() => sfx('thunk', { ...pl, gap: 0.05 }), 650);
+        const fx = v.pos.x + v.dir.x * len * 0.3, fy = v.pos.y + v.dir.y * len * 0.3;
+        for (let i = 0; i < 26; i++) this.fx.spawn('smoke', fx + (Math.random() - 0.5) * 1.5, fy + (Math.random() - 0.5) * 1.5, 2.2, { size: 1 + Math.random(), c: i % 3 ? '#26221F' : '#4A4440', vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, vz: 1.5 + Math.random() * 2.5, max: 2.5 + Math.random() * 1.5, delay: i * 0.03 });
+        if (e.driver) {
+          if (e.driver === this.me) haptic(150);
+          // whoever was driving coughs in the smoke
+          setTimeout(() => { sfx('hack', { ...pl, gap: 0.2 }); this.world.emote(e.driver!, '😵‍💫'); }, 900);
+          setTimeout(() => sfx('hack', { ...pl, gain: pl.gain * 0.7, gap: 0.2 }), 2600);
+        }
         break;
       }
       case 'repaired': {
@@ -236,6 +260,11 @@ export class Juice {
 
     for (const v of s.vehicles) {
       const def = MACHINES[v.model];
+      // a blown engine smoulders where it landed, and the empty bonnet wisps
+      if (v.engineOut && !this.reduce() && Math.random() < dt * 3) {
+        const ep = this.world.engineSpot(v);
+        if (ep) fx.spawn('smoke', ep.x + (Math.random() - 0.5) * 0.4, ep.y + (Math.random() - 0.5) * 0.4, 0.6, { c: '#3A3531', size: 0.6, vz: 0.8, max: 2.2 });
+      }
       const running = v.mode !== 'parked' && v.kind !== 'implement' && v.kind !== 'trailer';
       if (!running) continue;
       const pose = this.world.pose(v);
@@ -256,6 +285,7 @@ export class Juice {
       const against = v.drive && moving && Math.sign(pedal) !== Math.sign(v.speed) && pedal !== 0;
       const push = v.drive ? (against ? 0 : Math.abs(pedal)) : working ? 0.7 : moving ? 0.45 : 0;
       engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working: lowered && !drawn, drag: drawn,
+        gear: v.drive?.gear, strain: Math.min(1, (v.strain ?? 0) / STRAIN_BLOW),
         layer, gain: pl.gain, pan: pl.pan, running: true, mine: this.world.chase === v.id });
 
       // emitters (rate-limited per vehicle)
@@ -263,10 +293,11 @@ export class Juice {
       const rate = this.reduce() ? 0.12 : 0.04;
       while (acc > rate) {
         acc -= rate;
-        // exhaust: grey puffs, bigger under load
-        if (Math.random() < (working ? 0.5 : 0.25)) {
+        // exhaust: grey puffs, bigger under load; thick and black while the engine lugs (sim/engine.ts)
+        const lug = Math.min(1, (v.strain ?? 0) / STRAIN_BLOW);
+        if (Math.random() < (lug > 0 ? 0.8 : working ? 0.5 : 0.25)) {
           const ex = pose.pos.x + pose.dir.x * def.length * 0.3, ey = pose.pos.y + pose.dir.y * def.length * 0.3;
-          fx.spawn('smoke', ex, ey, v.kind === 'harvester' ? 4.3 : 2.5, { vx: -pose.dir.x * 0.5, vy: -pose.dir.y * 0.5, vz: 1, size: working ? 0.7 : 0.45 });
+          fx.spawn('smoke', ex, ey, v.kind === 'harvester' ? 4.3 : 2.5, { vx: -pose.dir.x * 0.5, vy: -pose.dir.y * 0.5, vz: 1 + lug, size: lug > 0 ? 0.8 + lug * 0.9 : working ? 0.7 : 0.45, ...(lug > 0 ? { c: lug > 0.5 ? '#231F1C' : '#4A4440', max: 2 + lug * 1.5 } : {}) });
         }
         if (!working) continue;
         const src = v.kind === 'harvester' ? { x: pose.pos.x - pose.dir.x * def.length * 0.5, y: pose.pos.y - pose.dir.y * def.length * 0.5 } : impl ? this.world.pose(impl).pos : pose.pos;

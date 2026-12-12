@@ -211,6 +211,40 @@ function partTemplate(model: string): PartTemplate[] {
   return out;
 }
 const LAMP_C = '#FFF4D6';
+
+// ---- the engine (sim/engine.ts): one small block shared by every machine. It blows out of the bonnet
+// when lugged too hard and lies smoking in the grass until a farmer fixes it.
+const engineMat = new MeshStandardMaterial({ color: '#4B4F55', roughness: 0.45, metalness: 0.6 });
+const engineHeadMat = new MeshStandardMaterial({ color: '#B23A2E', roughness: 0.4, metalness: 0.35 });
+const engineDarkMat = new MeshStandardMaterial({ color: '#1F2124', roughness: 0.7, metalness: 0.3 });
+const engineBrassMat = new MeshStandardMaterial({ color: '#C9A24A', roughness: 0.35, metalness: 0.7 });
+let engineGeo: { block: BufferGeometry; head: BufferGeometry; dark: BufferGeometry; brass: BufferGeometry } | null = null;
+function engineModel(): Group {
+  if (!engineGeo) {
+    const at = (g: BufferGeometry, x: number, y: number, z: number) => { g.translate(x, y, z); return stripUv(g); };
+    const cyl = (r: number, h: number, x: number, y: number, z: number, axis: 'x' | 'y' | 'z' = 'y', seg = 12) => {
+      const g = new CylinderGeometry(r, r, h, seg);
+      if (axis === 'x') g.rotateZ(Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
+      return at(g, x, y, z);
+    };
+    // the block with its sump, a red cylinder head with four plug caps, the flywheel at the back, a fan at the front, an exhaust stub
+    engineGeo = {
+      block: mergeGeometries([at(new RoundedBoxGeometry(0.9, 0.46, 0.5, 2, 0.06), 0, 0, 0), at(new RoundedBoxGeometry(0.8, 0.14, 0.42, 2, 0.04), 0, -0.29, 0)]),
+      head: at(new RoundedBoxGeometry(0.84, 0.16, 0.38, 2, 0.05), 0, 0.31, 0),
+      dark: mergeGeometries([cyl(0.27, 0.07, -0.49, -0.02, 0, 'x', 18), cyl(0.06, 0.18, 0.52, 0.02, 0, 'x'), at(new BoxGeometry(0.03, 0.42, 0.08), 0.62, 0.02, 0), at(new BoxGeometry(0.03, 0.08, 0.42), 0.62, 0.02, 0),
+        cyl(0.05, 0.36, 0.12, 0.14, 0.31, 'z'), cyl(0.05, 0.22, 0.12, 0.26, 0.47)]),
+      brass: mergeGeometries([-0.3, -0.1, 0.1, 0.3].map(x => cyl(0.035, 0.07, x, 0.42, 0))),
+    };
+  }
+  const g = new Group();
+  for (const [geo, m] of [[engineGeo.block, engineMat], [engineGeo.head, engineHeadMat], [engineGeo.dark, engineDarkMat], [engineGeo.brass, engineBrassMat]] as const) {
+    const mesh = new Mesh(geo, m); mesh.castShadow = true; g.add(mesh);
+  }
+  return g;
+}
+/** How long the engine flies after it blows, and how long it takes to drop back in on a repair. */
+const ENGINE_FLY = 2.2, ENGINE_BACK = 0.8;
+
 /** Seeded random numbers (the same bits land in the same places on every phone). */
 function seeded(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 /** A flying bit of a crashed machine: where it rests when whole, where it is now, how it moves. */
@@ -256,6 +290,9 @@ export class VehicleObj {
   private wreckT = 0; private rejoinT = -1; private baseBit: Bit | null = null; private drop = 0; private seen = false; private wreckKey = '';
   /** a bit hits the ground (strength 0..1) / all back together: for sounds */
   onClonk: ((strength: number) => void) | null = null;
+  /** the engine out on the grass (sim/engine.ts): where it sits whole (under the bonnet), how it moves */
+  private engine: { o: Group; rest: Vector3; v: Vector3; w: Vector3; t: number; back: number; from?: Vector3; fromR?: [number, number, number] } | null = null;
+  private engineKey = '';
 
   constructor(readonly model: string) {
     const t = this.t = template(model);
@@ -431,7 +468,16 @@ export class VehicleObj {
     const on = v.mode !== 'parked' ? night : night * 0.0;
     for (const l of this.lamps) (l.material as MeshStandardMaterial).emissiveIntensity = 0.2 + on * 3;
     if (this.pool) { this.pool.visible = on > 0.05; poolMat.opacity = 0.5; }
+    // the engine lugging (sim/engine.ts): the whole machine shudders, harder as it nears its end
+    const lug = Math.min(1, (v.strain ?? 0) / 5);
+    if (lug > 0 && !this.wreckG) {
+      const j = 0.4 + lug;
+      this.chassis.rotation.x += (Math.random() - 0.5) * 0.03 * j;
+      this.chassis.rotation.z += (Math.random() - 0.5) * 0.02 * j;
+      this.chassis.position.y += Math.random() * 0.035 * j;
+    }
     this.wreckStep(v, dir, dt);
+    this.engineStep(v, dir, dt);
     this.seen = true;
   }
 
@@ -548,6 +594,68 @@ export class VehicleObj {
     this.body.position.y = 0;
     this.bits = []; this.whole = []; this.rejoinT = -1; this.wreckT = 0;
   }
+
+  /** Blown out (sim/engine.ts): the engine bursts up out of the bonnet, tumbles, and lies on the grass to one side;
+   *  fixed: it hops back in. Already out when first seen: it is simply lying there. */
+  private engineStep(v: Vehicle, dir: { x: number; y: number }, dt: number) {
+    const key = v.engineOut ? `${v.engineOut.tick}` : '';
+    if (key && key !== this.engineKey) {
+      this.engineKey = key;
+      if (!this.engine) {
+        // under the bonnet: the part named 'bonnet' (models.ts partsOf), or the front of the machine
+        const bon = partTemplate(this.model).find(p => p.name === 'bonnet');
+        const rest = bon ? new Vector3(bon.centre.x, bon.centre.y - 0.1, 0) : new Vector3(this.t.length * 0.25, 1, 0);
+        const o = engineModel(); o.scale.setScalar(Math.max(0.8, Math.min(1.4, this.t.length / 4.4)));
+        this.root.add(o);
+        this.engine = { o, rest, v: new Vector3(), w: new Vector3(), t: 0, back: -1 };
+      }
+      const e = this.engine, rnd = seeded(v.id * 104729 + v.engineOut!.tick);
+      // thrown to (nx, ny) in the world → the machine's frame (x forward, z sideways)
+      const nx = v.engineOut!.nx, ny = v.engineOut!.ny, lx = nx * dir.x + ny * dir.y, lz = -nx * dir.y + ny * dir.x;
+      e.o.visible = true; e.back = -1; e.t = 0;
+      e.o.position.copy(e.rest).add(new Vector3(0, 0.3, 0)); e.o.rotation.set(0, 0, 0);
+      e.v.set(lx * (2.2 + rnd()) + 0.6, 6.5 + rnd() * 1.5, lz * (2.2 + rnd()));
+      e.w.set((rnd() - 0.5) * 9, (rnd() - 0.5) * 6, (rnd() - 0.5) * 9);
+      if (!this.seen) { const c = this.onClonk; this.onClonk = null; while (e.t < ENGINE_FLY) this.engineFly(1 / 60); this.onClonk = c; }
+    }
+    const e = this.engine;
+    if (!e || !e.o.visible) return;
+    if (!key && e.back < 0) { this.engineKey = ''; e.back = 0; e.from = e.o.position.clone(); e.fromR = [e.o.rotation.x, e.o.rotation.y, e.o.rotation.z]; }
+    if (e.back >= 0) {
+      e.back += dt;
+      const u = Math.min(1, e.back / ENGINE_BACK), k = u * u * (3 - 2 * u);
+      e.o.position.lerpVectors(e.from!, e.rest, k); e.o.position.y += Math.sin(u * Math.PI) * 1.6;
+      e.o.rotation.set(e.fromR![0] * (1 - k), e.fromR![1] * (1 - k), e.fromR![2] * (1 - k));
+      if (u >= 1) { e.o.visible = false; e.back = -1; }
+      return;
+    }
+    if (e.t < ENGINE_FLY) this.engineFly(Math.min(dt, 0.05));
+  }
+  private engineFly(h: number) {
+    const e = this.engine!, rr = 0.36 * e.o.scale.x;
+    e.t += h;
+    e.v.y -= 14 * h;
+    e.o.position.addScaledVector(e.v, h);
+    e.o.rotation.x += e.w.x * h; e.o.rotation.y += e.w.y * h; e.o.rotation.z += e.w.z * h;
+    if (e.o.position.y < rr) {
+      e.o.position.y = rr;
+      if (e.v.y < -1.5) this.onClonk?.(Math.min(1, -e.v.y / 7));
+      e.v.y = e.v.y < -0.8 ? -e.v.y * 0.3 : 0;
+      e.v.x *= 0.55; e.v.z *= 0.55; e.w.multiplyScalar(0.45);
+      // settle upright-ish once it stops bouncing
+      if (e.v.y === 0) { e.o.rotation.x *= 0.5; e.o.rotation.z *= 0.5; }
+    }
+  }
+  /** Where the blown engine lies (world x, y), or null. */
+  engineSpot(): { x: number; y: number } | null {
+    const e = this.engine;
+    if (!e || !e.o.visible || e.back >= 0) return null;
+    this.root.updateMatrixWorld();
+    const p = e.o.getWorldPosition(new Vector3());
+    return { x: p.x, y: p.z };
+  }
+  /** Still moving (flying out or dropping back in): keep drawing frames. */
+  get engineMoving() { return !!this.engine?.o.visible && (this.engine.back >= 0 || this.engine.t < ENGINE_FLY); }
 
   /** A knock (collision): the body jolts and bounces back on its springs. */
   kick(strength: number) {

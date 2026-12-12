@@ -1,6 +1,6 @@
 // Commands (§28): the only way state changes. Invalid commands are ignored
 // (apply returns an error string the UI can toast).
-import type { FarmerId, GameState } from './state';
+import type { FarmerId, GameState, Gear } from './state';
 import type { CropId } from '../data/crops';
 import type { OpKind } from '../data/machines';
 import { cancelJob, fetchTool, startJob, stopErrand } from './jobs';
@@ -22,7 +22,7 @@ import { buyAnimals, buyPen, collectPens, feedPen, nameAnimal, petAnimal, sellPr
 import { addNote, giveGift, hello, noteAction, openGift, seen, setKeepsake, thanks } from './presence';
 import { emit } from './events';
 import { setOnline, teamStore, teamVote } from './team';
-import { autoDrive, driveInput, drivePose, enterDrive, enterRide, exitDrive, exitRide, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
+import { autoDrive, driveInput, setGear, drivePose, enterDrive, enterRide, exitDrive, exitRide, hitchToggle, lowerTool, pickSeed, toolPower } from './manual';
 
 export type Command =
   | { type: 'addMember'; by: FarmerId; user: FarmerId }
@@ -65,6 +65,8 @@ export type Command =
   /** put a crashed machine back together (sim/wreck.ts) */
   | { type: 'repair'; by: FarmerId; vehicle: number }
   | { type: 'drive'; by: FarmerId; vehicle: number; steer: number; throttle: number }
+  /** gearbox: D / N / R / L (sim/engine.ts) */
+  | { type: 'gear'; by: FarmerId; vehicle: number; gear: Gear }
   | { type: 'pose'; by: FarmerId; vehicle: number; p: number[] }
   | { type: 'hitch'; by: FarmerId; vehicle: number }
   | { type: 'lowerTool'; by: FarmerId; vehicle: number; down: boolean }
@@ -173,6 +175,7 @@ export function apply(s: GameState, c: Command): string | null {
     case 'exitDrive': return exitDrive(s, c.by, c.vehicle);
     case 'repair': return repair(s, c.by, c.vehicle);
     case 'drive': return driveInput(s, c.by, c.vehicle, c.steer, c.throttle);
+    case 'gear': return setGear(s, c.by, c.vehicle, c.gear);
     case 'pose': return drivePose(s, c.by, c.vehicle, c.p);
     case 'hitch': return hitchToggle(s, c.by, c.vehicle);
     case 'lowerTool': return lowerTool(s, c.by, c.vehicle, c.down);

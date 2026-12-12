@@ -14,6 +14,10 @@ export type SimEvent =
   /** a machine crashed into bits (its driver, if any, is out on foot) / was put back together */
   | { k: 'wreck'; vehicle: Id; driver?: string; by?: string }
   | { k: 'repaired'; vehicle: Id }
+  /** the engine started lugging (D with a heavy tool in the soil) */
+  | { k: 'strain'; vehicle: Id; by: string }
+  /** the engine blew out of the machine; the driver is thrown out coughing */
+  | { k: 'engineOut'; vehicle: Id; driver?: string }
   | { k: 'lower'; vehicle: Id; down: boolean }
   | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number; fin?: string }
   | { k: 'jobDone'; jobId: Id; fieldId: Id; tractor: Id }

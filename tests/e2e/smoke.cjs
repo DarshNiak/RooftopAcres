@@ -248,15 +248,18 @@ async function run(browser, r) {
     await page.click('.pedals .cruise');
     check(await page.waitForSelector('.pedals .cruise:not(.on)', { timeout: 5000 }).then(() => true, () => false), 'cruise button off');
     // gear lever: in R the gas pedal reverses, the brake pedal only brakes, F puts it back
-    await page.click('.gearbtn');
-    check(await page.$eval('.gearbtn', e => e.textContent.startsWith('R')), 'gear shows R');
+    await page.click('.gearbox [data-g=R]');
+    check(await page.$eval('.gearbox', e => e.dataset.gear === 'R'), 'gear shows R');
     const gas2 = await (await page.$('.pedal.gas')).boundingBox();
     await page.mouse.move(gas2.x + gas2.width / 2, gas2.y + gas2.height / 2); await page.mouse.down();
     check(await page.waitForFunction(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').drive?.throttle < 0, null, { timeout: 5000 }).then(() => true, () => false), 'gas reverses in R');
     await page.mouse.up();
     await shot('gear-reverse');
-    await page.click('.gearbtn');
-    check(await page.$eval('.gearbtn', e => e.textContent.startsWith('F')), 'gear back to F');
+    // N: the gas only revs (the machine stays put); then back to D
+    await page.click('.gearbox [data-g=N]');
+    check(await page.waitForFunction(() => window.ra.state.vehicles.find(v => v.model === 't_rusty').drive?.gear === 'N', null, { timeout: 5000 }).then(() => true, () => false), 'neutral reaches the farm');
+    await page.click('.gearbox [data-g=D]');
+    check(await page.$eval('.gearbox', e => e.dataset.gear === 'D'), 'gear back to D');
     // camera: top-down view keeps following while you zoom, and each view keeps its zoom
     check(await page.evaluate(() => window.ra.world.chase === null && window.ra.world.follow !== null), 'driving starts in the normal top-down view');
     const zoom0 = await page.evaluate(() => window.ra.world.cam.zoom);

@@ -14,6 +14,7 @@ import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
+import { GEARS, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, planJob, SILO_SPOT, startJob, stopErrand } from './jobs';
 import { store } from './market';
@@ -22,7 +23,7 @@ import { addXp, fieldOpXp } from './progression';
 import { noteStat } from './milestones';
 import { rand } from './rng';
 import { attach, byId, detach, pullImplement } from './vehicles';
-import type { Field, FarmerId, GameState, Job, Vehicle } from './state';
+import type { Field, FarmerId, GameState, Gear, Job, Vehicle } from './state';
 
 /** Bonus reputation for hand-driven work (§1a.4). */
 export const HAND_XP = 1.25;
@@ -93,6 +94,7 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick the tractor to drive';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
   if (v.wreck) return 'It’s in bits — walk up to it and repair it 🔧';
+  if (v.engineOut) return 'Its engine is lying in the grass — walk up to it and fix it 🔧';
   for (const o of s.vehicles) { if (o !== v && o.drive?.by === by) leaveCab(s, o); if (o.rider === by) o.rider = undefined; }
   // taking over from the hired driver: work in progress becomes yours, the rest is called off
   const job = s.jobs.find(j => (j.tractor === v.id || j.implement === v.id) && !pausedManual(s, j));
@@ -211,6 +213,15 @@ export function driveInput(s: GameState, by: FarmerId, id: number, steer: number
   return null;
 }
 
+/** gear: D drive, N neutral, R reverse, L low (sim/engine.ts). */
+export function setGear(s: GameState, by: FarmerId, id: number, gear: Gear): string | null {
+  const v = mine(s, by, id);
+  if (typeof v === 'string') return v;
+  if (!GEARS.includes(gear)) return 'No such gear';
+  v.drive!.gear = gear;
+  return null;
+}
+
 export function hitchToggle(s: GameState, by: FarmerId, id: number): string | null {
   const v = mine(s, by, id);
   if (typeof v === 'string') return v;
@@ -284,6 +295,8 @@ export function tickManual(s: GameState, dt: number) {
     const impact = moveDriven(s, v, dt);
     hitBump(s, v, impact);
     if (lastStruck !== null) { crash(s, v, byId(s, lastStruck) ?? null, impact, x => leaveCab(s, x)); if (!v.drive) continue; }
+    strainStep(s, v, dt, x => leaveCab(s, x));
+    if (!v.drive) continue;
     driveEffects(s, v, dt);
   }
 }
@@ -306,13 +319,17 @@ function hitBump(s: GameState, v: Vehicle, impact: number) {
 export let lastStruck: number | null = null;
 export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   lastStruck = null;
-  const thr = v.drive!.throttle / 100;
+  const gear = v.drive!.gear ?? 'D';
+  // neutral: the pedal only revs the engine, nothing reaches the wheels
+  const thr = gear === 'N' ? 0 : v.drive!.throttle / 100;
   // steering follows the wheel with a little lag (power steering)
   v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
 
   // speed: real mass, engine power, grip, rolling resistance and tool draft (physics.ts)
-  const top = topSpeed(s, v);
-  const rig = rigOf(s, v);
+  let top = topSpeed(s, v);
+  let rig = rigOf(s, v);
+  // low gear: slow, but twice the pull (still only as much as the tyres can grip)
+  if (gear === 'L') { if (!toolOf(s, v)?.lowered) top *= LOW_TOP; rig = { ...rig, hp: rig.hp * LOW_TORQUE }; }
   const surf = surfaceAt(s, v.pos.x, v.pos.y);
   let sp = v.speed;
   if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
@@ -412,6 +429,8 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
     crash(s, v, other, p[9], x => leaveCab(s, x));
     if (!v.drive) return null;
   }
+  strainStep(s, v, POSE_DT, x => leaveCab(s, x));
+  if (!v.drive) return null;
   driveEffects(s, v, POSE_DT);
   return null;
 }

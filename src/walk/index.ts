@@ -43,7 +43,7 @@ export class WalkMode {
   readonly farmer: Farmer3D;
   readonly stick: WalkStick;
   private attached = false;
-  private near: number | null = null; private nearFix = false;
+  private near: number | null = null; private nearFix = false; private nearEngine = false;
   private saveT = 0; private stillFor = 0; private wasBusy = false;
   private key: string;
   readonly friends: Friends;
@@ -252,17 +252,20 @@ export class WalkMode {
     if (this.stillFor < 1.2) this.world.dirty = true;
     // a machine within reach: offer to get in
     // …or a crashed one lying in bits: offer to repair it (from a little further, the bits are spread out)
-    let best: number | null = null, bd = 1.6, fix = false;               // metres from the machine's side
+    let best: number | null = null, bd = 1.6, fix = false, engine = false;               // metres from the machine's side
     for (const v of this.state().vehicles) {
       if (!drivable(v) || (v.drive && v.drive.by)) continue;
       if (Math.abs(v.pos.x - w.x) > 14 || Math.abs(v.pos.y - w.y) > 14) continue;
       const p = this.world.pose(v);
-      const d = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y).d - (v.wreck ? 1.6 : 0);
-      if (d < bd) { bd = d; best = v.id; fix = !!v.wreck; }
+      // a blown engine (sim/engine.ts): fix it from beside the machine or from where the engine landed
+      const broken = !!v.wreck || !!v.engineOut;
+      let d = outsideFootprint(v.model, p.pos, p.dir, w.x, w.y).d - (v.wreck ? 1.6 : 0);
+      if (v.engineOut) { const e = this.world.engineSpot(v); if (e) d = Math.min(d, Math.hypot(e.x - w.x, e.y - w.y) - 0.6); }
+      if (d < bd) { bd = d; best = v.id; fix = broken; engine = !v.wreck && !!v.engineOut; }
     }
-    if (best !== this.near || fix !== this.nearFix) {
-      this.near = best; this.nearFix = fix;
-      this.stick.offer(best === null ? null : fix ? 'Repair' : 'Get in', fix ? '🔧' : '🚜');
+    if (best !== this.near || fix !== this.nearFix || engine !== this.nearEngine) {
+      this.near = best; this.nearFix = fix; this.nearEngine = engine;
+      this.stick.offer(best === null ? null : fix ? (engine ? 'Fix engine' : 'Repair') : 'Get in', fix ? '🔧' : '🚜');
     }
     this.saveT += dt;
     if (this.saveT > 2) { this.saveT = 0; try { localStorage.setItem(this.key, JSON.stringify({ x: Math.round(w.x * 10) / 10, y: Math.round(w.y * 10) / 10 })); } catch { /* private mode */ } }

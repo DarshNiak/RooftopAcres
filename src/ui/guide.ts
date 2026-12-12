@@ -43,7 +43,7 @@ export const GUIDE: Step[] = [
   },
   {
     id: 'plough', target: { k: 'world', at: field(1) },
-    say: 'Now <b>Field 1</b> needs ploughing. Tap Old Rusty → <b>🔗 Hitch</b> the plough and drive in yourself — or tap Field 1 and send a hired hand.',
+    say: 'Now <b>Field 1</b> needs ploughing. Tap Old Rusty → <b>🔗 Hitch</b> the plough and drive in yourself (shift to <b>L</b> 🐢 for ploughing — it’s slow and strong) — or tap Field 1 and send a hired hand.',
     busy: s => jobOn(s, 1, 'plough') ? 'That’s the way — nice straight furrows! 🚜' : null,
     done: s => stats(s).tilled >= 1,
   },
