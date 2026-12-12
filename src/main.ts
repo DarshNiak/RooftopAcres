@@ -942,18 +942,22 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   }
   requestAnimationFrame(frame);
   // a phone that kept the game in the background for a while catches up on return, like a reopen (§4.4)
-  let hiddenAt = 0, handoff = 0, handedOff = false;
+  let hiddenAt = 0, handedOff = false;
+  /** The farm can't wait for a phone in a pocket: leaving the app hands it to the friends here at once.
+   *  (A phone stops the page the moment it's hidden — iPhones do — so no timer would ever fire: the goodbye goes now.) */
+  const handOver = () => {
+    if (net?.role !== 'host' || !net.peerCount || stopped) return;
+    void save();
+    net.close(); net = null; handedOff = true;
+  };
+  window.addEventListener('pagehide', handOver);
   document.addEventListener('visibilitychange', () => {
     last = performance.now(); acc = 0;
     if (document.hidden) {
       hiddenAt = Date.now();
-      // the farm can't wait for a phone in a pocket: friends here take it over
-      if (net?.role === 'host' && net.peerCount) {
-        handoff = window.setTimeout(() => { if (document.hidden && net?.role === 'host' && net.peerCount) { void save(); net.close(); net = null; handedOff = true; } }, 3000);
-      }
+      handOver();
       return;
     }
-    clearTimeout(handoff);
     // back after a while on a live farm: open it again (it may be running on a friend's phone now)
     if (!stopped && (handedOff || (net && hiddenAt && Date.now() - hiddenAt > 8000 && (net.role === 'guest' || net.peerCount)))) { void rejoin(); return; }
     if (hiddenAt && !stopped) {
