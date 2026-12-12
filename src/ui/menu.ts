@@ -1,5 +1,6 @@
 // Out-of-game screens: Login (username + 4-digit PIN) and My Farms
 // (play, export / import / back up / delete, new farm, join a friend). Also the shared Members dialog.
+import { playCredits } from './credits';
 import { GAME_NAME, VERSION } from '../config';
 import { Accounts, PIN_RE, USERNAME_RE, colourFor, type Profile } from '../account/profiles';
 import { BACKUP_SLOTS, canAccess, type FarmMeta, type SaveProvider } from '../save/store';
@@ -97,12 +98,13 @@ export class Menu {
           <button type="button" class="primary big" data-k="new">🌱 New farm</button>
           <button type="button" class="big" data-k="join">🤝 Join a friend</button>
         </div>
-        <div class="actions"><button type="button" data-k="import">📥 Import a farm file</button></div>
+        <div class="actions"><button type="button" data-k="import">📥 Import a farm file</button><button type="button" data-k="credits">🌟 Credits</button></div>
         <p class="store-note">💾 Saved in this browser. Export a backup now and then.</p>
         ${isIos() && !standalone() && mine.length && !localStorage.getItem(IOS_TIP_KEY) ? `<p class="ios-tip">📲 <span>Add to Home Screen to keep your farm safe — Safari may clear sites you haven't opened for a while.</span><button type="button" data-k="tip">OK</button></p>` : ''}
       </div>`;
     this.root.querySelector('[data-k=tip]')?.addEventListener('click', e => { localStorage.setItem(IOS_TIP_KEY, '1'); (e.currentTarget as HTMLElement).parentElement!.remove(); });
     this.root.querySelector('[data-k=import]')!.addEventListener('click', () => void this.importFile(me));
+    this.root.querySelector('[data-k=credits]')!.addEventListener('click', () => void playCredits(document.body, [me.id, ...mine.flatMap(m => [m.owner, ...m.members])]));
     this.root.querySelectorAll<HTMLButtonElement>('[data-export]').forEach(b => b.addEventListener('click', () => void this.exportFarm(b.dataset.export!)));
     this.root.querySelectorAll<HTMLButtonElement>('[data-backups]').forEach(b => b.addEventListener('click', () => void this.backups(b.dataset.backups!)));
     this.root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach(b => b.addEventListener('click', () => {

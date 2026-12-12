@@ -48,6 +48,7 @@ import { RideUI } from './ui/ride';
 import { TITLE_BY_ID } from './sim/titles';
 import { Guide } from './ui/guide';
 import { playStory } from './ui/story';
+import { playCredits } from './ui/credits';
 import { STARTER_TICKS } from './ui/goals';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
@@ -382,6 +383,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
     guide: () => guide.restart(),
     story: () => void playStory(document.body, state.name),
+    credits: () => void playCredits(document.body, [state.owner, ...state.members]),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
     ride: id => void enterRide(id),

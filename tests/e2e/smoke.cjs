@@ -355,6 +355,11 @@ async function run(browser, r) {
     check(await page.$('[data-k=import]') !== null, 'My Farms: import button');
     check((await page.textContent('.store-note')).includes('Export a backup now and then'), 'My Farms: storage note');
     await shot('careers');
+    // credits: a named star per farmer, then Back
+    await page.click('[data-k=credits]');
+    check(await page.waitForSelector('.credits .cstar', { timeout: 5000 }).then(() => true, () => false), 'credits roll with farmer stars');
+    await page.click('.cclose');
+    check(await page.waitForSelector('.credits', { state: 'detached', timeout: 5000 }).then(() => true, () => false), 'credits close');
     // pretend the farm sat closed for 5 hours (§4.4): wind its save time back, then open it
     const day0 = await page.evaluate(() => new Promise((res, rej) => {
       const r = indexedDB.open('rooftop-acres');
