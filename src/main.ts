@@ -464,6 +464,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   /** friends' farmers on foot (src/walk): set once walk mode exists */
   let onFoot: (m: FootMsg) => void = () => {};
   let onlineKey = '';
+  /** online list the farmers strip last showed */
+  let stripKey = '';
   /** Run the farm from this phone (opening it, putting it online, or taking over from a host who left). */
   function startHosting(t: Transport, code: string, expect: string[] = []): HostSession {
     const host: HostSession = new HostSession(t, sim, me, {
@@ -909,8 +911,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
         lastRefresh = now; hud.refresh(); coop.update();
+        // the farmers strip follows the farm's own online list (on the phone running the farm it changes a tick after the hook)
         const k = (state.online ?? []).join(',');
-        if (net?.role === 'guest' && k !== onlineKey) { onlineKey = k; hud.updateFarmers(); }
+        if (k !== stripKey) { stripKey = k; if (net?.role === 'guest') onlineKey = k; hud.updateFarmers(); }
       }
       const minute = Math.floor(state.clock.minute);
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
