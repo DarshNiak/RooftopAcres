@@ -18,7 +18,9 @@ const HOST_ONLY = new Set<Command['type']>(['catchUp', 'online', 'netKey']);
 
 /** A farm copy the guest already has (to compare with the host's, §19.3). */
 export interface Copy { farmId: string; rev: number; revBy: string; lineage: [number, string][]; savedAt: number }
-export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[] }
+export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[]; /** you, in another window: close it and let me in */ kick?: boolean }
+/** deny reason: your other window saved and stepped aside — open the farm again to carry on */
+export const MOVED = '\u0000moved';
 export interface StateMsg { k: 'state'; tick: number; json: string; rev: number; lineage: [number, string][]; host: string; resync?: boolean }
 /** A farmer on foot (src/walk): cosmetic, outside the sim, sent straight round — never part of the lockstep.
  *  walk.p = [x, y, z, face, vx, vy, visible 0/1, times knocked apart, knock vx, knock vy]. bonk: `by` ran into `to` hard. */
