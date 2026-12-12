@@ -2,7 +2,7 @@ import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
-import { Accounts, userId } from './account/profiles';
+import { Accounts, colourFor, userId } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
 import { Predictor } from './net/predict';
@@ -44,6 +44,7 @@ import { playIntro } from './ui/intro3d';
 import { MILESTONE } from './data/milestones';
 import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from './album/store';
 import { DriveUI } from './ui/drive';
+import { WalkMode } from './walk';
 import { RideUI } from './ui/ride';
 import { TITLE_BY_ID } from './sim/titles';
 import { Guide } from './ui/guide';
@@ -622,6 +623,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
   });
   app.append(ride.root);
+  // ---- walk mode: your farmer on foot with a joystick (src/walk; Settings → Walk around turns it off)
+  const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active });
+  app.append(walk.stick.root);
   async function enterRide(id: number) {
     const r = await command({ type: 'ride', by: me, vehicle: id });
     if (r) { hud.toast(r); sfx('error'); return; }
@@ -642,6 +646,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     if (id < 0) return;
     const v = state.vehicles.find(v => v.id === id);
     if (v) { world.cam.x = v.pos.x; world.cam.y = v.pos.y; world.cam.zoom = Math.max(world.cam.zoom, 1.4); }
+    walk.leftVehicle(v);
     if (v?.rider === me) await command({ type: 'unride', by: me, vehicle: id });
   }
   async function enterDrive(id: number) {
@@ -665,6 +670,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     const v = state.vehicles.find(v => v.id === id);
     if (v) { world.cam.x = v.pos.x; world.cam.y = v.pos.y; world.cam.zoom = Math.max(world.cam.zoom, 1.4); }
     world.dirty = true;
+    walk.leftVehicle(v);
     if (v?.drive?.by === me) await command({ type: 'exitDrive', by: me, vehicle: id });
   }
   // ---- the neighbour grandpa's guide + the story (M13 step 3): new farms (or a friend's farm in its first minutes)
@@ -704,8 +710,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       select(num === world.selectedField ? null : num);
     },
     escape: () => { if (drive.active) void exitDrive(); else if (ride.active) void exitRide(); else select(null); },
-    keysBlocked: () => drive.active || ride.active,
-    userMoved: () => { if (!drive.active && !ride.active) world.follow = null; }, // while driving the camera always follows
+    keysBlocked: () => drive.active || ride.active || walk.ownsKeys,
+    userMoved: () => { if (!drive.active && !ride.active) { world.follow = null; walk.detach(); } }, // while driving the camera always follows
   });
 
   // ---- sim events → paint, toasts (§21.6 juice)
@@ -815,6 +821,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (state.jobs.length || world.animating) { world.dirty = true; }
       // wind over ripe crops / waves: keep it alive at ~20 fps when nothing else moves
       else if (world.ambientMotion && now - lastAmbient > 50) { lastAmbient = now; world.dirty = true; }
+      walk.update(dt);
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
         lastRefresh = now; hud.refresh(); coop.update();
@@ -871,7 +878,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, command, weatherOn, coop, get net() { return net; }, drive, ride, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

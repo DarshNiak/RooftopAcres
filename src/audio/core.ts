@@ -5,9 +5,11 @@
 
 export interface AudioSettings { master: number; music: number; sfx: number; ambience: number; engines: number; muted: boolean; haptics: boolean; reduceMotion: boolean; notify: boolean;
   /** steering wheel turn from lock to lock, in degrees (90 / 180 / 360 / 720); on-screen wheel only */
-  steerLock: number }
+  steerLock: number;
+  /** walk mode: the farmer on foot with a joystick (src/walk); off = the game as it was */
+  walk: boolean }
 const KEY = 'ra.settings';
-const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360 };
+const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360, walk: true };
 
 export const settings: AudioSettings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
