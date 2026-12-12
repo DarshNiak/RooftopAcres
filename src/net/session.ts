@@ -18,10 +18,20 @@ const HOST_ONLY = new Set<Command['type']>(['catchUp', 'online', 'netKey']);
 
 /** A farm copy the guest already has (to compare with the host's, §19.3). */
 export interface Copy { farmId: string; rev: number; revBy: string; lineage: [number, string][]; savedAt: number }
-export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[]; /** you, in another window: close it and let me in */ kick?: boolean }
+export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[]; /** the game's version (config.ts): every phone on a farm must run the same rules */ build?: string; /** you, in another window: close it and let me in */ kick?: boolean }
 /** deny reason: your other window saved and stepped aside — open the farm again to carry on */
 export const MOVED = '\u0000moved';
-export interface StateMsg { k: 'state'; tick: number; json: string; rev: number; lineage: [number, string][]; host: string; resync?: boolean }
+/** deny reasons that start with this: this phone runs an older version — the farm needs it updated */
+export const UPDATE = '\u0001';
+/** Is version a newer than b ('0.39.7' > '0.39.6')? A missing version is older than any. */
+export function newerBuild(a?: string, b?: string): boolean {
+  if (!a) return false;
+  if (!b) return true;
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+export interface StateMsg { k: 'state'; tick: number; json: string; rev: number; lineage: [number, string][]; host: string; resync?: boolean; build?: string }
 /** A farmer on foot (src/walk): cosmetic, outside the sim, sent straight round — never part of the lockstep.
  *  walk.p = [x, y, z, face, vx, vy, visible 0/1, times knocked apart, knock vx, knock vy]. bonk: `by` ran into `to` hard. */
 export type FootMsg = { k: 'walk'; by: string; p: number[] } | { k: 'bonk'; by: string; to: string; vx: number; vy: number };
@@ -59,6 +69,9 @@ type Wire =
   /** someone opening the farm, looking for whoever runs it */
   | { k: 'probe'; user: string; at: number };
 
+/** The phone running a farm says so this often (ticks): two phones both running it (after a bad patch of
+ *  connection) find each other within seconds and settle on one. */
+export const CLAIM_TICKS = 30;
 /** A guest gives up on a host that has sent no ticks for this long (its phone went to sleep). */
 export const HOST_STALL_MS = 10_000;
 /** Ticks a new host keeps the farmers who were online for them to reconnect (cabs stay theirs). */
@@ -153,8 +166,13 @@ export class HostSession {
   private grace: number;
   readonly since = Date.now();
   private now: () => number;
-  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string, opts: { expect?: string[]; now?: () => number } = {}) {
+  /** our game version: a friend on another one is turned away (see UPDATE) */
+  private build?: string;
+  /** joining farmers whose admit() is still being decided (asked once, however often they say hello) */
+  private admitting = new Set<PeerId>();
+  constructor(private net: Transport, private sim: NetSim, readonly me: string, private hooks: HostHooks, readonly code: string, opts: { expect?: string[]; now?: () => number; build?: string } = {}) {
     this.now = opts.now ?? Date.now;
+    this.build = opts.build;
     this.expect = new Set((opts.expect ?? []).filter(u => u !== me));
     this.grace = this.expect.size ? GRACE_TICKS : 0;
     net.onMessage((m: Wire, from) => { if (!this.closed) { if (this.peers.has(from)) this.heardAt.set(from, this.now()); void this.onMessage(m, from); } });
@@ -215,6 +233,8 @@ export class HostSession {
     mine.forEach((p, i) => p.w.done(res[i]));
     const s2 = this.sim.state();
     if (this.peers.size && s2.tick % HASH_EVERY === 0) this.net.send({ k: 'h', t: s2.tick, h: hashState(s2) } satisfies Wire);
+    // "I run this farm", now and then: another phone that also thinks it does (a split after a bad patch) hears it and they settle
+    if (s2.tick % CLAIM_TICKS === 0) this.claim();
     // farmers who never came back after a hand-over are offline now (their cabs are freed)
     if (this.grace > 0 && --this.grace === 0) { this.expect.clear(); this.onlineChanged(); }
     // a guest gone quiet (phone locked, app hidden, link dead without a goodbye) loses their seat: told so, they reconnect when back
@@ -246,13 +266,24 @@ export class HostSession {
   private async onMessage(m: Wire, from: PeerId) {
     switch (m.k) {
       case 'hello': {
+        // every phone on the farm must run the same rules, or the copies drift apart
+        if (this.build && m.build !== this.build) {
+          const reason = newerBuild(this.build, m.build)
+            ? `${UPDATE}${this.me}’s game is newer (v${this.build}) than yours (v${m.build ?? 'older'}). Update to join the farm.`
+            : `${this.me}’s game is older (v${this.build}) than yours (v${m.build}). Ask ${this.me} to refresh the game, then try again.`;
+          this.net.send({ k: 'deny', reason } satisfies Wire, from);
+          return;
+        }
         if (m.v !== NET_VERSION || m.game !== this.sim.state().formatVersion + '') {
-          this.net.send({ k: 'deny', reason: 'Your game and the host’s are different versions — please refresh both to update' } satisfies Wire, from);
+          this.net.send({ k: 'deny', reason: `${UPDATE}Your game and the host’s are different versions — please refresh both to update` } satisfies Wire, from);
           return;
         }
         if (this.peers.has(from)) { this.sendState(from); return; }
-        if (this.pulling.has(from)) return;
-        const why = await this.hooks.admit(m);
+        if (this.pulling.has(from) || this.admitting.has(from)) return;
+        // decided once (it may ask the host a question), however many hellos come in meanwhile
+        this.admitting.add(from);
+        const why = await this.hooks.admit(m).finally(() => this.admitting.delete(from));
+        if (this.closed) return;
         if (why === PULL) {
           // their copy is newer and the host chose it: get it before anyone plays on
           this.pulling.set(from, m.user);
@@ -347,7 +378,7 @@ export class HostSession {
   private sendState(to: PeerId, resync = false) {
     const s = this.sim.state();
     const info = this.hooks.saveInfo();
-    this.net.send({ k: 'state', tick: s.tick, json: JSON.stringify(s), rev: info.rev, lineage: info.lineage, host: this.me, resync } satisfies Wire, to);
+    this.net.send({ k: 'state', tick: s.tick, json: JSON.stringify(s), rev: info.rev, lineage: info.lineage, host: this.me, resync, build: this.build } satisfies Wire, to);
   }
   private dropPeer(id: PeerId) {
     const p = this.peers.get(id);
@@ -392,6 +423,8 @@ export class GuestSession {
   private readonly probeAt = Date.now();
   private probeTimer: ReturnType<typeof setInterval> | null = null;
   private heard = false;
+  /** another phone that says it runs this farm (not our host), and when we heard it */
+  private otherHost: { id: PeerId; at: number } | null = null;
   users: string[] = [];
   constructor(private net: Transport, private sim: NetSim | null, readonly me: string, private hello: Hello, private hooks: GuestHooks, readonly code: string,
     opts: { probe?: number } = {}) {
@@ -438,12 +471,17 @@ export class GuestSession {
     const old = this.hostUser;
     // a host that only went quiet is told we moved on
     this.net.send({ k: 'bye', user: this.me } satisfies Wire, this.host);
+    const was = this.host;
     this.host = null;
     this.bundles.clear(); this.hashes.clear();
     for (const w of this.waiters.values()) w.done('Reconnecting…');
     this.waiters.clear();
+    // another phone runs the farm already (two hosts settled on one): join it straight away
+    if (this.hostNearby && this.otherHost!.id !== was) this.net.send(this.hello, this.otherHost!.id);
     this.hooks.hostLost(old);
   }
+  /** Another phone said lately that it runs this farm: no need to take it over, join that one. */
+  get hostNearby() { return !!this.otherHost && Date.now() - this.otherHost.at < 8000; }
   /** The game is ready to run the farm (after start()). */
   attach(sim: NetSim) { this.sim = sim; }
 
@@ -537,6 +575,14 @@ export class GuestSession {
       case 'state': {
         // only from our host, or from whoever runs the farm now when we have none
         if (this.host && from !== this.host) return;
+        // a host on another version of the game: its farm would run by other rules here — don't join it
+        if (!this.started && this.hello.build && m.build !== this.hello.build) {
+          if (newerBuild(m.build, this.hello.build)) this.hooks.denied(`${UPDATE}${m.host}’s game is newer (v${m.build}) than yours (v${this.hello.build}). Update to join the farm.`);
+          else this.hooks.denied(`${m.host}’s game is older (v${m.build ?? 'older'}) than yours (v${this.hello.build}). Ask ${m.host} to refresh the game, then try again.`);
+          this.net.send({ k: 'bye', user: this.me } satisfies Wire, from);
+          this.retire();
+          return;
+        }
         const s = JSON.parse(m.json) as GameState;
         const fresh = this.host !== from, sameHost = from === this.droppedBy;
         this.droppedBy = null;
@@ -574,7 +620,11 @@ export class GuestSession {
         this.net.send(this.hello, from);
         return;
       }
-      case 'host': this.heard = true; this.stopProbe(); if (!this.host) this.net.send(this.hello, from); return;
+      case 'host':
+        this.heard = true; this.stopProbe();
+        if (from !== this.host) this.otherHost = { id: from, at: Date.now() };
+        if (!this.host) this.net.send(this.hello, from);
+        return;
       case 'probe': if (m.user !== this.me) this.probers.set(from, { user: m.user, at: m.at }); return;
       case 'pull': if (!this.started || from === this.host) { this.host = from; this.hooks.pull?.(m.farmId); } return;
       default: return;

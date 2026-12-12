@@ -1,7 +1,7 @@
 import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import './style.css';
-import { GAME_NAME, TEST_MODE, TICK_MS } from './config';
+import { GAME_NAME, TEST_MODE, TICK_MS, VERSION } from './config';
 import { Accounts, colourFor, userId } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
@@ -12,7 +12,7 @@ import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
-import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
@@ -169,11 +169,16 @@ async function joinFarm(raw: string, status: (text: string, err?: boolean) => vo
     if (id) { menu.root.remove(); if (await openGame(id, me)) return; app.append(menu.root); }
   }
   status('🔎 Looking for the farm…');
-  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
+  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies(), build: VERSION };
   let timer = 0;
   const hooks: GuestHooks = {
     start: (s, m) => { clearTimeout(timer); void startGuest(g, hooks, s, m, me); },
-    denied: r => { clearTimeout(timer); g.close(); joining = null; status(r, true); },
+    denied: r => {
+      clearTimeout(timer); g.close(); joining = null;
+      // this phone runs an older version than the farm: update now (the newest version loads), then join again
+      if (r.startsWith(UPDATE)) { status(`${r.slice(UPDATE.length)} Updating…`, true); setTimeout(() => void freshStart(false), 2500); return; }
+      status(r, true);
+    },
     hostLost: () => {},
     // the host chose our newer copy: send it (from this device's save)
     pull: farmId => void saves.load(farmId).then(b => {
@@ -244,7 +249,7 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
   // after handing the farm to another host we look a little longer (they are there)
   const yielded = sessionStorage.getItem('ra.yielded') === st.farmId;
   sessionStorage.removeItem('ra.yielded');
-  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies() };
+  const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies(), build: VERSION };
   const hooks: GuestHooks = {
     start: (s, m) => { if (done) return; done = true; ld.remove(); void startGuest(g!, hooks, s, m, me); },
     denied: r => {
@@ -252,6 +257,13 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
       g?.close();
       // the other window saved and stepped aside: open the farm afresh (its newest copy) and carry on here
       if (r === MOVED) { ld.action('', () => {}); msg('✅ The other window saved and closed — opening the farm here…'); setTimeout(() => location.reload(), 900); return; }
+      // this phone runs an older version than the farm: update (the newest version loads) and join again
+      if (r.startsWith(UPDATE)) {
+        msg(r.slice(UPDATE.length));
+        ld.action('Update now', () => { ld.action('', () => {}); msg('Updating the game…'); void freshStart(false); });
+        ld.skip('Play my copy offline', 0, () => { g?.close(); solo(); });
+        return;
+      }
       msg(r);
       if (r === ALREADY_HERE) ld.action('Close the other window and play here', () => {
         ld.action('', () => {}); msg('Asking the other window to save and close…');
@@ -293,8 +305,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   opts: { fresh?: boolean; restored?: string; guest?: { session: GuestSession; hooks: GuestHooks; msg: StateMsg }; host?: { transport: Transport; code: string } } = {}) {
   menu.root.remove();
   let state = initial;
-  // nobody is still sitting in a cab from a previous visit
-  for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
+  // nobody is still sitting in a cab from a previous visit (not when joining a friend: their farm is live, the cabs really are taken)
+  if (!opts.guest) for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
   // a guest drives its own machine on its own phone (net/predict.ts); everything shows that copy
   let pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
   // a crash we drive into shows at once on this phone; the farm confirms it a round trip later (render + juice carry on)
@@ -521,7 +533,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         sessionStorage.setItem('ra.yielded', state.farmId);
         void rejoin();
       },
-    }, code, { expect });
+    }, code, { expect, build: VERSION });
     for (const p of pending.splice(0)) void host.submit(p.c).then(p.done);
     net = host;
     hostName = me;
@@ -594,9 +606,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       void save();
       const others = (state.online ?? []).filter(u => u !== old);
       const rank = Math.max(0, others.indexOf(me));
-      coop.setStatus(rank === 0 ? `🔄 ${old} left — taking the farm over…` : `🔄 ${old} left — reconnecting…`);
+      // another phone already runs the farm (two settled on one): we're joining it, so only take over if that fails
+      const nearby = guest.session.hostNearby;
+      coop.setStatus(rank === 0 && !nearby ? `🔄 ${old} left — taking the farm over…` : `🔄 ${old} left — reconnecting…`);
       clearTimeout(takeoverTimer);
-      takeoverTimer = window.setTimeout(() => takeOver(old), 400 + rank * 5000);
+      takeoverTimer = window.setTimeout(() => takeOver(old), (nearby ? 6000 : 400) + rank * 5000);
     };
     hk.hostFound = user => {
       clearTimeout(takeoverTimer);
