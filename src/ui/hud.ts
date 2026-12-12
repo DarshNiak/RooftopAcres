@@ -21,7 +21,8 @@ import { animalsSheet } from './animals';
 import { productionSheet } from './production';
 import { crewSheet } from './crew';
 import { bookSheet } from './book';
-import { STEER_LOCKS } from './drive';
+import { ICON, STEER_LOCKS } from './drive';
+import { applyHudHidden, hudHidden, onHudHidden, setHudHidden } from './hudhide';
 import { albumSheet, type AlbumActions } from './album';
 import { MILESTONE } from '../data/milestones';
 import { goalPill, type PillAct } from './goals';
@@ -160,6 +161,9 @@ export class Hud {
     const tools = this.tools;
     this.journalBtn = this.btn('📖', 'icon-btn journalbtn', () => this.openPanel('journal'));
     this.journalBtn.setAttribute('aria-label', 'Farm journal');
+    // one eye hides the whole HUD (only the farmers online stay); tap again to bring it back
+    const eye = this.btn('', 'icon-btn hudeye', () => setHudHidden(!hudHidden()));
+    onHudHidden(() => { eye.innerHTML = hudHidden() ? ICON.eyeOff : ICON.eye; eye.setAttribute('aria-label', hudHidden() ? 'Show the buttons' : 'Hide the buttons'); eye.classList.toggle('on', hudHidden()); });
     tools.append(this.journalBtn,
       this.btn('📷', 'icon-btn', () => this.openPanel('album')));
     strip.append(tools);
@@ -184,7 +188,7 @@ export class Hud {
     }
 
     const cam = h('div', 'cambtns');
-    cam.append(
+    cam.append(eye,
       this.btn('＋', 'icon-btn', () => act.zoom(1.25)),
       this.btn('－', 'icon-btn', () => act.zoom(0.8)),
       this.btn('⌖', 'icon-btn', () => act.recenter()),
@@ -214,6 +218,7 @@ export class Hud {
     this.menu.addEventListener('click', e => { if (e.target === this.menu) this.menu.classList.remove('open'); });
     this.update();
     this.updateFarmers();
+    applyHudHidden();
   }
 
   private btn(html: string, cls: string, fn: () => void) {

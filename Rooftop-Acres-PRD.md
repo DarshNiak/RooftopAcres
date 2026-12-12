@@ -963,7 +963,7 @@ interface SaveProvider {
 +--------------------------------------+
 ```
 - Context card (when something is selected) replaces the Quick Jobs card area and can expand to 60% height.
-- Collapse toggle (like Realm of Clans panel tab) hides Quick Jobs + tab bar for a near-full-screen view; state saved in localStorage.
+- **Hide the HUD (👁, top of the camera buttons, v0.30.0):** one tap hides the top bar, goal pill, tools, job chips, camera buttons and tab bar; only the farmers online stay at the top left, plus the eye to bring it all back. Cards and toasts still appear when needed. The cab's eye on a phone is the same switch, and the driving controls always stay. Saved per device (`ra.hudHidden`).
 
 ### 21.3 Landscape / PC HUD
 - Top bar across, tab bar becomes a vertical icon rail on the left, context card docked right, Quick Jobs as a small floating card bottom-centre, minimap (optional toggle) bottom-left on PC.
