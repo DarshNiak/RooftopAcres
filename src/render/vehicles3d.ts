@@ -3,11 +3,11 @@
 // out to unload, working lamps and headlight pools at night.
 import {
   AdditiveBlending, BufferGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  Object3D, PlaneGeometry, RingGeometry, Vector3, BoxGeometry,
+  Object3D, PlaneGeometry, RingGeometry, Vector3, BoxGeometry, ExtrudeGeometry, LatheGeometry, Shape, Vector2,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { modelOf, trailerBed, type Box, type Cyl } from './models';
+import { modelOf, trailerBed, type Box, type Cyl, type Ext } from './models';
 import { GOODS } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { colored } from './props3d';
@@ -16,9 +16,11 @@ import { relief } from './relief';
 import type { Vehicle } from '../sim/state';
 
 const GLASS = '#A9D3E6';
-const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
-const glassMat = new MeshStandardMaterial({ color: '#8EC3DD', roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.6 });
-const tyreMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02 });
+// glossy factory paint, satin black plastics and frames, tinted glass that reflects the sky, matte rubber
+const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.18 });
+const matteMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.08 });
+const glassMat = new MeshStandardMaterial({ color: '#3C4B4E', roughness: 0.04, metalness: 0.55, transparent: true, opacity: 0.42 });
+const tyreMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
 const lampMat = new MeshStandardMaterial({ color: '#FFF4D6', emissive: '#FFE3A0', emissiveIntensity: 0.2, roughness: 0.3 });
 const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1E', emissiveIntensity: 0.15, roughness: 0.35 });
 const poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFE2A0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
@@ -31,7 +33,7 @@ const K = 170, C = 4.7;
 export const ROUGH = { road: 0.002, grass: 0.014, soil: 0.02, loose: 0.035 } as const;
 
 interface Template {
-  body: BufferGeometry | null; fine: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
+  body: BufferGeometry | null; matte: BufferGeometry | null; fine: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
   lamps: BufferGeometry | null; beacons: BufferGeometry | null;
   reel: { geo: BufferGeometry; pivot: Vector3 } | null;
   pipe: { geo: BufferGeometry; pivot: Vector3 } | null;
@@ -50,6 +52,25 @@ function boxGeo(p: Box, ox = 0, oy = 0, oz = 0) {
   g.translate(p.x - ox, p.z + p.h / 2 - oy, p.y - oz);
   return g;
 }
+/** Extruded side profile → three space (the profile's x/z become three x/y, extruded along the lateral axis). */
+function extGeo(p: Ext, ox = 0, oy = 0, oz = 0) {
+  const sh = new Shape(p.pts.map(([x, z]) => new Vector2(x, z)));
+  const b = Math.min(p.bevel ?? 0.03, p.w * 0.3), depth = Math.max(0.001, p.w - 2 * b);
+  const g = new ExtrudeGeometry(sh, { depth, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 1 });
+  g.clearGroups();
+  g.translate(-ox, -oy, p.y - depth / 2 - oz);
+  return g;
+}
+/** A tyre with rounded shoulders (lathe profile), the centre left open for the rim. */
+function tyreGeo(r: number, w: number) {
+  const h = w / 2, ri = r * 0.6;
+  const prof = [[ri, h], [r * 0.86, h], [r * 0.96, h * 0.8], [r, h * 0.45], [r, -h * 0.45], [r * 0.96, -h * 0.8], [r * 0.86, -h], [ri, -h], [ri, h]].reverse()
+    .map(([x, y]) => new Vector2(x, y));
+  const g = new LatheGeometry(prof, r > 0.6 ? 28 : 22);
+  g.rotateX(Math.PI / 2);
+  return g;
+}
+const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; };
 function cylGeo(p: Cyl, ox = 0, oy = 0, oz = 0) {
   const g = new CylinderGeometry(p.r, p.r, p.w, p.seg ?? 12);
   if ((p.axis ?? 'y') === 'y') g.rotateX(Math.PI / 2); else if (p.axis === 'x') g.rotateZ(Math.PI / 2);
@@ -72,7 +93,7 @@ function template(model: string): Template {
   const hit = templates.get(model);
   if (hit) return hit;
   const prims = modelOf(model);
-  const body: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [], fineParts: BufferGeometry[] = [];
+  const body: BufferGeometry[] = [], matte: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [], fineParts: BufferGeometry[] = [];
   const lamps: BufferGeometry[] = [], beacons: BufferGeometry[] = [], reel: BufferGeometry[] = [];
   let pipe: Template['pipe'] = null, reelPivot: Vector3 | null = null;
   // the reel spins around its axle (the first reel part)
@@ -81,57 +102,66 @@ function template(model: string): Template {
   // wheels: tyres and rims sharing a centre become one spinning wheel
   const wheelMap = new Map<string, { parts: BufferGeometry[]; pos: Vector3; r: number; z: number }>();
   let minX = Infinity, maxX = -Infinity, maxW = 0, top = 0;
-  for (const p of prims) top = Math.max(top, p.t === 'box' ? p.z + p.h : p.z + p.r);
+  for (const p of prims) top = Math.max(top, p.t === 'box' ? p.z + p.h : p.t === 'ext' ? Math.max(...p.pts.map(q => q[1])) : p.z + p.r);
   for (const p of prims) {
     if (p.t === 'cyl' && !p.fixed) {
       const key = `${p.x.toFixed(2)}|${p.z.toFixed(2)}|${Math.sign(p.y)}`;
       let w = wheelMap.get(key);
       if (!w) { w = { parts: [], pos: new Vector3(p.x, p.z, Math.sign(p.y) * 0.0001), r: 0, z: p.y }; wheelMap.set(key, w); }
       const isTyre = p.r >= w.r;
-      const g = new CylinderGeometry(p.r, p.r, p.w, isTyre ? 20 : 14);
-      g.rotateX(Math.PI / 2);
+      const g = isTyre ? tyreGeo(p.r, p.w) : new CylinderGeometry(p.r, p.r, p.w, 18);
+      if (!isTyre) g.rotateX(Math.PI / 2);
       g.translate(0, 0, p.y);
       w.parts.push(colored(g, p.c));
       if (isTyre) {
         w.r = p.r; w.z = p.y;
-        // chevron tread lugs
-        const n = p.r > 0.6 ? 16 : 12;
+        // deep chevron tread lugs, staggered left and right like a real traction tyre
+        const n = p.r > 0.6 ? 22 : 16;
         for (let i = 0; i < n; i++) {
-          const a = (i / n) * Math.PI * 2;
           for (const side of [-1, 1]) {
-            const tb = new BoxGeometry(p.r * 0.16, p.r * 0.1, p.w * 0.5);
-            tb.rotateY(side * 0.45);
-            tb.translate(0, p.r + p.r * 0.02, side * p.w * 0.24);
-            tb.rotateZ(a + side * 0.06); tb.translate(0, 0, p.y);
-            w.parts.push(colored(tb, '#211E1B'));
+            const a = ((i + (side > 0 ? 0.5 : 0)) / n) * Math.PI * 2;
+            const tb = new BoxGeometry(p.r * 0.1, p.r * 0.06, p.w * 0.44);
+            tb.rotateY(side * 0.5);
+            tb.translate(0, p.r + p.r * 0.012, side * p.w * 0.2);
+            tb.rotateZ(a); tb.translate(0, 0, p.y);
+            w.parts.push(colored(tb, '#24211E'));
           }
+        }
+        // wheel nuts round the hub, on the outer face
+        const s2 = Math.sign(p.y) || 1, face = p.y + s2 * (p.w * 0.34 + 0.04);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2, nr = p.r * 0.18;
+          const nut = new CylinderGeometry(p.r * 0.022, p.r * 0.022, 0.03, 6);
+          nut.rotateX(Math.PI / 2); nut.translate(Math.cos(a) * nr, Math.sin(a) * nr, face);
+          w.parts.push(colored(nut, '#C9CDD0'));
         }
       }
       minX = Math.min(minX, p.x - p.r); maxX = Math.max(maxX, p.x + p.r);
       continue;
     }
     if (p.t === 'box') { minX = Math.min(minX, p.x - p.l / 2); maxX = Math.max(maxX, p.x + p.l / 2); maxW = Math.max(maxW, p.w); }
+    if (p.t === 'ext') for (const q of p.pts) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); }
     if (p.t === 'box' && p.pipe) {
       const pivot = new Vector3(p.x - p.l / 2, p.z + p.h / 2, p.y);
       pipe = { geo: paint(boxGeo(p, pivot.x, pivot.y, pivot.z), p.c, -pivot.y, top - pivot.y), pivot };
       continue;
     }
-    if (p.reel && reelPivot) {
+    if (p.reel && reelPivot && p.t !== 'ext') {
       const g = p.t === 'box' ? boxGeo(p, reelPivot.x, reelPivot.y, reelPivot.z) : cylGeo(p, reelPivot.x, reelPivot.y, reelPivot.z);
       reel.push(colored(g, p.c));
       continue;
     }
-    const g = p.t === 'box' ? boxGeo(p) : cylGeo(p);
+    const g = p.t === 'box' ? boxGeo(p) : p.t === 'ext' ? extGeo(p) : cylGeo(p);
     if (p.lamp) { lamps.push(stripUv(g)); continue; }
     if (p.beacon) { beacons.push(stripUv(g)); continue; }
     const isGlass = p.c === GLASS;
     if (p.fine && !p.tool && !isGlass) { fineParts.push(paint(g, p.c, 0, top)); continue; }
-    const list = p.tool ? (isGlass ? toolGlass : tool) : (isGlass ? glass : body);
+    const list = p.tool ? (isGlass ? toolGlass : tool) : (isGlass ? glass : lum(p.c) < 0.2 ? matte : body);
     list.push(isGlass ? stripUv(g) : paint(g, p.c, 0, top));
   }
   const merge = (l: BufferGeometry[]) => l.length ? mergeGeometries(l) : null;
   const t: Template = {
-    body: merge(body), fine: merge(fineParts), glass: merge(glass), tool: merge(tool), toolGlass: merge(toolGlass), lamps: merge(lamps), beacons: merge(beacons),
+    body: merge(body), matte: merge(matte), fine: merge(fineParts), glass: merge(glass), tool: merge(tool), toolGlass: merge(toolGlass), lamps: merge(lamps), beacons: merge(beacons),
     reel: reel.length && reelPivot ? { geo: mergeGeometries(reel), pivot: reelPivot } : null,
     pipe,
     wheels: [...wheelMap.values()].map(w => {
@@ -192,7 +222,7 @@ export class VehicleObj {
     this.root.add(this.chassis);
     this.chassis.add(this.body);
     this.chassis.rotation.order = 'YXZ';
-    add(t.body, bodyMat, this.body); add(t.glass, glassMat, this.body);
+    add(t.body, bodyMat, this.body); add(t.matte, matteMat, this.body); add(t.glass, glassMat, this.body);
     // close-up detail: no shadow, hidden far from the camera (see near())
     if (t.fine) { this.fine = new Mesh(t.fine, bodyMat); this.fine.receiveShadow = true; this.body.add(this.fine); }
     if (t.tool || t.toolGlass) { this.tool = new Group(); this.chassis.add(this.tool); add(t.tool, bodyMat, this.tool); add(t.toolGlass, glassMat, this.tool); }

@@ -21,7 +21,13 @@ export type Cyl = {
   fixed?: boolean; axis?: 'x' | 'y' | 'z'; tool?: boolean; reel?: boolean; beacon?: boolean; lamp?: boolean; seg?: number;
   fine?: boolean;
 };
-export type Prim = Box | Cyl;
+/** Extruded side profile: a polygon in the side view (x forward, z up) pushed out sideways, width w centred
+ *  on y, with bevelled (rounded) edges. Used for curved bodywork — bonnets, roofs, smooth mudguards. */
+export type Ext = {
+  t: 'ext'; pts: [number, number][]; y: number; w: number; c: string; bevel?: number;
+  reel?: boolean; tool?: boolean; fine?: boolean; lamp?: boolean; beacon?: boolean;
+};
+export type Prim = Box | Cyl | Ext;
 
 const box = (x: number, y: number, z: number, l: number, w: number, h: number, c: string, o: Partial<Box> = {}): Box => ({ t: 'box', x, y, z, l, w, h, c, ...o });
 /** a box given by its centre height (handy for tilted parts) */
@@ -29,6 +35,14 @@ const boxC = (x: number, y: number, zc: number, l: number, w: number, h: number,
 const cyl = (x: number, y: number, z: number, r: number, w: number, c: string, o: Partial<Cyl> = {}): Cyl => ({ t: 'cyl', x, y, z, r, w, c, ...o });
 /** a fixed (non-wheel) rod; axis z = upright, centred on z */
 const rod = (x: number, y: number, z: number, r: number, len: number, c: string, axis: 'x' | 'y' | 'z' = 'z', o: Partial<Cyl> = {}): Cyl => cyl(x, y, z, r, len, c, { fixed: true, axis, seg: 8, ...o });
+const ext = (pts: [number, number][], y: number, w: number, c: string, o: Partial<Ext> = {}): Ext => ({ t: 'ext', pts, y, w, c, ...o });
+/** A smooth mudguard: a curved strip (annular sector) of thickness th around a wheel centre (x, zc). */
+function fender(x: number, zc: number, R: number, y: number, w: number, c: string, from: number, to: number, th = 0.05, n = 14, o: Partial<Ext> = {}): Ext {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= n; i++) { const a = from + (to - from) * i / n; pts.push([x + R * Math.cos(a), zc + R * Math.sin(a)]); }
+  for (let i = n; i >= 0; i--) { const a = from + (to - from) * i / n; pts.push([x + (R - th) * Math.cos(a), zc + (R - th) * Math.sin(a)]); }
+  return ext(pts, y, w, c, { bevel: Math.min(0.02, th * 0.3), ...o });
+}
 /** the same parts on both sides (y → −y) */
 const both = (f: (s: number) => Prim[]): Prim[] => [...f(1), ...f(-1)];
 /** mark parts as fine detail (close-up only, no shadow) */
@@ -39,23 +53,19 @@ const LAMP = '#FFF4D6', AMBER = '#F29A2E', TAIL = '#D8473A', PLATE = '#F2EFE6', 
 
 /** A wheel: tyre, rim disc, hub and a cap (all spin together). */
 function wheel(x: number, y: number, r: number, w: number, rim: string): Prim[] {
-  const s = Math.sign(y) || 1, out = y + s * (w / 2);
+  // the rim sits inset in the tyre (dished), hub and cap stand a little proud of it
+  const iw = w * 0.68;
   return [
     cyl(x, y, r, r, w, TYRE),
-    cyl(x, out - s * 0.02, r, r * 0.6, 0.05, rim),
-    cyl(x, out + s * 0.01, r, r * 0.24, 0.06, DARK),
-    cyl(x, out + s * 0.04, r, r * 0.1, 0.05, STEEL),
+    cyl(x, y, r, r * 0.6, iw, rim),
+    cyl(x, y, r, r * 0.25, iw + 0.07, DARK),
+    cyl(x, y, r, r * 0.1, iw + 0.13, STEEL),
   ];
 }
 
-/** Mudguard as an arc of short boxes around a wheel. */
-function arc(x: number, zc: number, R: number, y: number, w: number, c: string, from = 0.6, to = 2.55, n = 4, o: Partial<Box> = {}): Prim[] {
-  const out: Prim[] = [], step = (to - from) / n, seg = 2 * R * Math.sin(step / 2) + 0.04;
-  for (let i = 0; i < n; i++) {
-    const th = from + step * (i + 0.5);
-    out.push(boxC(x + R * Math.cos(th), y, zc + R * Math.sin(th), seg, w, 0.07, c, { a: th - Math.PI / 2, ...o }));
-  }
-  return out;
+/** Mudguard over a wheel: one smooth curved strip (was an arc of short boxes). */
+function arc(x: number, zc: number, R: number, y: number, w: number, c: string, from = 0.6, to = 2.55, _n = 4, o: Partial<Box> = {}): Prim[] {
+  return [fender(x, zc, R + 0.035, y, w, c, from, to, 0.07, 12, { tool: o.tool, fine: o.fine })];
 }
 
 // ------------------------------------------------------------------ tractors
@@ -69,6 +79,7 @@ interface Style {
   extra?: Prim[];
 }
 function styled(o: Style): Prim[] {
+  if (o.cab !== 'open') return modern(o);
   const { body, rim, trim, s, len: L } = o;
   const xr = -L * 0.26, xf = L * 0.32, cx = -L * 0.18;
   const R = (o.R ?? 0.78) * s, r = 0.44 * s;
@@ -152,6 +163,136 @@ function styled(o: Style): Prim[] {
   out.push(...tractorDetail(o, { L, s, xr, R, cx, gr }));
   if (o.extra) out.push(...o.extra);
   return out;
+}
+
+/**
+ * A modern tractor in the real-world mould: long bonnet sloping down to a nose with headlights and a
+ * dark grille, black chassis, front weight frame, big glass cab on thin black pillars, roof with a
+ * visor and a row of work lights, mirrors on long arms, exhaust running up the cab's front pillar,
+ * smooth mudguards and deep-lug tyres. Same axles and linkage as before so tools hitch the same.
+ */
+function modern(o: Style): Prim[] {
+  const { body, rim, trim, s, len: L } = o;
+  const xr = -L * 0.26, xf = L * 0.32, xn = L * 0.47;
+  const R = (o.R ?? 0.84) * s, rf = R * 0.7, rw = 0.52 * s, fw = 0.36 * s;
+  const tall = o.cab === 'tall', top = (tall ? 2.75 : 2.55) * s;
+  const cw = (tall ? 1.3 : 1.22) * s, cb = xr - 0.5 * s, cf = xr + 1.05 * s, floor = 1.18 * s;
+  const gr = o.grille ?? BLACK, CHAR = '#34312E';
+  // bonnet profile per style: height at the cab, height at the nose, how round the nose is, width
+  const H = { slim: [1.48, 1.24, 0.14, 0.74], boxy: [1.52, 1.42, 0.05, 0.9], wedge: [1.58, 1.16, 0.2, 0.84], round: [1.4, 1.2, 0.14, 0.7] }[o.hood];
+  const zt = H[0] * s, zn = H[1] * s, k = H[2] * s, bw = H[3] * s;
+  const out: Prim[] = [
+    ...wheel(xr, 0.98 * s, R, rw, rim), ...wheel(xr, -0.98 * s, R, rw, rim),
+    ...wheel(xf, 0.82 * s, rf, fw, rim), ...wheel(xf, -0.82 * s, rf, fw, rim),
+    // black chassis, engine block and front axle beam
+    box((xr + xn) / 2, 0, 0.36 * s, xn - xr, 0.62 * s, 0.36 * s, BLACK),
+    box((cf + xn) / 2, 0, 0.5 * s, xn - cf - 0.1 * s, bw * 0.86, 0.2 * s, BLACK),
+    box(xf, 0, rf - 0.12 * s, 0.26 * s, 1.36 * s, 0.22 * s, BLACK),
+    // bonnet: one smooth sloping piece with rounded edges
+    ext([[cf, 0.62 * s], [xn - 0.05 * s, 0.62 * s], [xn, 0.72 * s], [xn + 0.03 * s, zn - 0.22 * s], [xn - k, zn - 0.02 * s], [xn - k - 0.4 * s, zn + 0.05 * s], [cf, zt]], 0, bw, body, { bevel: 0.06 * s }),
+    // grille set into the nose
+    // (the bonnet's rounded edge stands 0.06·s proud of its outline, so parts on it sit that much further out)
+    ext([[xn - 0.2 * s, 0.64 * s], [xn + 0.07 * s, 0.64 * s], [xn + 0.1 * s, zn - 0.24 * s], [xn - 0.2 * s, zn - 0.24 * s]], 0, bw * 0.78, gr, { bevel: 0.015 }),
+    // side grilles at the front of the bonnet
+    ...both(kk => [box(xn - 0.32 * s, kk * (bw / 2 + 0.066 * s), 0.72 * s, 0.5 * s, 0.03, zn - 1.0 * s, gr)]),
+    // front linkage frame and a stack of weight plates
+    box(xn + 0.08 * s, 0, 0.3 * s, 0.2 * s, 0.7 * s, 0.4 * s, BLACK),
+    ...both(kk => [boxC(xn + 0.16 * s, kk * 0.28 * s, 0.42 * s, 0.34 * s, 0.06 * s, 0.07 * s, BLACK, { a: 0.35 })]),
+    ...Array.from({ length: 2 + (o.weights ?? 1) }, (_, i) => ext([[xn + 0.2 * s + i * 0.1 * s, 0.34 * s], [xn + 0.29 * s + i * 0.1 * s, 0.34 * s], [xn + 0.29 * s + i * 0.1 * s, 0.74 * s], [xn + 0.2 * s + i * 0.1 * s, 0.78 * s]], 0, 0.72 * s, CHAR, { bevel: 0.015 })),
+    // smooth mudguards: body colour over the rear tyres, black over the front ones
+    ...both(kk => [
+      fender(xr, R, R + 0.12 * s, kk * 0.98 * s, rw + 0.14 * s, body, 0.42, 2.92, 0.07 * s),
+      fender(xf, rf, rf + 0.1 * s, kk * 0.82 * s, fw + 0.12 * s, BLACK, 0.3, 2.45, 0.05 * s, 10),
+    ]),
+    // cab: black lower body and floor, big tinted glass, thin black pillars
+    box((cb + cf) / 2, 0, 0.62 * s, cf - cb, cw, floor - 0.62 * s, BLACK),
+    box((cb + cf) / 2, 0, floor, cf - cb - 0.04, cw - 0.04, top - floor, GLASS),
+    ...both(kk => [
+      box(cf - 0.035 * s, kk * (cw / 2 - 0.035 * s), floor - 0.05 * s, 0.07 * s, 0.07 * s, top - floor + 0.05 * s, BLACK),
+      box(cb + 0.035 * s, kk * (cw / 2 - 0.035 * s), floor - 0.05 * s, 0.08 * s, 0.08 * s, top - floor + 0.05 * s, BLACK),
+      box(cb + (cf - cb) * 0.42, kk * (cw / 2 - 0.02 * s), floor, 0.05 * s, 0.04 * s, top - floor, BLACK),     // door frame
+      box((cb + cf) / 2, kk * (cw / 2 - 0.02 * s), floor - 0.02 * s, cf - cb, 0.05 * s, 0.06 * s, BLACK),     // sill
+    ]),
+    // roof with a front visor, in the roof colour
+    ext([[cb - 0.08 * s, top], [cf + 0.1 * s, top], [cf + 0.2 * s, top + 0.07 * s], [cf + 0.12 * s, top + 0.2 * s], [cb + 0.05 * s, top + 0.22 * s], [cb - 0.1 * s, top + 0.12 * s]], 0, cw + 0.16 * s, o.roof, { bevel: 0.04 * s }),
+    // a row of work lights under the visor, two at the back, the beacon
+    ...[-0.36, -0.12, 0.12, 0.36].map(y => box(cf + 0.17 * s, y * cw, top + 0.04 * s, 0.05, 0.13 * s, 0.07 * s, LAMP, { lamp: true })),
+    ...both(kk => [box(cb - 0.1 * s, kk * 0.3 * cw, top + 0.05 * s, 0.05, 0.14 * s, 0.07 * s, LAMP, { lamp: true })]),
+    rod(cb + 0.25 * s, 0.32 * cw, top + 0.3 * s, 0.07 * s, 0.14 * s, AMBER, 'z', { beacon: true }),
+    // headlights in the nose
+    ...both(kk => [
+      box(xn + 0.1 * s, kk * bw * 0.27, zn - 0.36 * s, 0.04, 0.2 * s, 0.09 * s, LAMP, { lamp: true }),
+      box(xn - 0.12 * s, kk * (bw / 2 + 0.06 * s), zn - 0.14 * s, 0.26 * s, 0.03, 0.08 * s, LAMP, { lamp: true }),
+    ]),
+    // mirrors on long arms from the front pillars
+    ...both(kk => [
+      box(cf + 0.02 * s, kk * (cw / 2 + 0.22 * s), top - 0.32 * s, 0.035 * s, 0.46 * s, 0.035 * s, BLACK),
+      box(cf + 0.02 * s, kk * (cw / 2 + 0.44 * s), top - 0.68 * s, 0.06 * s, 0.17 * s, 0.34 * s, BLACK),
+    ]),
+    // exhaust up the right front pillar (both pillars for twin stacks)
+    ...(o.stack === 'twin' ? [1, -1] : [-1]).flatMap(kk => [
+      rod(cf + 0.1 * s, kk * (cw / 2 - 0.06 * s), (zt + top + 0.5 * s) / 2, 0.06 * s, top + 0.5 * s - zt, BLACK),
+      rod(cf + 0.1 * s, kk * (cw / 2 - 0.06 * s), top + 0.52 * s, 0.07 * s, 0.1 * s, '#5E5852'),
+    ]),
+    // air intake beside the exhaust (left pillar)
+    ...(o.stack === 'twin' ? [] : [box(cf + 0.1 * s, cw / 2 - 0.08 * s, zt - 0.05 * s, 0.16 * s, 0.12 * s, 0.75 * s, BLACK)]),
+    // steps up to the door on the left, fuel tank on the right
+    ...[0.32, 0.6, 0.88].map(z => box(cf - 0.28 * s, cw / 2 + 0.06 * s, z * s, 0.34 * s, 0.2 * s, 0.04, BLACK)),
+    box((xr + R + xf - rf) / 2, -0.5 * s, 0.3 * s, Math.max(0.3 * s, xf - rf - xr - R - 0.1 * s), 0.3 * s, 0.4 * s, BLACK),
+    // trim line along the bonnet
+    ...(o.stripe ? both(kk => [box((cf + xn) / 2 - 0.25 * s, kk * (bw / 2 + 0.062 * s), zt * 0.62, xn - cf - 0.9 * s, 0.012, 0.05 * s, o.stripe!)]) : []),
+  ];
+  if (o.dual) out.push(...wheel(xr, 1.54 * s, R, rw, rim), ...wheel(xr, -1.54 * s, R, rw, rim));
+  if (o.rack) out.push(rod(cb + 0.05 * s, -0.35 * cw, top + 0.6 * s, 0.012 * s, 0.8 * s, BLACK));
+  out.push(...fine([
+    ...rearKit(L, s, xr, R, 1.25 * s),
+    // tail lights and indicators at the back of the mudguards
+    ...both(kk => [
+      box(xr - (R + 0.12 * s) * 0.82, kk * 0.98 * s, R + (R + 0.12 * s) * 0.5, 0.05, 0.14 * s, 0.09 * s, TAIL),
+      box(xr - (R + 0.12 * s) * 0.82, kk * 1.14 * s, R + (R + 0.12 * s) * 0.5, 0.05, 0.08 * s, 0.09 * s, AMBER),
+    ]),
+    // grille slats, side vents, a plain badge on the nose
+    ...[0.25, 0.4, 0.55].map(f => box(xn + 0.1 * s, 0, 0.66 * s + f * (zn - 0.92 * s), 0.02, bw * 0.7, 0.025 * s, '#5E5852')),
+    ...both(kk => [0, 1, 2, 3].map(i => box(cf + 0.35 * s + i * 0.07 * s, kk * (bw / 2 + 0.065 * s), zn - 0.32 * s, 0.035 * s, 0.01, 0.22 * s, BLACK))).flat(),
+    box(xn + 0.06 * s, 0, zn - 0.14 * s, 0.02, 0.18 * s, 0.05 * s, trim),
+    // fuel cap, grab rails by the door, door handle
+    rod((xr + R + xf - rf) / 2, -0.5 * s, 0.73 * s, 0.05 * s, 0.05 * s, STEEL),
+    ...both(kk => [rod(cf - 0.28 * s + kk * 0.18 * s, cw / 2 + 0.15 * s, 0.62 * s, 0.014 * s, 0.6 * s, BLACK)]),
+    rod(cb + (cf - cb) * 0.42 - 0.04 * s, cw / 2 + 0.01, floor + 0.55 * s, 0.015 * s, 0.7 * s, STEEL),
+    box(cb + (cf - cb) * 0.7, cw / 2 + 0.005, floor + 0.35 * s, 0.12 * s, 0.03, 0.025, STEEL),
+    // inside: seat, armrest console, steering column and wheel, dashboard, wipers
+    box(cb + 0.45 * s, 0, floor + 0.1 * s, 0.42 * s, 0.44 * s, 0.12 * s, '#3A3430'), box(cb + 0.26 * s, 0, floor + 0.18 * s, 0.08 * s, 0.44 * s, 0.5 * s, '#3A3430'),
+    box(cb + 0.5 * s, -0.3 * s, floor + 0.2 * s, 0.4 * s, 0.12 * s, 0.14 * s, '#2E2A27'),
+    rod(cf - 0.3 * s, 0, floor + 0.3 * s, 0.03 * s, 0.5 * s, BLACK), rod(cf - 0.32 * s, 0, floor + 0.55 * s, 0.17 * s, 0.03 * s, BLACK, 'z', { seg: 14 }),
+    box(cf - 0.12 * s, 0, floor + 0.12 * s, 0.14 * s, cw * 0.7, 0.16 * s, '#2E2A27'),
+    ...both(kk => [boxC(cf + 0.005, kk * 0.25 * cw, floor + 0.3 * s, 0.015, 0.02, 0.5 * s, BLACK, { a: kk * 0.0 })]),
+    // exhaust rain cap
+    ...(o.stack === 'twin' ? [1, -1] : [-1]).map(kk => boxC(cf + 0.14 * s, kk * (cw / 2 - 0.06 * s), top + 0.6 * s, 0.13 * s, 0.11 * s, 0.015, DARK, { a: 0.35 })),
+  ]));
+  if (o.extra) out.push(...o.extra);
+  return out;
+}
+
+/** Rear linkage kit shared by the tractors: lower arms, top link, lift rods, PTO and guard, drawbar,
+ *  hydraulic couplers with hoses, number plate, mudflaps behind the rear tyres. */
+function rearKit(L: number, s: number, xr: number, R: number, zc: number): Prim[] {
+  return [
+    ...both(k => [
+      box(-L * 0.42, k * 0.33 * s, 0.4 * s, 0.62 * s, 0.07 * s, 0.07 * s, BLACK, { yw: k * 0.12 }),
+      rod(-L * 0.4, k * 0.33 * s, 0.68 * s, 0.025 * s, 0.42 * s, DARK),
+      rod(-L * 0.51, k * 0.38 * s, 0.43 * s, 0.035 * s, 0.1 * s, STEEL, 'y'),
+      box(-L * 0.42, k * 0.4 * s, 0.6 * s, 0.12 * s, 0.1 * s, 0.5 * s, DARK),
+      box(xr - R - 0.06 * s, k * 0.98 * s, 0.18 * s, 0.02, 0.44 * s, 0.38 * s, BLACK),
+    ]),
+    box(-L * 0.48, 0, 0.42 * s, 0.24 * s, 0.86 * s, 0.14 * s, BLACK),
+    boxC(-L * 0.45, 0, 0.92 * s, 0.5 * s, 0.07 * s, 0.07 * s, STEEL, { a: 0.25 }),
+    rod(-L * 0.5, 0, 0.6 * s, 0.04 * s, 0.3 * s, STEEL, 'x'),
+    box(-L * 0.48, 0, 0.66 * s, 0.14 * s, 0.22 * s, 0.03 * s, '#E8B931'),
+    box(-L * 0.5, 0, 0.27 * s, 0.4 * s, 0.14 * s, 0.06 * s, DARK), rod(-L * 0.55, 0, 0.36 * s, 0.025 * s, 0.16 * s, STEEL),
+    ...[-0.2, -0.07, 0.07, 0.2].map((y, i) => rod(-L * 0.46, y * s, zc - 0.1 * s, 0.025 * s, 0.1 * s, i % 2 ? '#3E6FB8' : '#C8463A', 'x')),
+    boxC(-L * 0.42, 0.14 * s, zc - 0.22 * s, 0.03, 0.03, 0.3 * s, HOSE, { a: 0.6 }), boxC(-L * 0.42, -0.14 * s, zc - 0.22 * s, 0.03, 0.03, 0.3 * s, HOSE, { a: 0.6 }),
+    box(-L * 0.47, 0, zc - 0.05 * s, 0.02, 0.36 * s, 0.13 * s, PLATE), box(-L * 0.47 - 0.005, 0, zc - 0.03 * s, 0.02, 0.28 * s, 0.05 * s, '#3A3632'),
+  ];
 }
 
 /**
@@ -244,16 +385,16 @@ function articulated(body: string, rim: string, trim: string, roof: string, len:
     box(-L * 0.02, 0, 0.5 * s, 0.4 * s, 0.7 * s, 0.7 * s, BLACK),
     ...both(k => [rod(xr, k * 0.5 * s, R, 0.2 * s, 1.6 * s, DARK, 'y'), rod(xf, k * 0.5 * s, R, 0.2 * s, 1.6 * s, DARK, 'y')]),
     // front hood and engine cover, grille and lights
-    box(L * 0.3, 0, 1.05 * s, L * 0.4, 1.3 * s, 0.9 * s, body), boxC(L * 0.5, 0, 1.38 * s, 0.4 * s, 1.26 * s, 0.14 * s, body, { a: -0.5 }),
-    box(L * 0.495, 0, 0.92 * s, 0.07, 1.2 * s, 0.74 * s, BLACK), box(L * 0.5, 0, 1.4 * s, 0.04, 1.18 * s, 0.07 * s, STEEL),
-    ...both(k => [box(L * 0.5, k * 0.48 * s, 1.52 * s, 0.05, 0.26 * s, 0.13 * s, LAMP, { lamp: true }), box(L * 0.3, k * 0.66 * s, 1.1 * s, L * 0.34, 0.02, 0.1 * s, trim)]),
+    ext([[L * 0.1, 1.0 * s], [L * 0.49, 1.0 * s], [L * 0.51, 1.55 * s], [L * 0.45, 1.86 * s], [L * 0.1, 1.98 * s]], 0, 1.26 * s, body, { bevel: 0.07 * s }),
+    box(L * 0.51 + 0.06 * s, 0, 0.92 * s, 0.07, 1.1 * s, 0.6 * s, BLACK), box(L * 0.51 + 0.08 * s, 0, 1.36 * s, 0.04, 1.0 * s, 0.06 * s, STEEL),
+    ...both(k => [box(L * 0.51 + 0.07 * s, k * 0.42 * s, 1.58 * s, 0.05, 0.26 * s, 0.12 * s, LAMP, { lamp: true }), box(L * 0.3, k * 0.71 * s, 1.2 * s, L * 0.3, 0.02, 0.08 * s, trim)]),
     rod(L * 0.36, 0.45 * s, 2.0 * s, 0.07 * s, 1.4 * s, BLACK), rod(L * 0.36, 0.45 * s, 2.72 * s, 0.09 * s, 0.07 * s, '#6B645D'),
     // cab on the front frame
     box(cx - L * 0.02, 0, 1.45 * s, 1.5 * s, 1.5 * s, 0.7 * s, body),
     box(cx - L * 0.02, 0, 2.15 * s, 1.4 * s, 1.4 * s, 1.1 * s, GLASS),
     ...both(k => [box(cx + 0.66 * s, k * 0.7 * s, 2.15 * s, 0.08 * s, 0.08 * s, 1.12 * s, BLACK), box(cx - 0.72 * s, k * 0.7 * s, 2.15 * s, 0.08 * s, 0.08 * s, 1.12 * s, BLACK)]),
     box(cx - L * 0.02, 0, 3.3 * s, 1.7 * s, 1.6 * s, 0.14 * s, roof),
-    ...both(k => [box(cx + 0.8 * s, k * 0.55 * s, 3.27 * s, 0.06, 0.2 * s, 0.1 * s, LAMP, { lamp: true }), box(cx + 0.8 * s, k * 1.05 * s, 2.6 * s, 0.05, 0.3 * s, 0.03, BLACK)]),
+    ...both(k => [box(cx + 0.8 * s, k * 0.55 * s, 3.27 * s, 0.06, 0.2 * s, 0.1 * s, LAMP, { lamp: true }), box(cx + 0.62 * s, k * 0.95 * s, 2.95 * s, 0.035 * s, 0.5 * s, 0.035 * s, BLACK), box(cx + 0.62 * s, k * 1.2 * s, 2.55 * s, 0.06 * s, 0.18 * s, 0.36 * s, BLACK)]),
     rod(cx - 0.5 * s, 0.5 * s, 3.55 * s, 0.075 * s, 0.13 * s, AMBER, 'z', { beacon: true }),
     // rear deck, big weight block, linkage
     box(-L * 0.25, 0, 1.0 * s, L * 0.4, 1.4 * s, 0.4 * s, body),

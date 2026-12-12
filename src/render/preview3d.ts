@@ -3,8 +3,9 @@
 // materials as the farm (VehicleObj), but its own renderer, scene and lights, and is thrown away on close.
 import {
   AmbientLight, Box3, CircleGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshStandardMaterial, NeutralToneMapping,
-  PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+  PerspectiveCamera, PMREMGenerator, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { VehicleObj } from './vehicles3d';
 
 const thumbs = new Map<string, string>();
@@ -28,6 +29,8 @@ export class ShopPreview {
     const r = this.renderer;
     r.outputColorSpace = SRGBColorSpace; r.toneMapping = NeutralToneMapping; r.toneMappingExposure = 1.05;
     r.setClearColor(0x000000, 0);
+    // soft studio reflections so paint, glass and chrome read as they do on the farm
+    const pm = new PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
     this.scene.add(new HemisphereLight('#FFF6DD', '#7E8A5A', 1.35), new AmbientLight('#ffffff', 0.35));
     const sun = new DirectionalLight('#FFF1D0', 2.1); sun.position.set(6, 10, 7); this.scene.add(sun);
     const fill = new DirectionalLight('#BFD8FF', 0.6); fill.position.set(-7, 4, -6); this.scene.add(fill);
