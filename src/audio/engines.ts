@@ -1,78 +1,233 @@
-// Vehicle engine synth (§24.2): saw f0 + square sub → lowpass (by load) → soft clip,
-// "chug" AM at f0/4, plus a looped implement layer. Max 4 audible loops, nearest first.
-import { bus, ctx, noise, noiseLoop, settings } from './core';
+// Vehicle engines (§24.2), rebuilt in the manner of a truck-sim engine: not a buzzing oscillator but
+// baked firing cycles. Each cylinder's combustion pulse rings the exhaust (a damped low resonance, an
+// overtone and a breath of noise); a few engine cycles with small cylinder-to-cylinder differences are
+// baked into looping buffers at a low and a high rpm, on load (sharper, grittier) and off load (softer).
+// The voice crossfades the four loops by rpm and load, just as sample-based engines crossfade their
+// recordings, and plays them faster as the revs rise. On top: a soft sub thump at the firing rate,
+// turbo spool and whistle, a "pssh" when you lift off after boost, gear changes with a dip in the revs,
+// an air-brake hiss when a big machine comes to a stop, a starter and a run-down. A looped implement
+// layer (plough, seeder…) rides along. Max 4 audible engines, nearest first.
+import { bus, ctx, noise, noiseLoop, settings, tone } from './core';
 import { sfx } from './sfx';
 
 export type Layer = 'plough' | 'cultivator' | 'seeder' | 'harvester' | 'pour' | null;
 
 export interface EngineInput {
-  id: number; model: string; size: number; throttle: number; working: boolean; layer: Layer;
+  id: number; model: string; size: number;
+  /** signed ground speed (m/s) and the machine's top road speed */
+  spd: number; max: number;
+  /** accelerator effort 0..1 (the driver's pedal, or a hired driver's steady throttle) */
+  push: number;
+  /** braking against the motion */
+  braking: boolean;
+  working: boolean; layer: Layer;
   gain: number; pan: number; running: boolean;
+  /** the machine you are driving (chase camera): fuller, closer sound */
+  mine?: boolean;
 }
 
-const curve = (() => {
+/** How an engine is built: cylinders, firing offsets (fractions of a cycle), exhaust resonances, grit, revs. */
+export interface Character { cyl: number; offsets: number[]; res: number; res2: number; grit: number; idle: number; rated: number; turbo: number }
+
+export function characterOf(model: string, size: number): Character {
+  const even = (n: number) => Array.from({ length: n }, (_, i) => i / n);
+  if (model === 't_rusty') // an old two-cylinder thumper: uneven 180°/540° firing, low and loose
+    return { cyl: 2, offsets: [0, 0.25], res: 74, res2: 190, grit: 0.32, idle: 600, rated: 1500, turbo: 0 };
+  const big = Math.min(1, Math.max(0, (size - 4) / 3));
+  const six = size >= 5 || model.startsWith('h_') || model === 'npc_truck';
+  return {
+    cyl: six ? 6 : 4, offsets: even(six ? 6 : 4),
+    res: 118 - big * 38, res2: 300 - big * 80, grit: 0.16 + big * 0.06,
+    idle: 800 - big * 150, rated: 2200 - big * 300, turbo: model.startsWith('t_') || model.startsWith('h_') || model === 'npc_truck' ? 0.6 + big * 0.4 : 0,
+  };
+}
+
+/**
+ * Bake `cycles` engine cycles at `rpm` into a seamless loop (pulses that run past the end wrap round
+ * to the start). A cycle is two crankshaft turns; each cylinder fires once in it. `rand` is any 0..1
+ * source (seeded in tests).
+ */
+export function bakeCycle(sr: number, ch: Character, rpm: number, onLoad: boolean, rand: () => number = Math.random, cycles = 6): Float32Array {
+  const cyc = 120 / rpm, n = Math.round(cyc * cycles * sr), d = new Float32Array(n);
+  const bias = ch.offsets.map(() => (rand() - 0.5) * 0.24);              // each cylinder a little different
+  const dec = onLoad ? 30 : 46, len = Math.min(Math.round(sr * 0.16), n);
+  const w1 = 2 * Math.PI * ch.res / sr, w2 = 2 * Math.PI * ch.res2 / sr;
+  for (let c = 0; c < cycles; c++) {
+    ch.offsets.forEach((off, k) => {
+      const jitter = (rand() - 0.5) * 0.02 / ch.cyl;
+      const t0 = Math.round((c + off + jitter) * cyc * sr);
+      const a = (1 + bias[k] + (rand() - 0.5) * 0.1) * (onLoad ? 1 : 0.8);
+      const ph = rand() * 0.6;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const att = 1 - Math.exp(-t * 700);                               // no click at the start
+        const s = Math.sin(w1 * i + ph) * Math.exp(-t * dec)
+          + (onLoad ? 0.5 : 0.3) * Math.sin(w2 * i + 1 + ph) * Math.exp(-t * dec * 2.1)
+          + ch.grit * (onLoad ? 1.3 : 0.6) * (rand() * 2 - 1) * Math.exp(-t * 120);
+        d[(t0 + i) % n] += a * att * s;
+      }
+    });
+  }
+  // warm it: two passes of a one-pole low-pass, run round the loop twice so the seam settles; then no DC
+  const cut = onLoad ? 2200 : 1300, k = 1 - Math.exp(-2 * Math.PI * cut / sr);
+  for (let pass = 0; pass < 2; pass++) {
+    let y = 0;
+    for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) { y += (d[i] - y) * k; if (r) d[i] = y; }
+  }
+  let mean = 0; for (let i = 0; i < n; i++) mean += d[i]; mean /= n;
+  let peak = 1e-6; for (let i = 0; i < n; i++) { d[i] -= mean; peak = Math.max(peak, Math.abs(d[i])); }
+  for (let i = 0; i < n; i++) d[i] *= 0.9 / peak;
+  return d;
+}
+
+/** The four loops of an engine (low / high rpm × on / off load), baked once per model. */
+interface Bank { lowOn: AudioBuffer; lowOff: AudioBuffer; highOn: AudioBuffer; highOff: AudioBuffer; lowRpm: number; highRpm: number }
+const banks = new Map<string, Bank>();
+function bankOf(model: string, ch: Character): Bank {
+  const hit = banks.get(model);
+  if (hit) return hit;
+  const c = ctx!, sr = c.sampleRate;
+  const lowRpm = ch.idle * 1.05, highRpm = ch.idle + (ch.rated - ch.idle) * 0.75;
+  const buf = (rpm: number, on: boolean) => { const d = bakeCycle(sr, ch, rpm, on); const b = c.createBuffer(1, d.length, sr); b.getChannelData(0).set(d); return b; };
+  const b = { lowOn: buf(lowRpm, true), lowOff: buf(lowRpm, false), highOn: buf(highRpm, true), highOff: buf(highRpm, false), lowRpm, highRpm };
+  banks.set(model, b);
+  return b;
+}
+
+const warm = (() => {
   const n = 1024, c = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 2.2); }
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 1.3) / Math.tanh(1.3); }
   return c;
 })();
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
 class Voice {
-  private saw: OscillatorNode; private sub: OscillatorNode; private lp: BiquadFilterNode;
-  private chug: GainNode; private lfo: OscillatorNode; private lfoGain: GainNode;
-  private vol: GainNode; private pan: StereoPannerNode | GainNode;
+  private ch: Character; private bank: Bank;
+  private src: AudioBufferSourceNode[] = []; private mix: GainNode[] = [];
+  private lp: BiquadFilterNode; private body: BiquadFilterNode; private vol: GainNode; private pan: StereoPannerNode | GainNode;
+  private sub: OscillatorNode; private subG: GainNode;
+  private whistle: OscillatorNode | null = null; private whistleN: AudioBufferSourceNode | null = null;
+  private whistleF: BiquadFilterNode | null = null; private whistleG: GainNode | null = null;
   private layerSrc: AudioBufferSourceNode | null = null; private layerF: BiquadFilterNode | null = null;
   private layerG: GainNode | null = null; private layerAM: OscillatorNode | null = null;
   private layer: Layer = null;
-  private idle: number; private wobble: OscillatorNode | null = null;
-  private nextBackfire = 0;
+  // engine state: rpm 0 = idle, 1 = rated (below 0 while cranking), load 0..1, turbo boost 0..1
+  private rpm = -0.85; private load = 0.3; private boost = 0; private gear = 0; private shiftUntil = 0; private dipFrom = 0;
+  private lastT = 0; private lastPush = 0; private lastBlow = 0; private born: number; private peakSpd = 0; private nextBackfire = 0;
   dead = false;
 
   constructor(private model: string, size: number) {
-    const c = ctx!;
-    const t = c.currentTime;
-    this.idle = 48 - Math.min(1, Math.max(0, (size - 3.5) / 3.5)) * 16; // small 48 Hz … big 32 Hz
-    this.saw = c.createOscillator(); this.saw.type = 'sawtooth';
-    this.sub = c.createOscillator(); this.sub.type = 'square';
-    const subG = c.createGain(); subG.gain.value = 0.5;
-    this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 600; this.lp.Q.value = 0.8;
-    const ws = c.createWaveShaper(); ws.curve = curve;
-    this.chug = c.createGain(); this.chug.gain.value = 0.7;
-    this.lfo = c.createOscillator(); this.lfo.type = 'sine';
-    this.lfoGain = c.createGain(); this.lfoGain.gain.value = 0.3;
-    this.lfo.connect(this.lfoGain); this.lfoGain.connect(this.chug.gain);
+    const c = ctx!, t = c.currentTime;
+    this.ch = characterOf(model, size); this.bank = bankOf(model, this.ch);
+    this.born = t; this.lastT = t;
     this.vol = c.createGain(); this.vol.gain.value = 0.0001;
     this.pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
-    this.saw.connect(this.lp); this.sub.connect(subG); subG.connect(this.lp);
-    this.lp.connect(ws); ws.connect(this.chug); this.chug.connect(this.vol); this.vol.connect(this.pan); this.pan.connect(bus.engines);
-    // cranking: three noise bursts while f0 rises (Old Rusty coughs)
-    for (let i = 0; i < 3; i++) noise(this.pan, 0.12, 0.18, 260 + i * 40, 0.8, i * 0.18, 'lowpass');
-    this.saw.frequency.setValueAtTime(12, t); this.saw.frequency.linearRampToValueAtTime(this.idle, t + 0.6);
-    this.sub.frequency.setValueAtTime(6, t); this.sub.frequency.linearRampToValueAtTime(this.idle / 2, t + 0.6);
-    this.lfo.frequency.value = this.idle / 4;
-    if (model === 't_rusty') {
-      // Old Rusty: ±3% pitch wobble at 2 Hz
-      this.wobble = c.createOscillator(); this.wobble.frequency.value = 2;
-      const wg = c.createGain(); wg.gain.value = this.idle * 0.03;
-      this.wobble.connect(wg); wg.connect(this.saw.frequency); this.wobble.start();
-      this.nextBackfire = t + 6 + Math.random() * 20;
+    this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 900; this.lp.Q.value = 0.5;
+    this.body = c.createBiquadFilter(); this.body.type = 'lowshelf'; this.body.frequency.value = 140; this.body.gain.value = 0;
+    const ws = c.createWaveShaper(); ws.curve = warm;
+    const sum = c.createGain(); sum.gain.value = 0.8;
+    for (const b of [this.bank.lowOn, this.bank.lowOff, this.bank.highOn, this.bank.highOff]) {
+      const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = 0.2;
+      const g = c.createGain(); g.gain.value = 0;
+      s.connect(g); g.connect(sum); s.start(t, Math.random() * b.duration);
+      this.src.push(s); this.mix.push(g);
     }
-    this.saw.start(); this.sub.start(); this.lfo.start();
+    // a soft sine at the firing rate: the chest-thump you feel more than hear
+    this.sub = c.createOscillator(); this.sub.type = 'sine'; this.sub.frequency.value = 10;
+    this.subG = c.createGain(); this.subG.gain.value = 0;
+    this.sub.connect(this.subG); this.subG.connect(sum); this.sub.start(t);
+    sum.connect(this.body); this.body.connect(this.lp); this.lp.connect(ws); ws.connect(this.vol); this.vol.connect(this.pan); this.pan.connect(bus.engines);
+    if (this.ch.turbo) {
+      // turbo: a faint sine whistle and a narrow band of air, both rising with boost
+      this.whistle = c.createOscillator(); this.whistle.type = 'sine'; this.whistle.frequency.value = 2200;
+      this.whistleN = noiseLoop(); this.whistleF = c.createBiquadFilter(); this.whistleF.type = 'bandpass'; this.whistleF.Q.value = 9; this.whistleF.frequency.value = 2400;
+      this.whistleG = c.createGain(); this.whistleG.gain.value = 0;
+      const wg = c.createGain(); wg.gain.value = 0.25;
+      this.whistle.connect(wg); wg.connect(this.whistleG);
+      this.whistleN?.connect(this.whistleF); this.whistleF.connect(this.whistleG);
+      this.whistleG.connect(this.pan);
+      this.whistle.start(t); this.whistleN?.start(t);
+    }
+    // starter motor: a few quick turns before it catches
+    for (let i = 0; i < 4; i++) noise(this.pan, 0.09, 0.07, 340, 1.2, i * 0.11, 'bandpass');
+    if (model === 't_rusty') this.nextBackfire = t + 20 + Math.random() * 30;
   }
 
   update(e: EngineInput) {
-    const c = ctx!, t = c.currentTime;
-    const f0 = (this.idle + this.idle * 1.4 * e.throttle) * (e.working ? 0.96 : 1);
-    this.saw.frequency.setTargetAtTime(f0, t, 0.25);
-    this.sub.frequency.setTargetAtTime(f0 / 2, t, 0.25);
-    this.lfo.frequency.setTargetAtTime(f0 / 4, t, 0.25);
-    this.lp.frequency.setTargetAtTime(600 + 1600 * e.throttle + (e.working ? 200 : 0), t, 0.2);
-    this.vol.gain.setTargetAtTime(Math.max(0.0001, e.gain * 0.22), t, 0.15);
-    if ('pan' in this.pan) this.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, e.pan)), t, 0.1);
+    const c = ctx!, t = c.currentTime, dt = clamp(t - this.lastT, 0.001, 0.1);
+    this.lastT = t;
+    const age = t - this.born, ch = this.ch;
+    // ---- virtual gearbox: the revs climb through each gear and drop on the change
+    const sf = clamp(Math.abs(e.spd) / Math.max(1, e.max), 0, 1.15), G = 5, gf = sf * G;
+    if (gf > this.gear + 0.98 && this.gear < G - 1 && e.push > 0.05) this.shift(t, 1);
+    else if (gf < this.gear - 0.2 && this.gear > 0) this.shift(t, -1);
+    const within = clamp(gf - this.gear, 0, 1.1);
+    let target = this.gear === 0 ? within * 0.75 + e.push * 0.3 : 0.25 + 0.68 * within;
+    if (e.push < 0.05) target *= 0.82;                                   // coasting: the revs sag
+    if (e.working) target = Math.max(target, 0.62);                      // PTO speed while working
+    let loadT = e.working ? 0.85 : e.push > 0.05 ? 0.3 + 0.7 * e.push : 0.04;
+    if (t < this.shiftUntil) { target = this.dipFrom * 0.72; loadT = 0.1; } // clutch in: revs fall, no load
+    if (age < 0.5) { target = -0.7 + age * 0.4; loadT = 0.2; }           // cranking
+    else if (age < 1.3) { target = Math.max(target, 0.32 - (age - 0.5) * 0.3); loadT = 0.5; } // catches, flares, settles
+    const up = target > this.rpm ? 4.2 : 2.8;
+    this.rpm += (target - this.rpm) * (1 - Math.exp(-dt * up));
+    this.load += (loadT - this.load) * (1 - Math.exp(-dt * 7));
+    // turbo spools slowly up, falls quickly away
+    const bT = ch.turbo ? clamp(this.load * (0.25 + this.rpm), 0, 1) : 0;
+    this.boost += (bT - this.boost) * (1 - Math.exp(-dt * (bT > this.boost ? 1.1 : 3.5)));
+    // lifting off after boost: the turbo dumps its air
+    if (ch.turbo && this.lastPush - e.push > 0.35 && this.boost > 0.4 && t - this.lastBlow > 1.5) { this.blowOff(e.gain); this.lastBlow = t; }
+    this.lastPush = e.push;
+    // ---- a big machine coming to rest lets out a hiss of air from its brakes
+    this.peakSpd = Math.max(this.peakSpd, Math.abs(e.spd));
+    if (Math.abs(e.spd) < 0.12 && this.peakSpd > 2) {
+      if (e.size >= 4.5 || this.model.startsWith('h_') || this.model === 'npc_truck') airHiss(this.pan, e.gain * (e.mine ? 1 : 0.7));
+      this.peakSpd = 0;
+    }
+    // ---- feed the loops
+    const rpmAbs = ch.idle + this.rpm * (ch.rated - ch.idle), b = this.bank;
+    const xHigh = clamp((rpmAbs - b.lowRpm) / (b.highRpm - b.lowRpm), 0, 1);
+    const eqHi = Math.sin(xHigh * Math.PI / 2), eqLo = Math.cos(xHigh * Math.PI / 2);
+    const on = Math.sin(clamp(this.load, 0, 1) * Math.PI / 2), off = Math.cos(clamp(this.load, 0, 1) * Math.PI / 2);
+    const rates = [rpmAbs / b.lowRpm, rpmAbs / b.lowRpm, rpmAbs / b.highRpm, rpmAbs / b.highRpm];
+    const gains = [eqLo * on, eqLo * off, eqHi * on, eqHi * off];
+    for (let i = 0; i < 4; i++) {
+      this.src[i].playbackRate.setTargetAtTime(clamp(rates[i], 0.08, 3), t, 0.04);
+      this.mix[i].gain.setTargetAtTime(gains[i], t, 0.06);
+    }
+    const fire = Math.max(4, rpmAbs / 60 * ch.cyl / 2);
+    this.sub.frequency.setTargetAtTime(fire, t, 0.05);
+    this.subG.gain.setTargetAtTime((e.mine ? 0.22 : 0.1) * (0.6 + 0.4 * this.load), t, 0.1);
+    // distance softens the top; the load opens it
+    const near = clamp(e.gain * 1.6, 0.25, 1);
+    this.lp.frequency.setTargetAtTime((650 + 1500 * this.load + 900 * clamp(this.rpm, 0, 1)) * (0.4 + 0.6 * near), t, 0.08);
+    this.body.gain.setTargetAtTime(e.mine ? 5 : 2, t, 0.3);
+    const level = 0.5 + 0.28 * clamp(this.rpm, 0, 1) + 0.32 * this.load;
+    const fade = age < 0.3 ? age / 0.3 : 1;
+    this.vol.gain.setTargetAtTime(Math.max(0.0001, e.gain * 0.3 * level * fade), t, 0.08);
+    if ('pan' in this.pan) this.pan.pan.setTargetAtTime(clamp(e.pan, -0.8, 0.8), t, 0.1);
+    if (this.whistleG) {
+      this.whistle!.frequency.setTargetAtTime(1900 + 2600 * this.boost, t, 0.15);
+      this.whistleF!.frequency.setTargetAtTime(2100 + 2800 * this.boost, t, 0.15);
+      this.whistleG.gain.setTargetAtTime(e.gain * ch.turbo * 0.045 * this.boost * this.boost * (e.mine ? 1 : 0.6), t, 0.12);
+    }
     this.setLayer(e.layer, e.gain);
     if (this.model === 't_rusty' && t > this.nextBackfire) {
-      this.nextBackfire = t + 15 + Math.random() * 10;
-      if (e.gain > 0.2) sfx('backfire', { gain: e.gain, pan: e.pan });
+      this.nextBackfire = t + 25 + Math.random() * 30;
+      if (e.gain > 0.2 && e.push < 0.05 && this.rpm > 0.3) sfx('backfire', { gain: e.gain * 0.7, pan: e.pan });
     }
+  }
+
+  private shift(t: number, dir: 1 | -1) {
+    this.gear += dir;
+    if (dir > 0) { this.dipFrom = this.rpm; this.shiftUntil = t + 0.22; }
+    else this.rpm = Math.min(1, this.rpm + 0.18);                         // downshift: the revs jump
+  }
+
+  private blowOff(gain: number) {
+    if (!ctx) return;
+    noise(this.pan, 0.42, 0.1 * gain * this.boost, 2600, 0.8, 0, 'bandpass', 1100);
+    noise(this.pan, 0.25, 0.05 * gain * this.boost, 5200, 0.7, 0.02, 'highpass');
   }
 
   private setLayer(l: Layer, gain: number) {
@@ -97,7 +252,7 @@ class Voice {
         this.layerSrc!.start(); this.layerAM.start();
       }
     }
-    if (this.layerG) this.layerG.gain.setTargetAtTime(Math.max(0.0001, gain * (this.layer === 'pour' ? 0.35 : 0.25)), t, 0.2);
+    if (this.layerG) this.layerG.gain.setTargetAtTime(Math.max(0.0001, gain * (this.layer === 'pour' ? 0.35 : 0.22)), t, 0.2);
   }
   private stopLayer() {
     const t = ctx!.currentTime;
@@ -111,12 +266,23 @@ class Voice {
     if (this.dead) return;
     this.dead = true;
     const c = ctx!, t = c.currentTime;
-    this.saw.frequency.linearRampToValueAtTime(8, t + 0.6);
-    this.sub.frequency.linearRampToValueAtTime(4, t + 0.6);
-    this.vol.gain.setTargetAtTime(0.0001, t, 0.2);
+    // run-down: the revs fall away and the last few strokes thud out
+    for (const s of this.src) { s.playbackRate.cancelScheduledValues(t); s.playbackRate.setValueAtTime(s.playbackRate.value, t); s.playbackRate.linearRampToValueAtTime(0.1, t + 0.8); }
+    this.vol.gain.setTargetAtTime(0.0001, t + 0.25, 0.22);
+    this.whistleG?.gain.setTargetAtTime(0, t, 0.3);
     this.stopLayer();
-    setTimeout(() => { try { this.saw.stop(); this.sub.stop(); this.lfo.stop(); this.wobble?.stop(); this.pan.disconnect(); } catch { /* ok */ } }, 900);
+    setTimeout(() => {
+      try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.pan.disconnect(); } catch { /* ok */ }
+    }, 1500);
   }
+}
+
+/** Air brakes letting go: a sharp "pssht" that tails off. */
+function airHiss(dest: AudioNode, gain: number) {
+  if (!ctx || gain < 0.03) return;
+  noise(dest, 0.7, 0.14 * gain, 4200, 0.6, 0.05, 'highpass');
+  noise(dest, 0.5, 0.08 * gain, 2200, 1.2, 0.05, 'bandpass', 900);
+  tone(dest, 60, 0.06, 'sine', 0.05 * gain, 0);
 }
 
 const voices = new Map<number, Voice>();
@@ -124,7 +290,7 @@ const voices = new Map<number, Voice>();
 /** Keep up to 4 engine loops for the nearest running, audible vehicles. */
 export function updateEngines(list: EngineInput[]) {
   if (!ctx || settings.muted) { for (const v of voices.values()) v.stop(); voices.clear(); return; }
-  const want = list.filter(e => e.running && e.gain > 0.02).sort((a, b) => b.gain - a.gain).slice(0, 4);
+  const want = list.filter(e => e.running && e.gain > 0.02).sort((a, b) => (b.mine ? 9 : b.gain) - (a.mine ? 9 : a.gain)).slice(0, 4);
   const ids = new Set(want.map(e => e.id));
   for (const [id, v] of voices) if (!ids.has(id)) { v.stop(); voices.delete(id); }
   for (const e of want) {
