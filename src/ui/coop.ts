@@ -176,7 +176,14 @@ export class Coop {
         const user = (input?.value ?? '').trim().toLowerCase();
         const r = await this.act.command({ type: 'addMember', by: this.me, user });
         this.err = r ?? '';
-        if (!r) { this.draft = ''; this.act.toast(`${user} can now join this farm 🤝`); }
+        if (!r) {
+          this.draft = '';
+          // a farm with friends on it is a live farm: put it online now, so when they open it they join you
+          if (!this.act.info()) {
+            try { await this.act.open(); this.act.toast(`${user} can now join — the farm is online 🌐`); this.update(); }
+            catch { this.act.toast(`${user} is on the farm 🤝 — it goes online when there's a connection`); }
+          } else this.act.toast(`${user} can now join this farm 🤝`);
+        }
         this.act.farmersChanged(); this.panel?.refresh(true);
       });
       el.querySelectorAll<HTMLButtonElement>('[data-keep]').forEach(b => b.addEventListener('click', async () => {

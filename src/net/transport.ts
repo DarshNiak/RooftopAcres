@@ -167,6 +167,14 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export function newCode(): string {
   return [...crypto.getRandomValues(new Uint8Array(5))].map(b => CODE_CHARS[b % CODE_CHARS.length]).join('');
 }
+/** A farm's own code, worked out from its id: every phone that has the farm gets the same one (a farm shared
+ *  with friends goes online without anyone having to hand a code round first). */
+export function codeForFarm(farmId: string): string {
+  let h = 0x811c9dc5, out = '';
+  for (let i = 0; i < farmId.length; i++) { h ^= farmId.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  for (let i = 0; i < 5; i++) { h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) ^ i; out += CODE_CHARS[(h >>> 0) % CODE_CHARS.length]; }
+  return out;
+}
 export function cleanCode(s: string): string {
   return s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 }

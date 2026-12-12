@@ -17,7 +17,8 @@ const fs = require('fs');
 const BASE = process.env.URL || 'http://localhost:4173/';
 const TEST = process.env.TEST !== '0';
 const SHOTS = process.env.SHOTS === '1';
-const URL = BASE + (TEST ? '?test' : '');
+// ?local: a farm with a friend added goes online between tabs of this browser, not over the internet (a test box may have none)
+const URL = BASE + (TEST ? '?test&local' : '?local');
 const out = process.argv[2] || 'test-results';
 if (SHOTS) fs.mkdirSync(out, { recursive: true });
 

@@ -99,6 +99,8 @@ export type Command =
   // live sessions and team jobs (§18, §1a.7, M8) — online / netKey come only from the host
   | { type: 'online'; by: FarmerId; users: FarmerId[] }
   | { type: 'netKey'; by: FarmerId; user: FarmerId; key: string }
+  /** the phone running a live farm let in someone who joined with the farm's code: they're one of its farmers now (host only) */
+  | { type: 'codeJoin'; by: FarmerId; user: FarmerId }
   | { type: 'netCode'; by: FarmerId; code: string | null }
   | { type: 'teamStore'; by: FarmerId; good: GoodId; litres: number }
   | { type: 'teamVote'; by: FarmerId; slot: number; on: boolean };
@@ -200,6 +202,15 @@ export function apply(s: GameState, c: Command): string | null {
     case 'gift': return giveGift(s, c.by, c.to, c.good, c.litres);
     case 'openGift': return openGift(s, c.by, c.id);
     case 'online': return setOnline(s, c.users);
+    case 'codeJoin': {
+      const u = c.user.trim().toLowerCase();
+      if (!USER_RE.test(u)) return 'Username: 3–16 letters, numbers or _';
+      if (u === s.owner || s.members.includes(u)) return null;
+      if (s.members.length >= 15) return 'A farm can have up to 16 farmers';
+      s.members.push(u);
+      emit({ k: 'member', by: c.by, user: u });
+      return null;
+    }
     case 'netKey': {
       if (!s.netKeys) s.netKeys = {};
       if (typeof c.key !== 'string' || c.key.length > 128) return 'Bad key';
