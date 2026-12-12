@@ -6,7 +6,7 @@ import { hashState } from '../src/sim/hash';
 import { planLanes } from '../src/sim/lanes';
 import { drainEvents, type SimEvent } from '../src/sim/events';
 import { trailOf } from '../src/sim/vehicles';
-import { HAND_XP, topSpeed } from '../src/sim/manual';
+import { emptyCabs, HAND_XP, topSpeed } from '../src/sim/manual';
 import { fieldOpXp } from '../src/sim/progression';
 import { MACHINES, turnRadius } from '../src/data/machines';
 import { planJob } from '../src/sim/jobs';
@@ -252,5 +252,29 @@ describe('hand driving (§1a.2)', () => {
       return hashState(s);
     };
     expect(run()).toBe(run());
+  });
+});
+
+describe('opening a saved farm', () => {
+  it('a farm saved mid-drive opens with the cab empty and no name left on the machine', () => {
+    const s = createFarm({ farmId: 'f', name: 'T', owner: 'darsh' });
+    const t = s.vehicles.find(v => v.model === 't_rusty')!;
+    expect(step(s, [{ type: 'enterDrive', by: 'darsh', vehicle: t.id }])[0]).toBeNull();
+    drainEvents();
+    expect(t.user).toBe('darsh');
+    // the save is read back and opened
+    const o = JSON.parse(JSON.stringify(s)) as GameState;
+    emptyCabs(o);
+    const v = o.vehicles.find(v => v.id === t.id)!;
+    expect(v.drive).toBeUndefined();
+    expect(v.user).toBeUndefined();
+    expect(v.lastDriver).toBe('darsh');
+    // a machine on a hired job keeps the name of who started it
+    const busy = JSON.parse(JSON.stringify(s)) as GameState;
+    const b = busy.vehicles.find(v => v.id === t.id)!;
+    b.drive = undefined;
+    busy.jobs.push({ tractor: b.id, implement: -1 } as never);
+    emptyCabs(busy);
+    expect(b.user).toBe('darsh');
   });
 });
