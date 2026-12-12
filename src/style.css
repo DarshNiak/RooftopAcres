@@ -272,7 +272,7 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .dstatus .bar span { display: block; height: 100%; background: linear-gradient(90deg, #6CC24A, #A5E27F); transition: width 300ms; }
 .dstatus .bar.tank span { background: linear-gradient(90deg, #E8A21E, #FFD15C); }
 .dstatus small { font-size: 11px; opacity: .75; font-weight: 700; }
-.dhint { position: absolute; left: 50%; bottom: calc(214px + var(--safe-b)); transform: translateX(-50%) translateY(8px); opacity: 0; transition: opacity 250ms, transform 250ms;
+.dhint { position: absolute; left: 50%; bottom: calc(288px + var(--safe-b)); transform: translateX(-50%) translateY(8px); opacity: 0; transition: opacity 250ms, transform 250ms;
   background: var(--glass); color: var(--ink); border: 1.5px solid var(--glass-line); padding: 8px 16px; border-radius: 18px; font-size: 14px; font-weight: 700; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .dhint.show { opacity: 1; transform: translateX(-50%); }
 
@@ -307,11 +307,18 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .pedal.brake.down .led { background: #FF7A66; box-shadow: 0 0 10px #F06B5A; }
 .pedals { position: absolute; } .pedals .cruise { position: absolute; left: 17px; bottom: 122px; }
 /* gear lever: a chunky F / R switch above the brake */
-.gearbtn { position: absolute; left: 6px; bottom: 182px; width: 76px; height: 52px; min-height: 0; padding: 0; border-radius: 16px; display: grid; place-items: center; align-content: center; gap: 0;
-  background: var(--glass, rgba(26,22,19,.62)); color: #FFF4DE; border: 2px solid rgba(255,244,222,.25); box-shadow: 0 6px 14px rgba(0,0,0,.3); touch-action: manipulation; }
-.gearbtn b { font-size: 24px; line-height: 1; color: #9BF07A; }
-.gearbtn small { font-size: 9px; letter-spacing: .5px; text-transform: uppercase; opacity: .8; }
-.gearbtn.rev b { color: #FFB45C; } .gearbtn.rev { border-color: rgba(255,180,92,.6); }
+.gearbox { position: absolute; left: 6px; bottom: 182px; width: 96px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px;
+  background: var(--glass, rgba(26,22,19,.62)); border: 2px solid rgba(255,244,222,.25); box-shadow: 0 6px 14px rgba(0,0,0,.3); }
+.gearbox button { min-height: 0; height: 38px; padding: 0; border-radius: 11px; display: grid; place-items: center; align-content: center; gap: 0;
+  background: rgba(255,244,222,.06); color: #FFF4DE; border: 1.5px solid transparent; box-shadow: none; touch-action: manipulation; }
+.gearbox b { font-size: 18px; line-height: 1; opacity: .55; }
+.gearbox small { font-size: 7.5px; letter-spacing: .4px; text-transform: uppercase; opacity: .55; }
+.gearbox button.on { background: rgba(155,240,122,.18); border-color: rgba(155,240,122,.7); }
+.gearbox button.on b, .gearbox button.on small { opacity: 1; }
+.gearbox button.on b { color: #9BF07A; }
+.gearbox button[data-g=R].on { background: rgba(255,180,92,.18); border-color: rgba(255,180,92,.7); } .gearbox button[data-g=R].on b { color: #FFB45C; }
+.gearbox button[data-g=N].on { background: rgba(255,244,222,.16); border-color: rgba(255,244,222,.6); } .gearbox button[data-g=N].on b { color: #FFF4DE; }
+.gearbox button[data-g=L].on { background: rgba(120,190,255,.18); border-color: rgba(120,190,255,.7); } .gearbox button[data-g=L].on b { color: #8CC8FF; }
 
 /* tool buttons */
 .dtools { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(182px + var(--safe-b)); display: flex; flex-direction: column; gap: 16px; align-items: flex-end; }

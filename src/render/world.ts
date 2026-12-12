@@ -111,6 +111,8 @@ export class WorldRenderer {
     return r;
   }
   /** A machine hit something (bump event): jolt its body on the springs. */
+  /** Where a machine's blown engine lies (sim/engine.ts), if it is out. */
+  engineSpot(v: { id: number }) { return this.vobjs.get(v.id)?.engineSpot() ?? null; }
   kick(id: number, strength: number) { this.vobjs.get(id)?.kick(strength); this.dirty = true; }
   /** a bit of a crashed machine hits the ground (for the clonk) */
   onVehicleClonk: ((id: number, x: number, y: number, strength: number) => void) | null = null;

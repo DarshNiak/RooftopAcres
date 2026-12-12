@@ -53,7 +53,8 @@ function driver(s: GameState, t: Vehicle, path: PathPt[]) {
     const out: Command[] = [{ type: 'drive', by: ME, vehicle: t.id, steer, throttle }];
     const down = (path[idx].low ?? 0) === 1;
     const tool = s.vehicles.find(v => v.id === t.implement);
-    if (tool && tool.lowered !== down) out.push({ type: 'lowerTool', by: ME, vehicle: t.id, down });
+    // heavy work in the low gear (sim/engine.ts): L with the plough down, back to D with it up
+    if (tool && tool.lowered !== down) out.push({ type: 'lowerTool', by: ME, vehicle: t.id, down }, { type: 'gear', by: ME, vehicle: t.id, gear: down ? 'L' : 'D' });
     return out;
   };
   return { cmds, done: () => idx >= path.length - 1 };

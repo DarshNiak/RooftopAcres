@@ -73,8 +73,9 @@ export function repair(s: GameState, by: FarmerId, id: number): string | null {
   void by;
   const v = byId(s, id);
   if (!v) return 'No such machine';
-  if (!v.wreck) return 'It isn’t broken';
+  if (!v.wreck && !v.engineOut) return 'It isn’t broken';
   v.wreck = undefined;
+  v.engineOut = undefined;
   v.parkedTick = s.tick;
   emit({ k: 'repaired', vehicle: v.id });
   return null;

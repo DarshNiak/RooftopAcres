@@ -2,11 +2,11 @@
 import { bus, ctx, duckMusic, noise, out, tone, type Place } from './core';
 
 const last = new Map<string, number>();
-const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kaching: 0.6, horn: 0.6, cough: 1.4 };
+const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kaching: 0.6, horn: 0.6, cough: 1.4, hack: 1.6, blowout: 1.2 };
 
 export type SfxName = 'click' | 'tab' | 'open_card' | 'close_card' | 'coin' | 'kaching' | 'plink' | 'chime' | 'fanfare' | 'thunk'
   | 'clank' | 'stamp' | 'horn' | 'cash_register' | 'poof' | 'sparkle' | 'pour_stop' | 'error' | 'level_up' | 'photo'
-  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full' | 'step' | 'clonk' | 'bonk' | 'snap';
+  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full' | 'step' | 'clonk' | 'bonk' | 'snap' | 'hack' | 'blowout';
 
 export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = {}) {
   if (!ctx) return;
@@ -51,6 +51,13 @@ export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = 
     case 'bird': for (let i = 0; i < 2 + Math.floor(Math.random() * 3); i++) tone(o, (3000 + Math.random() * 600) * r, 0.06, 'sine', 0.05, i * 0.09, 5000); break;
     case 'hopper': tone(o, 1800 * r, 0.02, 'square', 0.04); noise(o, 0.05, 0.1, 2500, 2, 0.02); break;
     case 'whoosh': noise(o, 0.5, 0.15, 300, 0.8, 0, 'bandpass', 2500); break;
+    // a farmer coughing in the smoke: three rough, voiced barks, the last one weaker
+    case 'hack': for (let i = 0; i < 3; i++) { const d = i * 0.32 + (i === 2 ? 0.12 : 0), g = i === 2 ? 0.6 : 1;
+      noise(o, 0.14, 0.32 * g, 900 + i * 120, 1.1, d, 'bandpass', 500); tone(o, 210 - i * 15, 0.11, 'sawtooth', 0.05 * g, d, 150); noise(o, 0.05, 0.18 * g, 2400, 0.8, d, 'highpass'); } break;
+    // the engine lets go: a deep bang, a metal clatter and a gasp of steam
+    case 'blowout': tone(o, 90, 0.5, 'sine', 0.5, 0, 35); noise(o, 0.35, 0.45, 500, 0.7, 0, 'lowpass', 120);
+      for (let i = 0; i < 5; i++) tone(o, 900 + i * 330, 0.07, 'triangle', 0.06, 0.12 + i * 0.07, 500);
+      noise(o, 0.8, 0.12, 3800, 0.6, 0.15, 'highpass'); break;
     case 'cough': for (let i = 0; i < 3; i++) noise(o, 0.12, 0.25, 200 + i * 60, 0.8, i * 0.22, 'lowpass'); break;
     case 'backfire': noise(o, 0.04, 0.5, 600, 0.5, 0, 'lowpass'); tone(o, 70, 0.08, 'sine', 0.3); break;
     case 'pop': tone(o, 600 * r, 0.06, 'sine', 0.12, 0, 1200); break;

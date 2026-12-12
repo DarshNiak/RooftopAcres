@@ -5,7 +5,8 @@
 // R equipment, T seed, L load, G deliver, C camera, H hide the on-screen controls, F exit.
 import { hudHidden, onHudHidden, setHudHidden } from './hudhide';
 import type { Command } from '../sim/commands';
-import type { GameState, Vehicle } from '../sim/state';
+import type { GameState, Gear, Vehicle } from '../sim/state';
+import { GEARS, heavyTool } from '../sim/engine';
 import { MACHINES, OP_VERB } from '../data/machines';
 import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
@@ -100,15 +101,18 @@ export const gbtn = (cls: string, icon: string, label: string) => h('button', `g
 
 type HideMode = 'none' | 'controls';
 
+const GEAR_NAME: Record<Gear, string> = { D: 'drive', N: 'neutral', R: 'reverse', L: 'low' };
+const GEAR_TOAST: Record<Gear, string> = { D: 'Drive ⏩', N: 'Neutral — the gas only revs the engine', R: 'Reverse ⏪', L: 'Low gear 🐢 — slow and strong, for ploughing' };
+
 export class DriveUI {
   readonly root = h('div', 'drive');
   private wheel = h('div', 'wheel', wheelSvg());
   private gas = h('button', 'pedal gas', '<i class="led"></i><span>GAS</span>');
   private brake = h('button', 'pedal brake', '<i class="led"></i><span>BRAKE</span>');
   private bCruise = gbtn('cruise small', ICON.cruise, 'Cruise');
-  /** gear lever: F = the gas goes forward, R = the gas reverses; the brake only brakes (tap to shift) */
-  private bGear = h('button', 'gearbtn', '<b>F</b><small>forward</small>');
-  private gear: 'F' | 'R' = 'F';
+  /** gearbox: D drive, N neutral (the gas only revs), R the gas reverses, L low (slow and strong, for the plough); the brake only brakes */
+  private bGear = h('div', 'gearbox', GEARS.map(g => `<button type="button" data-g="${g}"><b>${g}</b><small>${GEAR_NAME[g]}</small></button>`).join(''));
+  private gear: Gear = 'D';
   private bHitch = gbtn('', ICON.hitch, 'Hitch');
   private bLower = gbtn('', ICON.lower, 'Lower');
   private bPower = gbtn('', ICON.power, 'On');
@@ -154,7 +158,7 @@ export class DriveUI {
     tools.append(this.bAuto, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
     pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
-    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> gear F/R · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
+    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
     try { if (localStorage.getItem('ra.driveHide') === 'controls') this.hide = 'controls'; } catch { /* private mode */ }
     onHudHidden(() => { if (this.active) this.applyHide(); });
@@ -209,7 +213,7 @@ export class DriveUI {
       if (!r) this.act.toast('🧑‍🌾 A hired driver takes it from here');
     });
     this.bCruise.addEventListener('click', () => this.toggleCruise());
-    this.bGear.addEventListener('click', () => this.shift());
+    this.bGear.querySelectorAll<HTMLButtonElement>('[data-g]').forEach(b => b.addEventListener('click', () => this.setGear(b.dataset.g as Gear)));
 
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
@@ -224,7 +228,7 @@ export class DriveUI {
     this.wheelDeg = 0; this.keySteer = 0; this.gasOn = 0; this.brakeOn = 0; this.keys.clear();
     this.sent = { steer: 0, throttle: 0, at: 0 };
     this.cc = newCruise();
-    this.gear = 'F'; this.paintGear();
+    this.gear = 'D'; this.paintGear();
     this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
     this.root.classList.add('open');
     document.body.classList.add('driving');
@@ -250,22 +254,26 @@ export class DriveUI {
     this.bHide.querySelector('.face')!.innerHTML = on ? ICON.eyeOff : ICON.eye;
     this.bHide.classList.toggle('on', on);
   }
-  /** Change gear (F ⇄ R). Cruise only works going forward, so it switches off. */
-  private shift() {
-    this.gear = this.gear === 'F' ? 'R' : 'F';
+  /** V: flip between D and R (as the old lever did). */
+  private shift() { this.setGear(this.gear === 'R' ? 'D' : 'R'); }
+  /** Change gear. Cruise holds only in D and L, so it switches off in N and R (and between gears). */
+  private setGear(g: Gear) {
+    if (!this.active || g === this.gear) return;
+    this.gear = g;
     this.cc = newCruise();
     this.paintGear();
-    this.act.toast(this.gear === 'R' ? 'Reverse gear ⏪' : 'Forward gear ⏩');
+    void this.act.command({ type: 'gear', by: this.me, vehicle: this.id, gear: g });
+    this.act.toast(GEAR_TOAST[g]);
   }
   private paintGear() {
-    this.bGear.innerHTML = `<b>${this.gear}</b><small>${this.gear === 'F' ? 'forward' : 'reverse'}</small>`;
-    this.bGear.classList.toggle('rev', this.gear === 'R');
+    this.bGear.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === this.gear));
+    this.bGear.dataset.gear = this.gear;
     this.lastCruise = '';
   }
 
   private toggleCruise() {
     const v = this.v(); if (!v) return;
-    if (this.gear === 'R') { this.act.toast('No cruise in reverse'); return; }
+    if (this.gear === 'R' || this.gear === 'N') { this.act.toast(this.gear === 'R' ? 'No cruise in reverse' : 'No cruise in neutral'); return; }
     this.cc = toggleCruise(this.cc, v.speed, topSpeed(this.state(), v));
     this.act.toast(this.cc.target === null ? 'Cruise off' : `Cruise on · ${Math.round(this.cc.target * 3.6)} km/h — steer and enjoy 🌾`);
   }
@@ -276,7 +284,12 @@ export class DriveUI {
   private doLower() {
     const v = this.v(); if (!v) return;
     const t = toolOf(this.state(), v);
-    void this.cmd({ type: 'lowerTool', by: this.me, vehicle: this.id, down: !t?.lowered });
+    const down = !t?.lowered;
+    void this.cmd({ type: 'lowerTool', by: this.me, vehicle: this.id, down }).then(r => {
+      // a plough or cultivator needs the low gear: say so before the engine finds out
+      const v2 = this.v();
+      if (!r && down && v2 && heavyTool(this.state(), v2) && this.gear === 'D') this.act.toast('🐢 Heavy work — shift to L, or the engine will struggle');
+    });
   }
   private doPower() {
     const v = this.v(); if (!v) return;
@@ -322,6 +335,7 @@ export class DriveUI {
     else if (k === 'c') this.act.toggleCamera();
     else if (k === 'x') this.toggleCruise();
     else if (k === 'h') this.toggleHide();
+    else if (k >= '1' && k <= '4') this.setGear(GEARS[+k - 1]);
     else this.keys.add(k);
     if (k.startsWith('arrow') || k === ' ') e.preventDefault();
   };
@@ -429,7 +443,7 @@ export class DriveUI {
 
   /** Needle, arc, number, reverse / cruise read-out: touched only when they change. */
   private gauge(v: Vehicle, kmh: number) {
-    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 || this.gear === 'R' ? 'R' : '';
+    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : this.gear !== 'D' ? this.gear : v.speed < -0.1 ? 'R' : '';
     if (kmh === this.lastKmh && cr === this.lastCruise) return;
     this.lastKmh = kmh; this.lastCruise = cr;
     const f = Math.min(1, kmh / GAUGE);

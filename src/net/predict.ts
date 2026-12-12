@@ -4,7 +4,7 @@
 // every copy (yours included, a moment later) does the same field work and stays identical.
 // Until then, what you see of your own machine is this local copy (view()).
 import type { Command } from '../sim/commands';
-import type { GameState, Job, Vehicle } from '../sim/state';
+import type { Gear, GameState, Job, Vehicle } from '../sim/state';
 import { lastStruck, moveDriven, needsPower, POSE_DT, toolOf } from '../sim/manual';
 import { markRect, workStrip } from '../sim/fields';
 import { MACHINES } from '../data/machines';
@@ -20,6 +20,8 @@ export class Predictor {
   private acc = 0;
   private n = 0;
   private input = { steer: 0, throttle: 0 };
+  /** the gear you picked, used at once (the shared farm gets it as a command) */
+  private gear: Gear | null = null;
   /** tool switches you pressed, shown (and felt) at once until the shared farm agrees */
   private flags = new Map<number, { lowered?: boolean; on?: boolean; until: number }>();
   private cache: { s: GameState; tick: number; n: number; view: GameState } | null = null;
@@ -33,8 +35,9 @@ export class Predictor {
   get active(): boolean { return !!this.rec; }
   get alpha(): number { return Math.min(1, this.acc / STEP_MS); }
   setInput(steer: number, throttle: number) { this.input = { steer, throttle }; }
+  setGear(g: Gear) { this.gear = g; }
   /** Leaving the cab: stop sending poses until the farm says we are out. */
-  stop() { this.stopped = true; this.input = { steer: 0, throttle: 0 }; }
+  stop() { this.stopped = true; this.input = { steer: 0, throttle: 0 }; this.gear = null; }
 
   /** You pressed lower / power: the tool moves now, not after a round trip. */
   flagTool(s: GameState, vehicle: number, f: { lowered?: boolean; on?: boolean }) {
@@ -92,7 +95,7 @@ export class Predictor {
   private build(s: GameState, v: Vehicle) {
     const r = this.rec!;
     const car: Vehicle = { ...v, pos: { x: r.car.x, y: r.car.y }, dir: { x: r.car.dx, y: r.car.dy }, speed: r.car.sp, slip: r.slip, steerA: r.steerA,
-      drive: { ...v.drive!, steer: this.input.steer, throttle: this.input.throttle } };
+      drive: { ...v.drive!, steer: this.input.steer, throttle: this.input.throttle, gear: this.gear ?? v.drive!.gear } };
     const src = s.vehicles.find(x => x.id === v.implement);
     const impl: Vehicle | undefined = src && { ...src, ...(r.imp?.id === src.id ? { pos: { x: r.imp.x, y: r.imp.y }, dir: { x: r.imp.dx, y: r.imp.dy }, speed: r.car.sp } : {}) };
     for (const m of [car, impl]) {
