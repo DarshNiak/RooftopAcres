@@ -37,6 +37,9 @@ import { journalSheet, lineOf, who, ago as agoW } from './journal';
 import { unseen, type PEntry } from '../sim/presence';
 
 export interface HudActions {
+  /** Grandpa Ike's tips from the start; the story cards again */
+  guide(): void;
+  story(): void;
   /** the farmers & online sheet (🌐) */
   farmers(): void;
   /** sit beside the driver (M8.6) */
@@ -750,8 +753,9 @@ export class Hud {
       if (k === 'members') { this.menu.classList.remove('open'); this.act.farmers(); return; }
       if (k === 'settings') { this.openSettings(); return; }
       if (k === 'saves') { void this.openSaves(); return; }
-      if (k === 'help') list.innerHTML = this.helpHtml() + back;
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p>${back}`;
+      if (k === 'help') { list.innerHTML = this.helpHtml() + '<button data-k3="guide">👴 Grandpa Ike’s tips again</button>' + back; list.querySelector('[data-k3]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.guide(); }); }
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p><button data-k3="story">📜 Our story</button>${back}`;
+      if (k === 'about') list.querySelector('[data-k3=story]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.story(); });
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');
