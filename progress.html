@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooftop Acres — Project progress</title>
+<!--
+  Project progress dashboard. Open this file directly in a browser (no server needed),
+  or at <site>/progress.html once deployed. Update the PROJECT object below after each milestone.
+-->
+<style>
+  :root {
+    --bg: #F4ECDA; --panel: #FFF9EC; --line: #E3D3B4; --outline: #8A6A45; --text: #3E2F22; --muted: #7A6650;
+    --green: #4E9A3C; --green-soft: #E4F1DC; --amber: #C98A12; --amber-soft: #FBEFCF; --blue: #3E7FB8; --blue-soft: #E1EDF7;
+    --grey-soft: #EFE7D8; --red: #B9472F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 34px 0 12px; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .links a { display: inline-block; margin-left: 8px; padding: 7px 12px; border: 1.5px solid var(--outline); border-radius: 10px; background: var(--panel); text-decoration: none; color: var(--text); font-weight: 600; font-size: 14px; }
+  .panel { background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; }
+
+  /* headline */
+  .hero { display: grid; grid-template-columns: 1.2fr 2fr; gap: 16px; }
+  .overall { padding: 18px 20px; }
+  .overall .big { font-size: 46px; font-weight: 800; line-height: 1; }
+  .overall .big small { font-size: 18px; color: var(--muted); font-weight: 600; }
+  .overall p { margin: 8px 0 14px; color: var(--muted); }
+  .segments { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; }
+  .segments span { height: 14px; border-radius: 3px; background: var(--grey-soft); }
+  .segments span.done { background: var(--green); }
+  .segments span.next { background: repeating-linear-gradient(45deg, var(--amber-soft), var(--amber-soft) 4px, #F3DC9F 4px, #F3DC9F 8px); border: 1px solid var(--amber); }
+  .seglabels { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; font-size: 10px; color: var(--muted); text-align: center; margin-top: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tile { padding: 12px 14px; }
+  .tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+  .tile .v { font-size: 24px; font-weight: 800; margin-top: 2px; }
+  .tile .n { font-size: 12.5px; color: var(--muted); }
+
+  /* phases + milestones */
+  .phase { margin-top: 18px; }
+  .phase-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+  .phase-head h3 { margin: 0; font-size: 15px; }
+  .phase-head .p { font-size: 12.5px; color: var(--muted); }
+  .ms { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; margin-bottom: 8px; }
+  .ms .id { font-weight: 800; font-size: 20px; color: var(--muted); }
+  .ms.done .id { color: var(--green); }
+  .ms.next .id { color: var(--amber); }
+  .ms h4 { margin: 0; font-size: 16px; }
+  .ms .one { margin: 3px 0 0; }
+  .ms details { margin-top: 8px; font-size: 13.5px; }
+  .ms summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .ms ul { margin: 6px 0 0; padding-left: 18px; }
+  .ms li { margin: 2px 0; }
+  .ms .when { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .ms .when b { color: var(--text); }
+  .chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .chip.done { background: var(--green-soft); color: var(--green); }
+  .chip.next { background: var(--amber-soft); color: var(--amber); }
+  .chip.planned { background: var(--grey-soft); color: var(--muted); }
+  .ms.planned { opacity: 0.88; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+  .ok { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 700; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .list { padding: 6px 4px; }
+  .list .item { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .list .item:last-child { border-bottom: none; }
+  .list .item b { display: block; }
+  .list .item span { color: var(--muted); font-size: 13.5px; }
+  code { font-size: 12.5px; background: var(--grey-soft); padding: 1px 5px; border-radius: 5px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 820px) {
+    .hero, .two { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .ms { grid-template-columns: 1fr; gap: 6px; }
+    .links a { margin: 6px 8px 0 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+// ---------------------------------------------------------------------------
+// PROJECT DATA — the only part to edit when progress changes.
+// status: 'done' | 'next' | 'planned'
+// ---------------------------------------------------------------------------
+const PROJECT = {
+  name: 'Rooftop Acres',
+  version: '0.38.2',
+  updated: '2026-12-11',
+  live: 'https://darshniak.github.io/RooftopAcres/',
+  repo: 'https://github.com/DarshNiak/RooftopAcres',
+  stats: [
+    { k: 'Milestones', v: '19 / 20', n: 'M0–M13 done · M14 in steps (steps 1–2 done: seasons & weather, living music)' },
+    { k: 'Unit tests', v: '197 ✓', n: '25 files in ~3 s · full loop, driving, physics, cruise, jobs, economy, daily, deliveries, progression, saves & catch-up, turning, presence, live sessions, team jobs' },
+    { k: 'Browser test', v: '4 ✓', n: 'phone portrait · landscape · desktop in parallel, then two tabs playing together, ~40 s' },
+    { k: 'Game code', v: '12.4k', n: 'lines of TypeScript (+2.7k tests)' },
+    { k: 'Download size', v: '268 KB', n: 'gzipped JS + CSS incl. 3D engine · +53 KB only when you open a farm to friends · budget 400 KB' },
+    { k: 'Commits', v: '35', n: 'auto-deployed to GitHub Pages' },
+  ],
+  phases: [
+    { name: 'Core farming loop', note: 'plough → sow → grow → harvest → sell', ms: ['M0', 'M1', 'M2', 'M3'] },
+    { name: 'Feel & economy', note: 'make it satisfying, give money a purpose, never lose progress', ms: ['M4', 'M4.5', 'M5', 'M5.5', 'M5.7', 'M5.8', 'M5.9', 'M6'] },
+    { name: 'Together', note: 'feel friends when they are away, then play live', ms: ['M7', 'M8'] },
+    { name: 'More farm', note: 'animals, products, helpers, late game', ms: ['M9', 'M10', 'M11', 'M12'] },
+    { name: 'Polish & release', note: 'story, music, seasons → 1.0', ms: ['M13', 'M14'] },
+  ],
+  milestones: [
+    { id: 'M0', name: 'Skeleton', status: 'done',
+      one: 'Project setup, the valley map, iso camera, phone/PC layouts, installable app, auto-deploy.',
+      when: 'Map visible & smooth on phone/PC, deployed',
+      got: ['Willowbrook Valley: 26 fields, roads, river & bridge, farmyard, co-op, mill, town', 'Pan / pinch / zoom / rotate on touch and mouse, keyboard on PC',
+        'Portrait + landscape HUD, PWA install + offline cache', 'GitHub Actions → gh-pages on every push',
+        'Extra (your request): username + 4-digit PIN login, multiple careers, owner adds farmers by username, Home / Log out'] },
+    { id: 'M1', name: 'Fields & coverage', status: 'done',
+      one: 'Field states, a 2 m coverage grid, and soil that changes colour as it is worked.',
+      when: 'Cells paint, states transition',
+      got: ['States: stubble, cultivated, ploughed, sown, growing ×3, ready, grass', 'Per-cell coverage painting behind the tool', '✨ Perfect coverage tracked per field'] },
+    { id: 'M2', name: 'Vehicles & auto-drive', status: 'done',
+      one: 'Old Rusty and his tools, road routing, lane planning, auto-drive jobs, confirm sheet, follow camera.',
+      when: 'Full plough → sow loop on F1 by tap',
+      got: ['Box-model tractor, plough, seeder, trailer', 'Road graph routing (over the bridge), boustrophedon lanes with headland turns, pure-pursuit steering',
+        'Jobs: hitch the right tool → drive → work → park at the gate', 'Confirm sheet (machines, time, cost), job chips, vehicle card, follow camera'] },
+    { id: 'M3', name: 'Growth, harvest, storage, selling', status: 'done',
+      one: 'Crops grow, day/night, contractor + own harvester, grain into the silo, Valley Freight, Market screen.',
+      when: 'First harvest → coins in < 10 min',
+      got: ['Growth stages (wheat 3 game days ≈ 36 real min); starter wheat on F2 nearly ripe',
+        "Bill's Harvest Co. contractor (keeps 25%) and own-harvester jobs with silo trips", 'Grain stream into the 40 000 L silo, overflow auto-sold',
+        'Daily prices (random walk + seasons), 24-day chart, sell slider, Valley Freight truck', 'Farm XP & levels, day/night lighting with headlights'] },
+    { id: 'M4', name: 'Juice & audio, pass 1', status: 'done',
+      one: 'Particles, floating numbers, rolling counters, springy buttons, engine sounds, SFX, ambience, menu theme.',
+      when: 'Every M1–M3 action has its feedback (PRD §23)',
+      got: ['Dust / chaff / seed / exhaust particles, gulls behind the plough, wind waves on ripe crops',
+        'Floating +XP and harvest count-ups, field-done glow, coins fly to a rolling wallet, level-up burst',
+        'Synth engine loops with implement layers; ~30 effects; wind, birds, crickets, owl ambience',
+        'Generative seasonal music + menu theme', 'Sound & settings sheet: 5 volume sliders, mute, haptics, reduce motion'] },
+    { id: 'M4.5', name: '3D graphics', status: 'done',
+      one: 'The whole world in real-time 3D (three.js): shadows, day/night sky, swaying crops, rounded machines, river, grass and trees.',
+      when: 'Same game as M4, in 3D; 60 fps target on phones',
+      got: ['Orbit camera: pan, pinch, smooth 90° turns; tap picking unchanged', 'Sun shadows, sky dome with stars, golden-hour and moonlit grades, glowing windows, headlights',
+        'Wheat / grass as layered 3D shells that sway and get cut cell by cell', 'Rounded machines with spinning wheels, lowering tools, swinging grain pipe',
+        'Animated river, roads, hills around the valley, meadow grass, flowers, bushes, farmyard props', 'Adaptive resolution + ?fps meter; bundle 203 KB gz'] },
+    { id: 'M5', name: 'Drive it yourself + economy', status: 'done',
+      one: 'Driving is the main way to play: in the cab from minute one (rotating wheel + pedals on phone, WASD on PC), light physics, chase camera, 2–3 min field jobs. Hand-driven XP bonus, easier Perfect, driving score on deliveries. Hired drivers (auto-drive) from the start. Shop, fields, loans, levels with next-unlock bar (replaced by goals in M5.9), delivery contracts. Daily hooks: 3 daily tasks + chest, gentle streak, “Coming up” panel, weekly market events.',
+      when: 'First plough, sow and harvest driven by hand in 10 min, each starter job 2–3 min; a 10–15 min daily visit always has something to do',
+      got: ['🌾 Fields change in fine 1 m patches with soft edges (was 2 m blocks); combines clear the crop right at the header', '🚜 Tractors complete with mudguards on both sides (Old Rusty shows its age only in rust patches)', '🎮 Drive from any vehicle card: chase camera, round steering wheel + gas/brake pedals on phone, WASD + keys on PC',
+        'Light physics: momentum, turning circles, reverse, bumps off trees, fences, sheds, river and other machines',
+        'Hitch / unhitch, raise / lower, equipment on/off, seed picker; work fields by hand (2–3 min starter jobs)',
+        'Hand-driven: +25% XP and easier Perfect; hired drivers (auto) from the start with a wage, can carry on a job you left',
+        'Shop (buy & sell machines), Land (buy fields), Finance (loan, upkeep, interest, 12-day chart), Level sheet with unlocks',
+        'Orders: load a trailer at the silo, drive to Mill / Co-op / town; ⭐ driving score from bumps and a tip',
+        'Daily: 3 tasks that pay out, a chest, gentle streak with a grace day, weekly market event, “Coming up” panel'] },
+    { id: 'M5.5', name: 'Real physics + fast tests', status: 'done',
+      one: 'Hand driving on real but light physics: mass, engine power, tyre grip by surface, tool draft, grip-limited turning, collisions that bounce and slide, trailers that jackknife up to the drawbar, springy suspension. Plus a test suite that runs in seconds and a cruise-control fix.',
+      when: 'Driving feels weighty and real with no frame-rate cost; tests run in seconds without a GPU',
+      got: ['⚖️ Real masses incl. grain and cargo: a full trailer is slow to get going and longer to stop (weak trailer brakes push you on)',
+        '🚜 Engine power + grip: a lowered plough pulls hard, more horsepower gets going quicker',
+        '🌱 Surfaces: road, grass, firm soil, loose ploughed soil, each with its own drag and grip; runs wide when turning too fast for the ground',
+        '💥 Collisions: head-on hits bounce back, grazes scrape and slide along walls; only the head-on part counts as a delivery bump',
+        '🔗 Trailers and implements jackknife when reversing on lock, up to an ~80° drawbar stop',
+        '🛞 Spring-damper suspension on every machine: rides ground bumps, nods on braking, rolls in turns, jolts on a crash',
+        '🎛 Cruise fix: it used to settle about 2 km/h below the set speed, now it holds it',
+        '⚡ Fast tests: game rules in Vitest via step() (77 tests in ~1.3 s); browser smoke test cut from 17 min to ~25 s, 3 screen sizes in parallel',
+        '🧪 ?test mode: minimal 3D (no shadows, grass carpet or crop shells, tiny resolution, ≤ 2 fps) with the game, HUD and controls working normally',
+        'Deterministic (+ − × ÷ √ only), ≈ 0.4 µs extra per tick; hired drivers unchanged'] },
+    { id: 'M5.7', name: 'Driving camera fix', status: 'done',
+      one: 'The driving camera keeps following when you zoom, remembers each view’s zoom, and moves smoothly when you pull away or brake.',
+      when: 'Zoom freely while driving; no camera jerk at low speeds',
+      got: ['🔍 Zoom (wheel, pinch, double tap) in the top-down driving view keeps following the machine and zooms around it',
+        '🎥 Chase and top-down views each keep the zoom you chose when you switch with the camera button',
+        '🧈 Look-ahead eases over ~1 s and the camera glides after the machine: no lurch on starting or stopping',
+        '〰️ Driven machines move on a smooth curve between the 10 Hz game updates (Hermite), so speed changes smoothly',
+        'Typical camera jolt at start/stop down from 8.2 to 1.4 m/s; browser test now checks zoom-while-driving'] },
+    { id: 'M5.8', name: 'Natural ride', status: 'done',
+      one: 'Machines no longer rock in a steady rhythm in the fields, and ride like real tractors: no car suspension, the whole machine bouncing on the air in its tyres.',
+      when: 'Driving across a field looks natural, not mechanical; machines ride like tractors, not cars',
+      got: ['🌾 Ground under the tyres is random-looking terrain noise (two bump sizes) instead of repeating waves; no rhythm at any distance',
+        '🌤 Patchy: about a third of a field is nearly smooth, some stretches are bumpier',
+        '📉 About half the movement overall; body roll on ploughed soil about ±1° (was ±3°)',
+        '🚜 One rigid machine: body, wheels and tool tilt and bob together — the body never moves on its own over the wheels',
+        '🛞 Tyre spring: quick (about 2 Hz), lightly damped bounce that dies out in under a second; about 3° dip on a hard stop',
+        '🫧 Tyres squash where the weight leans onto them: fronts on braking, rears pulling away, outside tyres in turns (up to ~14 %)',
+        'Same bumps at the same spot for everyone; 3 new unit tests (no rhythm, calm + rough patches, bounded)'] },
+    { id: 'M5.9', name: 'Player-driven progression', status: 'done',
+      one: 'No level locks anywhere — money (and loans) is the only gate. You choose what kind of farm to build; goals, tasks, orders and milestones react to what you own.',
+      when: 'A new farm can buy anything it can pay for; nothing says “Level N”; different farms get different tasks, orders and suggestions',
+      got: ['🔓 Every machine, field, seeder crop (corn, sunflower, soybean…) and hired driver open from day one; no 🔒 “Lv N” buttons left',
+        '🏦 Loan limit = ¾ of land + machine value + 2× last 6 days’ income (min 30 000); interest 2% a season so bad buys sting a little',
+        '🎯 “Next goal” pill: pin a machine, field or savings target and see “18 400 to go”, then “ready to buy!”; the Goals sheet suggests 3 sensible next goals from what you own — never forced',
+        '🛒 Shop and Land mark “✓ can buy now” or “🐷 N to go”, with a 🎯 pin button on every item',
+        '📋 Daily tasks and orders follow the farm: harvest tasks need a harvester, deliveries a trailer; sizes and rewards grow with your land; orders ask for what you grow',
+        '🏆 21 farm milestones replace level-ups as history (first harvest, first own-drive delivery, 10 ha worked, 100 000 L sold, debt-free…) with a few coins or a farm title — they unlock nothing',
+        '⭐ XP/level kept only as Reputation: it scales daily-task and chest coins (+3% a level, max +30%) and gates nothing',
+        '👣 Starter guide in the pill for the first ~10 minutes, then you’re free',
+        'Save format v5 with migration (old careers keep their history quietly); 14 new unit tests; browser test checks no locks, pinning and the goal pill'] },
+    { id: 'M6', name: 'Save system', status: 'done',
+      one: 'Backups, offline catch-up (the farm grows while you are away), export/import, My Farms, migrations.',
+      when: 'Close/reopen anytime; offline growth works',
+      got: ['🌙 Offline catch-up: 1 real hour away = 1 game day (max 3, nothing under 2 min) — crops grow, hired jobs finish, trucks arrive and pay, prices move, upkeep at half, nothing decays; ~0.5 ms',
+        '📜 “While you were away…” card when you open the farm: time away, days passed, jobs, ready fields, truck money, upkeep, coin total, milestones',
+        '💾 Autosave every 10 s + when the tab hides or closes; every save numbered with a 20-step history of who saved, so copies can be compared',
+        '🗂️ Rolling backups per farm (session start, last hour, latest game day + the copy replaced by an import/restore); a damaged save opens from the newest backup',
+        '📤 Export a .farm file (share sheet on phones, download on PC) · 📥 Import with access check and newer / older / “both moved on” choice — the other copy is always kept',
+        '🏡 My farms screen: ready fields, Export, Backups (restore), Delete, Import, “Saved in this browser” note, one-time iPhone “Add to Home Screen” tip; storage persistence requested',
+        '10 new unit tests; browser test opens Saves & backups, exports, and opens a farm after a pretend 5-hour absence'] },
+    { id: 'M7', name: 'Presence', status: 'done',
+      one: 'Together while apart: “While you were away” with friends’ actions, friend journal with hand-offs (you plough, they sow, someone harvests), notes on fields, shared weekly farm goal showing who contributed, gifts & thanks, optional notifications.',
+      when: 'Two browsers swapping saves see each other’s work, hand-offs and goal contributions',
+      got: ['📖 Farm journal: who did what, by day, in each farmer’s colour, with filter chips; 🔗 hand-offs (vortex ploughed → hsay sowed → you harvested); 🙏 thanks on any friend’s line',
+        '🌙 “While you were away” lists friends’ news (thanks and gifts for you first) and what the farm earned · 🔁 ghost replay of friends’ machines driving their routes (6–15 s, name tags, captions, Skip)',
+        '📌 Notice board: notes, optionally on a field (📌 on its sign and field card); “I’ll do it” → ✓ done thanks the writer',
+        '🎁 Gifts: a free flower a day or goods from storage, left on the porch as a little crate; unwrap puts goods back in storage',
+        '☕ Keepsakes (☰ → Farmers): a mug, guitar, kite… on the farmhouse porch in your colour, glowing if you played today',
+        '🌱 Traces: field signs show who sowed and when, with a growth bar; soil faintly tinted by who worked it last',
+        '🎯 Shared weekly farm goal (sell or work, sized to the farm) with each farmer’s share in the bar',
+        '🔔 Optional notifications (off by default): field ready, freight paid, goal reached, hired job done, friends’ news — while the game is open in the background',
+        'Save format v7 with migration; 8 new unit tests; browser test picks a keepsake, opens the journal and sees a friend’s news on the welcome card (once)'] },
+    { id: 'M8', name: 'Multiplayer', status: 'done',
+      one: 'Real-time co-op by join code + weekly team jobs (giant field, big contract, seasonal event): need ≥ 50% of members online (min 2), roles (combine, grain trailer, plough, truck), +10% reward per extra friend, best rewards only here, open several days, absent friends’ prep counts, “plan a farm night” vote.',
+      when: 'Friends finish a team job together; normal progress never needs live play',
+      got: ['🌐 Open the farm → a 5-letter code; friends who are farmers on it tap 🤝 Join a friend and type it · peer-to-peer, up to 6 farmers, the host’s tab keeps the farm',
+        '🚜 Everyone on the same farm at once, each in their own machine; lockstep keeps every copy identical and heals itself if one drifts',
+        '🟢 Online dots on farmer chips, tap to follow a friend · 😊 emotes over your machine · a friend’s machine stays theirs until they hop out or drop out',
+        '💾 Joining saves a copy on the friend’s device too; a newer copy on their side can replace the host’s (host decides), nothing thrown away',
+        '🔐 Only the farm’s farmers can join, and the PIN is remembered on first join',
+        '🏆 Team job of the week, Thursday–Sunday: harvest lent fields · the Mill Contract · the Sowing Bee — prep alone any time (it counts for you), the finale live with half the farm (min 2), +10% per farmer beyond two',
+        '📦 Co-op seed store · 👥 who-did-what shares and roles · trophies · ✨ Co-op Gold machines after 2 trophies',
+        '🌙 Plan a farm night: tick the times you can make; the best one gets a reminder',
+        'Save format v8 with migration; 15 new unit tests; browser test runs two tabs playing together'] },
+    { id: 'M9', name: 'Livestock (optional branch)', status: 'done',
+      one: 'Buy a pen to open animals: feed, collect, pet, name. Grass mowing, baling, silage and the telehandler are a later step.',
+      when: 'Owning a pen opens animal tasks and milestones; a farm that never buys one misses nothing else',
+      got: ['🐾 New Animals tab: build a Chicken coop, Sheep pasture, Cow barn or Pig sty on the fenced pastures by the farmyard (9 000 – 38 000 coins) · bigger pens in two steps',
+        '🥣 Feed from the silo (hay and silage come later) · 🥚🧶🥛🥩 collect eggs, wool, milk and pork every morning, even while the game is closed · sell them in the same sheet',
+        '😊 Happy animals make a bit more; unfed ones just stop — nothing ever dies or gets ill · tap an animal to pet it once a day · ✏️ name it (your name shows as the namer)',
+        '🐔🐑🐄🐖 Cartoon animals wander in their pens in 3D with a little shed each; tap a pen to open it',
+        '🏅 Five animal milestones, a daily task “look after the animals” (only when you keep some), farm-journal lines',
+        'Save format v9 (animals are optional, old saves just load); 8 new unit tests; browser test builds a coop, feeds, pets and collects'] },
+    { id: 'M10', name: 'Production (optional branches)', status: 'done',
+      one: 'Each building is something you buy into: mill, bakery, dairy, oil mill, sugar mill, spinnery. The jam kitchen waits for strawberries.',
+      when: 'Any building can come first; each adds its own goods and milestones',
+      got: ['🏭 New Plants tab: build a Grain Mill, Bakery, Dairy, Oil Mill, Sugar Mill or Spinnery (48 000 – 95 000 coins), each with daily upkeep',
+        '⚙️ Plants take crops from the silo and eggs, milk and wool from the pens, and run batch after batch by themselves — also while the game is closed',
+        '🍞 Chains: wheat → flour → bread and cakes (with eggs, milk, sugar) · milk → butter and cheese · canola / sunflower → oil · beet → sugar · wool → fabric',
+        '✔ Pick which recipes a plant makes · 2× speed upgrade · auto-sell turns each batch straight into coins · or keep the goods and sell them in the sheet',
+        '🏗️ Each plant stands on its own pad in 3D with a chimney that smokes while it works; tap it to open the sheet',
+        '🏅 Five production milestones · finance sheet counts plant upkeep',
+        'Save format v10 (plants are optional, old saves just load); 6 new unit tests; browser test builds a mill and runs a batch'] },
+    { id: 'M11', name: 'Workers & routines (optional branch)', status: 'done',
+      one: 'Hire hands and give them routine cards so the farm can largely run itself.',
+      when: 'A farm that hires can be largely automated; one that doesn’t still plays fully by hand',
+      got: ['🧑‍🌾 New Crew tab: hire up to six hands (90 coins a day each, paid every morning), each with a name and face',
+        '🔁 Up to three routine cards per hand, eight on the farm: look after a field (plough → sow your crop → harvest when ripe, round and round) · animal rounds every morning (feed from the silo, collect) · sell a crop when its price reaches 90–120% of normal, keeping some in the silo · sell eggs, milk and made goods every morning',
+        '🚜 Field routines start the same hired-driver jobs as before, so your own machines, fuel, seed and wages all apply — with no harvester of your own, a contractor harvests for his usual share',
+        '🌙 Hands keep working while the game is closed: they carry on in the time you were away and pick up what ripened',
+        '📖 The journal says what each hand did · 4 new milestones · finance sheet counts wages',
+        'Save format v11 (hands are optional, old saves just load); 6 new unit tests; browser test hires a hand and sets two routines'] },
+    { id: 'M12', name: 'Late-game content', status: 'done',
+      one: 'Optional branches: big machines, potato / beet / strawberry machines (each opens its crop), farm shop, house upgrades, decorations, Farm Book, Valley Legend.',
+      when: 'Full career defined',
+      got: ['Step 1 done — root crops: 🥔 potatoes and 🍬 sugar beet are sown with a Planter (Shop → Tools) and lifted by the new Ironoak Root Lifter (Shop → Harvesters, 98 000 coins); Bill’s Harvest Co. can still lift them for his share',
+        '🧅 A Root cellar (Plants tab, three steps) keeps them; without one they are sold the moment they are lifted, so nothing is lost',
+        'Sugar beet now feeds the Sugar Mill, so the whole sugar chain can be played · hired hands can look after potato and beet fields too · 3 new milestones',
+        'Step 2 done — 🍓 strawberries: sown with the Planter, picked by a Berry Picking Crew that keeps 30% of the berries (no machine to buy; it comes from the field card), stored in the root cellar and sold on the market chart like any crop',
+        '🫙 New Jam Kitchen (78 000 coins) in the Plants tab: 400 L strawberries + 100 L sugar → 200 jars of jam — the sugar mill feeds it, so beet → sugar → jam is a full chain · a new milestone for the first berries',
+        'Save format v12 (old saves get a strawberry price history)',
+        'Step 3 done — 📖 the Farm Book (Goals sheet → Farm Book): about 85 stamps over eight pages (crops, animals, machines, products, land, friends, seasons, wealth) that fill in by themselves, each showing who earned it and when, with small coin rewards',
+        '👑 The Valley Legend checklist: own every field, upgrade every plant, name 50 animals, earn 10 million coins, fill the whole book — finish it for the Valley Legend title and 50 000 coins · save format v13',
+        'Step 4 done — 🏪 the Farm Shop (Plants tab, 60 000 coins): everything the plants make sells for 10% more than at Valley Freight, including auto-sell · a new Farm Book stamp',
+        'Step 5 done — 🏡 farmhouse upgrades (Plants tab): Farmhouse 40 000 (roofed porch, flower boxes), Big House 120 000 (east wing), Manor 350 000 (round tower with weathervane) — all drawn in 3D · the bank counts half of the spend as farm worth · 3 new Farm Book stamps',
+        'Step 6 done — 🌷 eleven yard decorations (Plants tab, 600–25 000 coins): flower bed, gnome, bench, lantern posts, flagpole, bird house, scarecrow, hay stack, apple tree, fountain, golden statue — each has its own spot in the yard · 2 Farm Book stamps',
+        '👑 Finishing the Valley Legend raises a golden sign by the gate with every farmer’s name on it',
+        'M12 is complete except a drawn Farm Shop building in the yard'] },
+    { id: 'M13', name: 'Album, titles, credits, tutorial', status: 'done',
+      one: 'Photo album, weekly fun titles, story intro, guided first 10 minutes with Grandpa Ike, credits.',
+      when: 'New-player experience polished',
+      got: ['Step 1 done — 📷 the Farm Album: tap the camera button for a scrapbook of polaroids (480×360, with caption and farmer names); take up to 5 photos a day, star favourites (kept forever), edit the caption, save or delete · big moments (milestones) are snapped automatically, at most one every two minutes · up to 80 photos, oldest unstarred ones make room · photos stay on the device, not in the save',
+        'Step 2 done — 🏅 weekly fun titles: every Monday the journal hands out last week’s titles from each farmer’s own week — 🌾 Harvest Hero, 🤝 Helping Hand, ✨ Tidy Farmer, 🧙 Market Wizard, 🐄 Cow Whisperer, 🎁 Gift Giver, 🦉 Night Owl, 🐦 Early Bird, 💸 Big Spender — one each, never a ranking; everyone who played gets 🌻 Thanks for farming · shown by your name in the top strip and the Farmers sheet for a week',
+        'Step 3 done — 📜 a four-card story plays when you make a new farm (the rooftop, scattered friends, the old farm in Willowbrook Valley, let’s go) · 👴 the neighbour grandpa — Manubapa, Nathubapa or Bhimubapa, one per farm — walks you through the first steps in a speech bubble with a bouncing arrow: say hello to Old Rusty, harvest his lent Field 2 with Bill, sell at the Market, plough and sow Field 1, add friends under 🌐 · the camera glides to each spot, every step can be skipped, ✕ hides him · ☰ → Help brings him back, ☰ → About replays the story',
+        'Step 4 done — 🌟 credits (My Farms, or ☰ → About): a night sky over the old rooftop where every farmer is a named star, the credits roll by (tap to speed up), then the sky turns to dawn over the farm’s fields — “From the rooftop to our own fields.”'] },
+    { id: 'M14', name: 'Music & polish', status: 'next',
+      one: 'Generative music, snow & autumn, weather, performance pass, accessibility, balance tuning.',
+      when: 'Release 1.0',
+      got: ['Step 1 done — 🌦 seasons & weather: each day is sunny, cloudy, light rain, rain, a foggy morning or (in winter) snow — the same for every farmer · rain falls with its sound and grows crops 10% faster · autumn turns the leaves and grass gold, winter covers the valley in snow, spring melts it and brings the flowers back · the clock shows the weather; tap it for tomorrow’s forecast',
+        'Step 2 done — 🎵 living music: the tune follows the farm — a gentle beat and melody while machines work or you drive, a soft electric piano in the rain, slow pads at night, little bells in winter, a flute at dawn and dusk, and a second melody when friends are online · each change fades in without restarting the piece · a jingle greets every new season',
+        'Still to come in M14: performance pass, accessibility settings, balance tuning → 1.0'] },
+  ],
+  measures: [
+    { what: 'First harvest → coins (new career)', got: '7.4 min', target: '< 10 min', ok: true },
+    { what: 'Coins from the first harvest', got: '+2 142', target: '≈ +2 000', ok: true },
+    { what: 'Wheat growth time', got: '36 real min', target: '3 game days = 36 min', ok: true },
+    { what: 'Valley Freight trip to town', got: '37 s', target: '20–40 s', ok: true },
+    { what: 'Plough Field 1 by hand (Old Rusty, 4 m plough)', got: '1–3 min', target: '2–3 min starter job', ok: true },
+    { what: 'Ploughing coverage', got: '> 99 % (Perfect)', target: 'no gaps', ok: true },
+    { what: 'Download size (gzipped)', got: '215 KB', target: '< 400 KB', ok: true },
+    { what: 'Hand-driving physics cost', got: '≈ 0.4 µs / tick', target: 'no frame-rate impact', ok: true },
+    { what: 'Offline catch-up (3 game days)', got: '0.5 ms', target: '< 50 ms', ok: true },
+    { what: 'Console errors in browser test', got: '0', target: '0', ok: true },
+  ],
+  decisions: [
+    { t: 'Real-phone frame rate', d: 'Please open the game with ?fps on your phone and share the number — the test browser has no GPU.' },
+  ],
+  extras: [
+    { t: 'Stopping a job never undoes work (your report)', d: 'Stop used to wipe a half-ploughed field. Now Stop while driving by hand just lifts the tool; Stop on a hired job parks the machine and keeps the work. A field with stopped work offers 🎮 Hop in and 🧑‍🌾 Auto-finish, which pays only the driver for what is left and skips lanes already done.' },
+    { t: 'M5.9 player-driven progression (your design rule, PRD §1b)', d: 'No level locks anywhere; money and loans are the only gate · loans from farm value + recent income · pinned goals with suggestions · tasks and orders follow what the farm owns · milestones as history · XP kept as Reputation · tutorial only for the first ~10 min. M9–M11 are now optional branches you buy into.' },
+    { t: 'M5.8 natural ride (your reports)', d: 'Field bumps were too strong and too regular; now irregular, gentler and patchy. Includes the follow-up “no suspension” fix (first pushed as “M5.9”): tractors move as one rigid machine sprung by tyre air, with visible tyre squash.' },
+    { t: 'M5.7 driving camera (your report)', d: 'Zooming while driving no longer stops the camera following; each camera view keeps its zoom; smooth camera and machine motion when pulling away and braking.' },
+    { t: 'M5.5 physics + fast tests (your requests)', d: 'Real but light hand-driving physics (weight, power, grip, soil drag, sliding collisions, jackknife, suspension) · cruise holds its set speed · tests in seconds: unit tests for the game rules, a 25 s browser check in ?test mode, e2e:full with real 3D and screenshots before pushing to main.' },
+    { t: 'M5.1A polish (your requests)', d: 'Auto drive from Level 1 · cruise control · hide HUD (phone) / hide controls (laptop) · game-style wheel, pedals, buttons and speed gauge · detailed machines with a model per tool · lighter driving camera.' },
+    { t: 'Accounts & careers', d: 'Username + 4-digit PIN, many careers, owner invites by username (PRD amendment §18.2a).' },
+    { t: 'Ploughed as its own state', d: 'Ploughed and cultivated are both ready to sow; the PRD mixed the two.' },
+    { t: 'Switched to real 3D (M4.5)', d: 'The PRD planned 2D iso art. The whole world is now three.js 3D; sim, HUD, audio and saves unchanged. Procedural models, no asset downloads.' },
+    { t: 'Driving-first co-op farm (v0.6)', d: 'Manual driving is the main way to play from minute one; auto-drive becomes paid hired help from level 2–3. Daily 10–15 min hooks for playing apart; weekly live team jobs with exclusive rewards (PRD §1a).' },
+    { t: 'Manual drive moved into M5', d: 'Was unscheduled in the PRD (§7.4). Phone: round steering wheel you rotate, accelerate/brake, attach/detach, raise/lower, equipment on/off. PC: WASD + keys. Entered from the vehicle card (PRD §7.4a).' },
+    { t: 'Crop timers stay short (M6)', d: 'Offline catch-up exists now, but crops keep game-time growth while playing; real-time 8–24 h growth is listed under decisions for you.' },
+    { t: 'Same turning circle for hand and hired driving (your report)', d: 'Hired drivers used a fixed 5 m circle at any speed and turned even tighter at walking pace. Now both use the machine’s own full-lock circle (Old Rusty 5.5 m, harvesters 7 m) and the same tyre grip; hired drivers slow down for headland turns and back up a little to reach a point beside them instead of spinning on the spot.' },
+    { t: 'Save system extras (M6)', d: 'A 4th backup slot keeps the copy replaced by an import or restore (never silently deleted); restoring counts as saved now (no free catch-up); imported files keep their own save time. Careers are called farms on the menu screen.' },
+    { t: 'M7 not built yet (small)', d: 'No field time-lapse repaint during the replay (machines drive, fields show today’s state) · field signs stay the 2D label rather than wooden 3D signs · no “still warm” parked machines or machine nameplates · notifications only while the game is open (no push server, the game has no backend).' },
+    { t: 'The farm is the session, not the host (your report)', d: 'An online farm keeps its code for good. Opening it joins whoever is on it; if nobody is, your phone runs it (after catching up on the time it sat, like a server that kept going). When the farmer running it leaves, closes the game or pockets the phone, the next farmer takes it over on the same code without anyone being kicked; coming back just joins again. There is no server (the game is a static site), so a farmer who has never been on the farm can join only while someone is on it.' },
+    { t: 'Friends drive on their own phone (your report)', d: 'On a friend’s farm your machine used to wait for the host every tick, so a slow connection made driving hang. Now the machine you drive runs on your phone and sends where it got to; the host plays those moves in smoothly and everyone’s farm stays identical. The soil you work shows under the tool at once. Tested over a simulated poor mobile link (0.15–0.45 s per message): no stalls for the driver, and smooth on the host’s screen too.' },
+    { t: 'Crop growth pace is a farm setting (your answer)', d: 'The farm’s owner picks how fast crops grow in ⚙️ settings: Quick (wheat ≈ 36 min, as before), Relaxed (≈ 2.4 h), Slow (≈ 6 h) or Real time (≈ 12 h) — slower paces keep growing while the game is closed. Changing it keeps the progress crops already have. ⭐ Reputation stays, as you decided.' },
+    { t: 'M8.5 farm in the cloud', d: 'Your login also signs you in online, and the phone running the farm keeps an online copy. Anyone who is a farmer on it can open it later, even with nobody online. If the cloud can’t be reached the game plays from the phone as before.' },
+    { t: 'Trailers really fill (your report)', d: 'Loading a trailer at the silo used to be instant and invisible. Now the grain pours from the silo into the trailer (about 5 s for 6 000 L), a heap in the bed grows in the crop’s colour, and it stops when the trailer is full, the silo is empty or you drive away (keeping what was loaded). Unloading at the buyer is still instant.' },
+    { t: 'Every tractor has its own look (your request)', d: 'Tractors used to be one shape in different paint. Now: Old Rusty is a vintage open-cab tractor with a round bonnet, tall stack and thin tyres · Bramble 90 a slim green utility with yellow wheels · Ironoak 140 a boxy red workhorse with stacked front weights and a light bar · Northfjord 220 a long blue wedge with a panoramic cab and twin rear tyres · Sunvale Titan 400 an articulated four-wheel-drive giant · Co-op Gold 260 a gold luxury tractor with a dark roof and chrome grille. Tools hitch exactly as before.' },
+    { t: 'M13 step 3 limits', d: 'The story is drawn with emoji and CSS (no painted art yet) and has no music of its own; the grandpa’s guide is per phone (a farmer on a new phone sees it again on a farm in its first minutes); the order board and the journal are not part of the guided steps yet.' },
+    { t: 'M13 step 2 limits', d: 'Titles need the farm opened in the new week to be handed out (the first hello after Monday); a farm nobody opens for a whole week skips that week; Night Owl / Early Bird count minutes the game is open in your local time, not only active play; titles only show in the top strip, the Farmers sheet and the journal (not on machines or nameplates).' },
+    { t: 'M13 step 1 limits', d: 'Photos are local to one phone or browser (not shared with friends, not in cloud saves); only milestones snap automatically so far (not first snow, anniversaries or everyone-online moments); photos show the 3D view only, without the buttons.' },
+    { t: 'M12 step 6 limits', d: 'Decorations have fixed spots (no free placing or moving) and do nothing but look nice; the Legend sign shows up to six names. The lantern posts do not light up at night differently from daytime beyond a warm glow.' },
+    { t: 'M12 step 5 limits', d: 'Three upgrade steps instead of five house tiers; the house is not rebuilt with a scaffold animation, the extras simply appear.' },
+    { t: 'M12 step 4 limits', d: 'The Farm Shop is a purchase with a price bonus, not a building you can see in the yard yet; it only improves plant products, not raw crops.' },
+    { t: 'M12 step 3 limits', d: 'The Valley Legend is a title and a checklist for now; the golden sign with every farmer’s name is not drawn in the 3D farm yet. Stamps are never taken back, and crop litres are only counted from this version on.' },
+    { t: 'M12 steps 1–2 limits', d: 'Root crops use the ordinary 4 m / 9 m Planter and one Root Lifter size · no separate potato bunker or sorting · potatoes have no processing chain yet (they sell as a crop) · strawberries give one picking per sowing (no regrowing yet) and cannot be hand-picked or picked by hired hands’ own machines — the crew does it · the picking crew is a harvester-shaped vehicle for now.' },
+    { t: 'Vehicle store like a farming-sim shop (your request)', d: 'The Shop now shows the selected machine as a rotating 3D model (the same model you will see on the farm), with its power, speed, width, capacity, upkeep and price, a Buy button and the 🎯 goal pin. Underneath is a sideways strip of every machine in the tab with a little picture of each — tap one to look at it. The Co-op Gold tractor and harvester finally have proper models too (the tractor used to show as a cultivator).' },
+    { t: 'M11 limits', d: 'Hands are not drawn as little people yet — you see the machines they start · one routine per field, and the animal and goods rounds can be on one hand’s list only once · hands only run plough, sow and harvest (no cultivating-only, fertilising or grass) with the seeder crops · no per-hour wage: a flat day rate, half while the game is closed · journal credits the farm owner for the machine work and names the hand in its own line.' },
+    { t: 'M10 limits', d: 'Goods are sold at fixed prices from the Plants sheet (not on the market chart) and customer orders don’t ask for them yet · no jam kitchen (strawberries are not a crop yet) · no pallets or truck pick-ups · plants are bought once each, one batch at a time · no plant routines for hired workers (M11).' },
+    { t: 'M9 limits', d: 'Animals eat silo grain for now (hay and silage need grass mowing and baling, not built yet) · no manure, no telehandler or bales · animal products are sold at fixed prices from the Animals sheet, not on the market chart, and customer orders don’t ask for them yet · no animal routines for hired workers (that is M11).' },
+    { t: 'M8 limits', d: 'No TURN relay, so very strict networks (some offices, schools, mobile carriers) may not connect · no always-on server: the farm runs while any farmer has it open and catches up when the next one opens it · trophies are listed in the team sheet, not yet standing on the porch in 3D · no farmhouse lights for friends online, no paint colours yet.' },
+    { t: 'Team jobs open Thursday–Sunday', d: 'The PRD example said Friday–Sunday; Thursday gives the group one more evening. Weeks follow real time (Monday start), like the weekly goal.' },
+    { t: 'Gifts wait on the porch', d: 'The PRD said “at the gate”; gifts appear as small crates in front of the farmhouse next to the keepsakes, where everyone looks first.' },
+    { t: 'Starter wheat on Field 2', d: 'Nearly ripe at start so the first harvest happens within minutes (PRD §9.7 target).' },
+  ],
+  commits: [
+    ['2026-12-11', 'The farm stays online whoever leaves: same code, the next farmer runs it'],
+    ['2026-12-11', 'Fix: a friend’s driving runs on their own phone — no waiting on the network'],
+    ['2026-12-11', 'M8: play together live + weekly team jobs'],
+    ['2026-12-11', 'Fix: stopping a job keeps its work; auto-finish a hand-started field'],
+    ['2026-12-11', 'M7: together while apart — journal, hand-offs, replay, notes, gifts, keepsakes, weekly goal'],
+    ['2026-12-11', 'Fix: hired drivers turn on the same circle as hand driving'],
+    ['2026-12-11', 'M6: save system — offline catch-up, backups, export/import, My farms'],
+    ['2026-12-10', 'M5 fix: 1 m soft-edged field painting, combine cuts at its header'],
+    ['2026-12-10', 'M5 fix: tractors have mudguards on both sides (Old Rusty complete, rust only)'],
+    ['2026-12-10', 'M5.9: player-driven progression — no level locks, goals, milestones, farm-value loans'],
+    ['2026-12-10', 'M5.8 (part 2): rigid machines riding on air tyres, tyre squash'],
+    ['2026-12-10', 'M5.8: natural ride — irregular, gentler, patchy field bumps'],
+    ['2026-12-10', 'M5.7: driving camera keeps following on zoom, smooth at low speed'],
+    ['2026-12-10', 'M5.5: real hand-driving physics (mass, power, grip, draft, collisions, suspension)'],
+    ['2026-12-10', 'Dashboard + README: M5.5'],
+    ['2026-12-10', 'M5.5: fast tests (sim rules in Vitest, slim parallel smoke test, ?test mode) + cruise fix'],
+    ['2026-12-10', 'Dashboard: M5.1A stats'],
+    ['2026-12-10', 'M5.1A: cruise control, hide-UI, new controls & machine models, smoother driving'],
+    ['2026-12-10', 'Fix: hand-driven field work paints the field'],
+    ['2026-12-10', 'M5: drive it yourself + economy + daily hooks'],
+    ['2026-12-10', 'Plan: driving-first design direction (v0.6)'],
+    ['2026-12-10', 'M4.5: 3D renderer (three.js)'],
+    ['2026-12-10', 'M4: juice & audio pass 1'],
+    ['2026-12-10', 'Progress dashboard'],
+    ['2026-12-10', 'M3: growth, harvest, silo, market and Valley Freight'],
+    ['2026-12-10', 'M1+M2: fields, machines and auto-drive jobs'],
+    ['2026-12-10', 'Login (username + 4-digit PIN), careers with owner/members, autosave'],
+    ['2026-12-10', 'M0 skeleton: valley map, iso camera, HUD shell, PWA, deploy workflow'],
+    ['2026-12-10', 'PRD uploaded'],
+  ],
+};
+
+// ---------------------------------------------------------------------------
+// rendering
+// ---------------------------------------------------------------------------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const P = PROJECT;
+const byId = Object.fromEntries(P.milestones.map(m => [m.id, m]));
+const done = P.milestones.filter(m => m.status === 'done').length;
+const pct = Math.round((done / P.milestones.length) * 100);
+const next = P.milestones.find(m => m.status === 'next');
+const label = { done: 'Done', next: 'Next up', planned: 'Planned' };
+
+const msHtml = m => `
+  <div class="ms panel ${m.status}">
+    <div class="id">${m.id}</div>
+    <div>
+      <h4>${esc(m.name)}</h4>
+      <p class="one">${esc(m.one)}</p>
+      <div class="when">Done when: <b>${esc(m.when)}</b></div>
+      ${m.got ? `<details><summary>What was delivered (${m.got.length})</summary><ul>${m.got.map(g => `<li>${esc(g)}</li>`).join('')}</ul></details>` : ''}
+    </div>
+    <div><span class="chip ${m.status}">${label[m.status]}</span></div>
+  </div>`;
+
+document.getElementById('app').innerHTML = `
+  <header>
+    <div>
+      <h1>🌾 ${esc(P.name)} — project progress</h1>
+      <p class="sub">Version ${esc(P.version)} · updated ${esc(P.updated)} · ${P.milestones.length} milestones from the PRD (§31)</p>
+    </div>
+    <div class="links"><a href="${P.live}">▶ Play the live game</a><a href="${P.repo}">Repository</a></div>
+  </header>
+
+  <section class="hero">
+    <div class="overall panel">
+      <div class="big">${pct}% <small>of milestones</small></div>
+      <p>${done} of ${P.milestones.length} done${next ? ` · next: <b>${next.id} ${esc(next.name)}</b>` : ''}</p>
+      <div class="segments">${P.milestones.map(m => `<span class="${m.status}" title="${m.id} ${esc(m.name)}"></span>`).join('')}</div>
+      <div class="seglabels">${P.milestones.map(m => `<span>${m.id.slice(1)}</span>`).join('')}</div>
+    </div>
+    <div class="tiles">${P.stats.map(s => `<div class="tile panel"><div class="k">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="n">${esc(s.n)}</div></div>`).join('')}</div>
+  </section>
+
+  <h2>Milestones</h2>
+  ${P.phases.map(ph => {
+    const list = ph.ms.map(id => byId[id]);
+    const d = list.filter(m => m.status === 'done').length;
+    return `<div class="phase">
+      <div class="phase-head"><h3>${esc(ph.name)}</h3><span class="p">${d}/${list.length} done · ${esc(ph.note)}</span></div>
+      ${list.map(msHtml).join('')}
+    </div>`;
+  }).join('')}
+
+  <h2>Measured vs. PRD targets</h2>
+  <div class="panel"><table>
+    <thead><tr><th>What</th><th>Now</th><th>PRD target</th><th></th></tr></thead>
+    <tbody>${P.measures.map(m => `<tr><td>${esc(m.what)}</td><td class="num">${esc(m.got)}</td><td class="num">${esc(m.target)}</td><td class="${m.ok ? 'ok' : 'warn'}">${m.ok ? '✓ on target' : '⚠ to tune'}</td></tr>`).join('')}</tbody>
+  </table></div>
+
+  <div class="two">
+    <div><h2>Open decisions</h2><div class="panel list">${P.decisions.map(x => `<div class="item"><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div>`).join('')}</div></div>
+    <div><h2>Changes vs. the PRD</h2><div class="panel list">${P.extras.map(x => `<div class="item"><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div>`).join('')}</div></div>
+  </div>
+
+  <h2>Recent commits</h2>
+  <div class="panel"><table><tbody>${P.commits.map(c => `<tr><td class="num">${esc(c[0])}</td><td>${esc(c[1])}</td></tr>`).join('')}</tbody></table></div>
+
+  <footer>Edit the <code>PROJECT</code> object at the top of <code>public/progress.html</code> to update this page. A Game by RTE.</footer>
+`;
+</script>
+</body>
+</html>
