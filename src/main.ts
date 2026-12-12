@@ -49,6 +49,7 @@ import { TITLE_BY_ID } from './sim/titles';
 import { Guide } from './ui/guide';
 import { playStory } from './ui/story';
 import { playCredits } from './ui/credits';
+import { weatherOn } from './sim/weather';
 import { STARTER_TICKS } from './ui/goals';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
@@ -870,7 +871,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, command, coop, get net() { return net; }, drive, ride, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, command, weatherOn, coop, get net() { return net; }, drive, ride, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

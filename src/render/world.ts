@@ -28,6 +28,8 @@ import { Sky } from './sky';
 import { Terrain } from './terrain';
 import { Fields3D } from './fields3d';
 import { Props3D } from './props3d';
+import { Weather3D } from './weather3d';
+import { applyLook, lookOf } from './seasonlook';
 import { Particles3D, type ExtraPoint } from './particles3d';
 import { ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { surfaceAt } from '../sim/physics';
@@ -87,6 +89,7 @@ export class WorldRenderer {
   private terrain: Terrain;
   private fields: Fields3D;
   private props: Props3D;
+  private weather: Weather3D;
   private particles: Particles3D;
   private keep: Keepsakes3D;
   private house: House3D;
@@ -147,6 +150,7 @@ export class WorldRenderer {
     this.terrain = new Terrain(this.scene);
     this.fields = new Fields3D(this.scene);
     this.props = new Props3D(this.scene, mobile);
+    this.weather = new Weather3D(this.scene, mobile);
     this.particles = new Particles3D(this.scene);
     this.keep = new Keepsakes3D(this.scene);
     this.house = new House3D(this.scene);
@@ -295,13 +299,18 @@ export class WorldRenderer {
     }
 
     // sky, light, fog
-    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9);
+    const look = lookOf(s.farmId, s.clock.day, s.clock.minute);
+    applyLook(look);
+    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9, look);
     const day = this.sky.state;
     this.renderer.toneMappingExposure = day.exposure;
     (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
     this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
     if (this.chase !== null) { this.sky.fog.near = 120; this.sky.fog.far = CHASE_FAR - 20; }
     else { this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700; }
+    // weather (M14): fog closes in; rain and snow shorten the view a little
+    { const k = 1 - 0.8 * look.fog - 0.25 * Math.max(look.rain, look.snowfall); this.sky.fog.near *= Math.max(0.12, k * k); this.sky.fog.far *= Math.max(0.25, k); }
+    this.weather.update(t, look.rain, look.snowfall, cam.x, cam.y, this.chase !== null ? 60 : cam.dist, this.renderer.getPixelRatio());
     this.terrain.update(t, day);
     if (this.chase !== null) {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner

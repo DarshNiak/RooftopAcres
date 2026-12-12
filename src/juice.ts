@@ -9,6 +9,7 @@ import { toolWorking } from './sim/manual';
 import { sfx } from './audio/sfx';
 import { updateEngines, type EngineInput, type Layer } from './audio/engines';
 import { updateAmbience } from './audio/ambience';
+import { lookOf } from './render/seasonlook';
 import { setMusicContext, setMusicMode } from './audio/music';
 import type { SimEvent } from './sim/events';
 import type { GameState } from './sim/state';
@@ -283,7 +284,7 @@ export class Juice {
 
     // ambience + music context
     const minute = s.clock.minute;
-    updateAmbience(minute, true);
+    updateAmbience(minute, true, lookOf(s.farmId, s.clock.day, minute).rain);
     const night = minute < 330 || minute > 1200;
     setMusicContext(Math.floor(((s.clock.day - 1) % 24) / 6), night, s.jobs.length > 0);
   }

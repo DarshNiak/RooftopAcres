@@ -1,8 +1,9 @@
-// Ambience (§24.4): wind bed always; birdsong by day; crickets and the odd owl at night.
+// Ambience (§24.4): wind bed always; birdsong by day; crickets and the odd owl at night;
+// rain on rainy days (M14), with fewer birds.
 import { bus, ctx, noiseLoop, out, tone } from './core';
 import { sfx } from './sfx';
 
-let wind: GainNode | null = null, crickets: GainNode | null = null;
+let wind: GainNode | null = null, crickets: GainNode | null = null, rainG: GainNode | null = null;
 let nextBird = 0, nextOwl = 0, nextCow = 0;
 
 function start() {
@@ -16,6 +17,15 @@ function start() {
   swell.connect(sg); sg.connect(base.gain);
   src.connect(lp); lp.connect(base); base.connect(wind); wind.connect(bus.ambience);
   src.start(); swell.start();
+  // rain: white noise, band-passed hiss plus a soft low patter
+  {
+    const r = noiseLoop(false)!, hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2400; hp.Q.value = 0.6;
+    const lo = c.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 700;
+    const hg = c.createGain(); hg.gain.value = 0.32; const lg = c.createGain(); lg.gain.value = 0.25;
+    rainG = c.createGain(); rainG.gain.value = 0.0001;
+    r.connect(hp); hp.connect(hg); hg.connect(rainG); r.connect(lo); lo.connect(lg); lg.connect(rainG); rainG.connect(bus.ambience);
+    r.start();
+  }
   // crickets: two pulsing 4.2 kHz voices
   crickets = c.createGain(); crickets.gain.value = 0.0001; crickets.connect(bus.ambience);
   for (const [f, rate] of [[4200, 12], [4350, 13.5]]) {
@@ -28,16 +38,18 @@ function start() {
   }
 }
 
-/** minute: time of day; active: the farm screen is showing. */
-export function updateAmbience(minute: number, active: boolean) {
+/** minute: time of day; active: the farm screen is showing; rain 0..1. */
+export function updateAmbience(minute: number, active: boolean, rain = 0) {
   if (!ctx) return;
   if (!wind) start();
   const t = ctx.currentTime;
   const night = minute < 330 || minute > 1200;
   const day = minute > 360 && minute < 1140;
   wind!.gain.setTargetAtTime(active ? (night ? 0.5 : 0.8) : 0.0001, t, 1.5);
-  crickets!.gain.setTargetAtTime(active && night ? 1 : 0.0001, t, 2);
+  crickets!.gain.setTargetAtTime(active && night && rain < 0.3 ? 1 : 0.0001, t, 2);
+  rainG!.gain.setTargetAtTime(active && rain > 0.02 ? 0.15 + rain * 0.85 : 0.0001, t, 2.5);
   if (!active) return;
+  if (day && t > nextBird && rain > 0.3) nextBird = t + 6;
   if (day && t > nextBird) { nextBird = t + 2 + Math.random() * 4; sfx('bird', { gain: 0.35 + Math.random() * 0.3, pan: Math.random() * 1.6 - 0.8, gap: 1 }); }
   if (day && t > nextCow) { nextCow = t + 40 + Math.random() * 60; if (nextCow - t < 100 && Math.random() < 0.5) sfx('cow', { gain: 0.18, pan: Math.random() - 0.5, gap: 10 }); }
   if (night && t > nextOwl) {
