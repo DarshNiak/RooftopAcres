@@ -6,7 +6,7 @@ const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kac
 
 export type SfxName = 'click' | 'tab' | 'open_card' | 'close_card' | 'coin' | 'kaching' | 'plink' | 'chime' | 'fanfare' | 'thunk'
   | 'clank' | 'stamp' | 'horn' | 'cash_register' | 'poof' | 'sparkle' | 'pour_stop' | 'error' | 'level_up' | 'photo'
-  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full';
+  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full' | 'step';
 
 export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = {}) {
   if (!ctx) return;
@@ -35,6 +35,7 @@ export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = 
     case 'stamp': noise(o, 0.08, 0.3, 800, 0.7, 0, 'lowpass'); tone(o, 140, 0.1, 'sine', 0.25); break;
     case 'horn': for (const f of [349, 440]) { const n = ctx.createBiquadFilter(); n.type = 'lowpass'; n.frequency.value = 1800; n.connect(o); tone(n, f, 0.42, 'square', 0.06, 0, 0, 0.02); } break;
     case 'cash_register': for (const f of [523, 1377, 2411]) tone(o, f, 0.12, 'triangle', 0.06); tone(o, 2637, 0.3, 'sine', 0.1, 0.08); break;
+    case 'step': noise(o, 0.05, 0.16, 420 * r, 0.9, 0, 'lowpass'); tone(o, 95 * r, 0.05, 'sine', 0.08, 0, 70); break;
     case 'poof': noise(o, 0.3, 0.2, 2000, 0.8, 0, 'lowpass', 300); break;
     case 'sparkle': for (let i = 0; i < 5; i++) tone(o, 2000 + Math.random() * 2000, 0.05, 'sine', 0.05, i * 0.06); break;
     case 'pour_stop': noise(o, 0.25, 0.1, 1200, 0.7, 0, 'lowpass', 300, true); break;

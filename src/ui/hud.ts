@@ -795,12 +795,12 @@ export class Hud {
     const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
-        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
+        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${toggle('walk', '🧑‍🌾 Walk around (your farmer on foot, with a joystick)')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
       </div>
       <h3>🎡 Steering wheel turn</h3>
       <p class="hint">How far you turn the on-screen wheel from one side to the other. 720° is like a real tractor: precise, but you turn it a lot. Smaller turns are quicker. Only affects this device.</p>

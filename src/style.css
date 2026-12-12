@@ -797,3 +797,32 @@ html.ios-full .credits { bottom: auto; height: var(--app-h); }
 .cclose { position: absolute; top: calc(12px + var(--safe-t)); right: calc(12px + var(--safe-r)); z-index: 4; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; background: rgba(255,255,255,.18); color: #fff; border: none; font-size: 18px; }
 .credits.dawn .cclose { background: rgba(61,48,34,.18); color: #3D3022; }
 .chint { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); z-index: 4; text-align: center; font-size: 12px; opacity: .55; }
+
+/* ---- walk mode (src/walk): joystick bottom left, Jump / Get in bottom right */
+.walkui { position: absolute; inset: 0; pointer-events: none; }
+.walkui[hidden] { display: none; }
+.wstick { position: absolute; left: calc(18px + var(--safe-l)); bottom: calc(96px + var(--safe-b)); width: 120px; height: 120px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,250,240,.28), rgba(255,250,240,.12)); border: 2px solid rgba(255,250,240,.55);
+  box-shadow: 0 2px 10px rgba(40,30,20,.18); pointer-events: auto; touch-action: none; }
+.wstick.on { background: radial-gradient(circle, rgba(255,250,240,.4), rgba(255,250,240,.18)); }
+.wknob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+  background: linear-gradient(#FFF8EA, #EADBC0); box-shadow: 0 3px 8px rgba(40,30,20,.3); transition: transform 120ms ease-out; }
+.wstick.on .wknob { transition: none; }
+.wbtn { position: absolute; pointer-events: auto; touch-action: none; border: none; border-radius: 50%; width: 64px; height: 64px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; color: #5B4632;
+  background: linear-gradient(#FFF8EA, #EADBC0); box-shadow: 0 3px 10px rgba(40,30,20,.28); }
+.wbtn b { font-size: 22px; line-height: 1; }
+.wbtn small { font-size: 10px; font-weight: 700; }
+.wbtn:active { transform: scale(.92); }
+.wjump { right: calc(62px + var(--safe-r)); bottom: calc(100px + var(--safe-b)); }
+.wgetin { right: calc(62px + var(--safe-r)); bottom: calc(176px + var(--safe-b)); width: 72px; height: 72px;
+  background: linear-gradient(#FFE08A, #F2B632); color: #5B3A0A; animation: wpulse 1.2s ease-in-out infinite; }
+.wgetin[hidden] { display: none; }
+@keyframes wpulse { 50% { transform: scale(1.07); } }
+body:not(.portrait) .wstick { left: calc(112px + var(--safe-l)); bottom: calc(16px + var(--safe-b)); }
+body:not(.portrait) .wjump { bottom: calc(18px + var(--safe-b)); }
+body:not(.portrait) .wgetin { bottom: calc(92px + var(--safe-b)); }
+/* a card or panel open: the controls step back */
+body:has(.card.open) .walkui, body:has(.panel) .walkui { opacity: 0; pointer-events: none; }
+body:has(.card.open) .walkui *, body:has(.panel) .walkui * { pointer-events: none; }
+body:not(.touch) .wstick, body:not(.touch) .wjump { display: none; }
