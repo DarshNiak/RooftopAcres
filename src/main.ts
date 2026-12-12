@@ -45,6 +45,9 @@ import { addPhoto, makeAlbum, manualToday, MAX_MANUAL_PER_DAY, type Photo } from
 import { DriveUI } from './ui/drive';
 import { RideUI } from './ui/ride';
 import { TITLE_BY_ID } from './sim/titles';
+import { Guide } from './ui/guide';
+import { playStory } from './ui/story';
+import { STARTER_TICKS } from './ui/goals';
 
 // ---- every button clicks (§23 "Every button: press-in spring + soft tick + haptic")
 document.addEventListener('pointerdown', e => {
@@ -370,6 +373,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     command: c => command(c).then(r => { if (r) { sfx('error'); haptic(30); } return r; }),
     team: () => coop.openTeam(),
     farmers: () => coop.openOnline(),
+    guide: () => guide.restart(),
+    story: () => void playStory(document.body, state.name),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
     ride: id => void enterRide(id),
@@ -652,6 +657,12 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     world.dirty = true;
     if (v?.drive?.by === me) await command({ type: 'exitDrive', by: me, vehicle: id });
   }
+  // ---- Grandpa Ike's guide + the story (M13 step 3): new farms (or a friend's farm in its first minutes)
+  const guideOn = TEST_MODE ? new URLSearchParams(location.search).has('guide') : true;
+  const guide = new Guide(getState, () => world.cam, state.farmId, me, hud.root, guideOn && (!!opts.fresh || state.tick < STARTER_TICKS), (x, y) => { world.follow = null; world.cam.x = x; world.cam.y = y; world.dirty = true; });
+  coop.pill.addEventListener('click', () => guide.flag('friends'));
+  if (opts.fresh && !TEST_MODE && guide.active) void playStory(document.body, state.name).then(() => guide.resume());
+  else setTimeout(() => guide.resume(), 1200);
   const juice = new Juice(world, hud, getState, me);
 
   function select(num: number | null) {
@@ -663,6 +674,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   function selectVehicle(id: number) {
     world.selectedField = null;
     world.selectedVehicle = id;
+    guide.flag('tractor');
     hud.showVehicle(state.vehicles.find(v => v.id === id) ?? null);
     world.dirty = true;
   }
@@ -804,6 +816,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       input.update(dt);
       drive.update(dt);
       ride.update();
+      guide.update();
       replay?.update(dt);
       if (world.dirty) world.render();
     }
