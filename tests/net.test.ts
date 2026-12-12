@@ -4,7 +4,7 @@ import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
 import { MemoryHub } from '../src/net/transport';
-import { claimWins, footOk, GuestSession, HostSession, NET_VERSION, PEER_SILENT_MS, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
+import { CLAIM_TICKS, claimWins, footOk, GuestSession, HostSession, NET_VERSION, newerBuild, PEER_SILENT_MS, UPDATE, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
 import type { Vehicle } from '../src/sim/state';
@@ -273,6 +273,72 @@ describe('lockstep co-op (§18.1)', () => {
       for (let i = 0; i < 20; i++) { clock += 100; await run(p, 1); }
       expect(p.hs().presence.notes.filter(n => n.text === 'once').length).toBe(1);
     } finally { spy.mockRestore(); }
+  });
+
+  it('phones on different versions of the game are not let onto one farm (and the older one is told to update)', async () => {
+    expect(newerBuild('0.39.10', '0.39.9')).toBe(true);
+    expect(newerBuild('0.39.6', '0.39.7')).toBe(false);
+    expect(newerBuild('0.39.6', undefined)).toBe(true);
+    const tryJoin = async (hostBuild: string, guestBuild: string) => {
+      const hub = new MemoryHub();
+      let hs = farm();
+      const host = new HostSession(hub.join(), simOf(() => hs, x => { hs = x; }), OWNER, { admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [] }) }, 'ABCDE', { build: hostBuild });
+      const got: string[] = [];
+      let gs: GameState | null = null;
+      const guest = new GuestSession(hub.join(), null, FRIEND, { ...hello(hs), build: guestBuild }, { start: x => { gs = x; got.push('start'); }, denied: r => got.push(r), hostLost: () => {} }, 'ABCDE');
+      guest.attach(simOf(() => gs!, x => { gs = x; }));
+      for (let i = 0; i < 5; i++) { host.tick(); hub.flush(); await Promise.resolve(); hub.flush(); }
+      return got;
+    };
+    const old = await tryJoin('0.39.7', '0.39.6');
+    expect(old).toHaveLength(1);
+    expect(old[0].startsWith(UPDATE)).toBe(true);
+    expect(old[0]).toContain('newer (v0.39.7)');
+    const newer = await tryJoin('0.39.6', '0.39.7');
+    expect(newer[0].startsWith(UPDATE)).toBe(false);
+    expect(newer[0]).toContain(`Ask ${OWNER} to refresh`);
+    expect(await tryJoin('0.39.7', '0.39.7')).toEqual(['start']);
+  });
+
+  it('two phones that both ended up running the farm (their first "I run it" got lost) find each other within seconds', () => {
+    const hub = new MemoryHub();
+    hub.lose = (m: any) => m.k === 'host';
+    let a = farm(), b = farm();
+    const yielded: string[] = [];
+    const hooks = (who: string) => ({ admit: async () => null, saveInfo: () => ({ rev: 1, lineage: [] as [number, string][] }), yield: () => yielded.push(who) });
+    const A = new HostSession(hub.join(), simOf(() => a, x => { a = x; }), OWNER, hooks(OWNER), 'ABCDE');
+    const B = new HostSession(hub.join(), simOf(() => b, x => { b = x; }), FRIEND, hooks(FRIEND), 'ABCDE');
+    hub.flush();
+    expect(yielded).toEqual([]);
+    // the link recovers: the next "I run this farm" gets through and one of them hands over
+    hub.lose = undefined;
+    for (let i = 0; i < CLAIM_TICKS + 1 && !yielded.length; i++) { A.tick(); B.tick(); hub.flush(); }
+    // only one of them hands over (it reloads and joins the other)
+    expect(new Set(yielded).size).toBe(1);
+  });
+
+  it('the host asks about a joining farmer once, however many times they say hello meanwhile', async () => {
+    const hub = new MemoryHub();
+    let hs = farm();
+    let asked = 0, answer: (r: string | null) => void = () => {};
+    const host = new HostSession(hub.join(), simOf(() => hs, x => { hs = x; }), OWNER, {
+      admit: () => { asked++; return new Promise(r => { answer = r; }); }, saveInfo: () => ({ rev: 1, lineage: [] }),
+    }, 'ABCDE');
+    const t = hub.join();
+    for (let i = 0; i < 4; i++) { t.send(hello(hs)); hub.flush(); await Promise.resolve(); }
+    expect(asked).toBe(1);
+    answer(null);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(host.users).toContain(FRIEND);
+  });
+
+  it('the farm check (hash) notices a copy where someone else sits in a cab', () => {
+    const s = farm(), t = structuredClone(s);
+    const v = t.vehicles.find(v => v.model === 't_rusty')!;
+    v.drive = { by: OWNER, steer: 0, throttle: 0 };
+    expect(hashState(t)).not.toBe(hashState(s));
+    const u = structuredClone(s); u.online = [OWNER, FRIEND];
+    expect(hashState(u)).not.toBe(hashState(s));
   });
 
   it('a new host (after a hand-over) frees the old host’s cab at once', () => {

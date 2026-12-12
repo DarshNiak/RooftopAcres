@@ -10,7 +10,12 @@ export function hashState(s: GameState): number {
     h ^= 0x7c; h = Math.imul(h, 0x01000193);
   };
   add(s.tick); add(s.money); add(s.clock.day); add(s.clock.minute);
-  for (const v of s.vehicles) { add(v.id); add(v.pos.x); add(v.pos.y); add(v.dir.x * 1000); add(v.dir.y * 1000); add(v.speed); add(v.pathIdx); }
+  for (const v of s.vehicles) {
+    add(v.id); add(v.pos.x); add(v.pos.y); add(v.dir.x * 1000); add(v.dir.y * 1000); add(v.speed); add(v.pathIdx);
+    // who sits in it and whether it's broken: a copy that differs here locks a cab on one phone only
+    add(v.drive?.by ?? '-'); add(v.rider ?? '-'); add(v.wreck?.tick ?? -1); add(v.engineOut?.tick ?? -1);
+  }
+  add((s.online ?? []).join(','));
   for (const f of s.fields) { add(f.id); add(f.state); add(f.crop ?? '-'); add(f.growth * 1000); }
   for (const j of s.jobs) { add(j.id); add(j.phase); add(j.covered); }
   return h >>> 0;

@@ -14,7 +14,9 @@ self.addEventListener('fetch', e => {
       if (hit) return hit;
     }
     try {
-      const res = await fetch(req);
+      // the page itself is asked of the server every time (not a copy the browser kept for minutes), so a refresh
+      // really loads a new version — friends on a farm must all run the same one
+      const res = isPage ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req);
       if (res.ok) cache.put(req, res.clone());
       return res;
     } catch (err) {
