@@ -32,6 +32,8 @@ export interface WalkHooks {
 /** Running into a friend faster than this (closing speed, m/s) knocks you both apart. */
 export const BONK_SPEED = 3.2;
 const BONK_COOLDOWN = 2.5;
+/** A machine moving faster than this (m/s, about a brisk walk) knocks a farmer apart. */
+export const MACHINE_KNOCK = 1.6;
 
 export class WalkMode {
   readonly walker: Walker;
@@ -79,7 +81,11 @@ export class WalkMode {
     for (const v of this.state().vehicles) {
       if (Math.abs(v.pos.x - x) > 14 || Math.abs(v.pos.y - y) > 14) continue;
       const p = this.world.pose(v);
-      for (const c of bodyCircles(v.model, p.pos, p.dir)) { const dx = c.x - x, dy = c.y - y, rr = c.r + r; if (dx * dx + dy * dy < rr * rr) return true; }
+      for (const c of bodyCircles(v.model, p.pos, p.dir)) {
+        const dx = c.x - x, dy = c.y - y, rr = c.r + r, d2 = dx * dx + dy * dy;
+        // solid — but if a machine has rolled onto you, you can still step out of it
+        if (d2 < rr * rr && (!this.walker || d2 < (c.x - this.walker.x) ** 2 + (c.y - this.walker.y) ** 2)) return true;
+      }
     }
     return false;
   };
@@ -140,6 +146,8 @@ export class WalkMode {
   /** Knocked to bits: everything flies off along (vx, vy) and clicks back together a second later. */
   knockedApart(vx: number, vy: number, loud = 1) {
     if (!this.on || this.hooks.busy() || this.clock - this.lastBonk < BONK_COOLDOWN) return false;
+    const w = this.walker;
+    this.farmer.root.position.set(w.x, heightAt(w.x, w.y) + w.z, w.y);  // fly apart from exactly where you stand
     if (!this.farmer.breakApart(vx, vy)) return false;
     this.lastBonk = this.clock;
     this.knocks++; this.knock = [vx, vy];
@@ -159,6 +167,30 @@ export class WalkMode {
     this.sendT = 0; this.sentVis = +vis;
     const r2 = (n: number) => Math.round(n * 100) / 100;
     this.hooks.send({ k: 'walk', by: this.me, p: [r2(w.x), r2(w.y), r2(w.z), r2(w.face), r2(w.vx), r2(w.vy), +vis, this.knocks, r2(this.knock[0]), r2(this.knock[1])] });
+  }
+
+  /** A machine driving into you faster than a brisk walk knocks you to bits, flung along its way. */
+  private hitByMachines() {
+    const w = this.walker;
+    if (w.z > 1.2) return;                                                 // jumped clean over… well, nearly
+    for (const v of this.state().vehicles) {
+      if (Math.abs(v.speed) < MACHINE_KNOCK || Math.abs(v.pos.x - w.x) > 14 || Math.abs(v.pos.y - w.y) > 14) continue;
+      const p = this.world.pose(v);
+      for (const c of bodyCircles(v.model, p.pos, p.dir)) {
+        const dx = w.x - c.x, dy = w.y - c.y, d = Math.hypot(dx, dy);
+        if (d > c.r + 0.36 + 0.12) continue;
+        // only if it's coming at you (not just you walking into its side)
+        const vx = p.dir.x * v.speed, vy = p.dir.y * v.speed;
+        if (d > 1e-3 && (vx * dx + vy * dy) / d < MACHINE_KNOCK * 0.5) continue;
+        const nx = d > 1e-3 ? dx / d : -p.dir.y, ny = d > 1e-3 ? dy / d : p.dir.x;
+        const hit = Math.abs(v.speed);
+        if (this.knockedApart(vx * 0.9 + nx * (1.5 + hit * 0.25), vy * 0.9 + ny * (1.5 + hit * 0.25))) {
+          sfx('thunk', { gain: 0.7, gap: 0.1 });
+          for (let i = 0; i < 8; i++) this.world.fx.spawn('dust', w.x, w.y, 0.6, { size: 0.5, vx: vx * 0.3 + (Math.random() - 0.5) * 3, vy: vy * 0.3 + (Math.random() - 0.5) * 3, vz: 1.5, c: '#E8D9B8' });
+        }
+        return;
+      }
+    }
   }
 
   /** Run into a friend hard and you both fly to bits. */
@@ -207,6 +239,8 @@ export class WalkMode {
     const [ix, iy] = stickToWorld(sx, sy, az);
     const w = this.walker;
     if (this.stick.takeJump()) { this.attach(); if (w.jump()) sfx('whoosh', { gain: 0.25, gap: 0.2 }); }
+    this.hitByMachines();
+    if (this.farmer.broken) return;
     this.bumps();                                                          // before the step: a hard run-in stops you dead
     if (this.farmer.broken) return;
     w.step(dt, ix, iy, this.blocked);
