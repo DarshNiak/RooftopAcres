@@ -3,7 +3,7 @@
 // swing wide and overshoot, legs that blur when running, a forward lean when sprinting and a lean into
 // turns, a wobble when you stop dead, and when left alone a breathing bob, a look round and a stretch.
 // About 2.5k triangles in nine small meshes.
-import { BoxGeometry, CapsuleGeometry, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry, type BufferGeometry } from 'three';
+import { BoxGeometry, CapsuleGeometry, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { colored } from '../render/props3d';
 import { RUN_SPEED } from './walker';
@@ -36,6 +36,11 @@ class Spring {
   to(target: number, dt: number) { this.v += (this.k * (target - this.x) - this.c * this.v) * dt; this.x += this.v * dt; return this.x; }
 }
 
+/** Falling apart like a wooden doll: how long the bits fly and lie there, then how long they take to click back. */
+export const SCATTER_S = 1.25, REJOIN_S = 0.55;
+const easeBack = (u: number) => { const c = 1.9; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); };
+interface Piece { o: Object3D; parent: Object3D; pos: Vector3; quat: Quaternion; scale: Vector3; v: Vector3; w: Vector3; r: number; from?: { pos: Vector3; quat: Quaternion } }
+
 const SKIN = '#F2C9A0', DENIM = '#3F6EA8', BOOT = '#5A3B26', EYE = '#2A2320';
 
 export class Farmer3D {
@@ -54,6 +59,13 @@ export class Farmer3D {
   private lookAt = 0; private nextLook = 3; private stretchT = -1; private nextStretch = 12; private idleFor = 0;
   /** called on every footfall (for dust and step sounds): strength 0..1 */
   onStep: ((strength: number) => void) | null = null;
+  /** a flying bit hits the ground (strength 0..1), and the moment it all clicks back together */
+  onClonk: ((strength: number) => void) | null = null;
+  onRejoin: (() => void) | null = null;
+  /** where (world x, y) the bits are flying back together: the farmer stands there afterwards */
+  rejoinAt: ((x: number, y: number) => void) | null = null;
+  private pieces: Piece[] = [];
+  private brokeT = -1; private face = 0;
 
   constructor(colour: string) {
     const col = new Color(colour), hsl = { h: 0, s: 0, l: 0 }; col.getHSL(hsl);
@@ -92,12 +104,94 @@ export class Farmer3D {
       g.add(leg, boot); this.bob.add(g);
     }
     for (const g of [this.torso, this.head, this.armL, this.armR, this.legL, this.legR]) bake(g);
+    // the six bits a bump knocks apart (head and limbs first, so the torso goes without them)
+    for (const [o, r] of [[this.head, 0.27], [this.armL, 0.09], [this.armR, 0.09], [this.legL, 0.12], [this.legR, 0.12], [this.torso, 0.34]] as const)
+      this.pieces.push({ o, parent: o.parent!, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), v: new Vector3(), w: new Vector3(), r });
+  }
+
+  /** In bits right now (flying, lying there or clicking back): the player can't move. */
+  get broken() { return this.brokeT >= 0; }
+
+  /** Knocked apart: every bit flies off along (ix, iy) m/s (world x / y), spinning, with a bounce up. */
+  breakApart(ix: number, iy: number): boolean {
+    if (this.brokeT >= 0) return false;
+    this.brokeT = 0;
+    // drop the facing, so the root's axes are the world's (x east, z = world y): bits keep where they are
+    this.root.updateMatrixWorld(true);
+    const keep = this.pieces.map(p => p.o.matrixWorld.clone());
+    this.root.rotation.y = 0; this.bob.position.y = 0; this.bob.scale.set(1, 1, 1);
+    this.root.updateMatrixWorld(true);
+    this.pieces.forEach((p, i) => {
+      keep[i].decompose(p.o.position, p.o.quaternion, p.o.scale);
+      p.o.removeFromParent(); this.root.updateMatrixWorld(true);
+      // back into root space (root has no rotation now, only position)
+      p.o.position.sub(this.root.position);
+      this.root.add(p.o);
+      const sp = 0.6 + Math.random() * 0.7, up = 2.2 + Math.random() * 2.4;
+      p.v.set(ix * sp + (Math.random() - 0.5) * 2.4, up + (p.o === this.head ? 1.5 : 0), iy * sp + (Math.random() - 0.5) * 2.4);
+      p.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 18);
+      p.from = undefined;
+    });
+    return true;
+  }
+
+  private tumble(dt: number) {
+    this.brokeT += dt;
+    const t = this.brokeT;
+    if (t < SCATTER_S) {
+      for (const p of this.pieces) {
+        p.v.y -= 14 * dt;
+        p.o.position.addScaledVector(p.v, dt);
+        p.o.rotation.x += p.w.x * dt; p.o.rotation.y += p.w.y * dt; p.o.rotation.z += p.w.z * dt;
+        const floor = p.r * 0.7;
+        if (p.o.position.y < floor) {
+          p.o.position.y = floor;
+          if (p.v.y < -1.2) this.onClonk?.(Math.min(1, -p.v.y / 6));
+          p.v.y = -p.v.y * 0.38; p.v.x *= 0.62; p.v.z *= 0.62; p.w.multiplyScalar(0.55);
+        }
+      }
+      return;
+    }
+    // click back: each bit flies home along a little arc, overshooting into place
+    if (!this.pieces[0].from) {
+      // turn the root back to the way the farmer faced, keeping every bit where it lies, then hand each back to its parent
+      this.root.updateMatrixWorld(true);
+      const keep = this.pieces.map(p => p.o.matrixWorld.clone());
+      // the doll puts itself back together where its body landed
+      const body = this.pieces[this.pieces.length - 1].o.getWorldPosition(new Vector3());
+      this.root.position.x = body.x; this.root.position.z = body.z;
+      this.rejoinAt?.(body.x, body.z);
+      this.root.rotation.y = -this.face;
+      this.root.updateMatrixWorld(true);
+      const inv = this.root.matrixWorld.clone().invert();
+      this.pieces.forEach((p, i) => keep[i].premultiply(inv).decompose(p.o.position, p.o.quaternion, p.o.scale));
+      for (const p of this.pieces) {
+        this.root.updateMatrixWorld(true);
+        p.parent.attach(p.o);
+        p.from = { pos: p.o.position.clone(), quat: p.o.quaternion.clone() };
+      }
+    }
+    const u = Math.min(1, (t - SCATTER_S) / REJOIN_S), k = easeBack(u);
+    for (const p of this.pieces) {
+      p.o.position.lerpVectors(p.from!.pos, p.pos, k);
+      p.o.position.y += Math.sin(u * Math.PI) * 0.5;
+      p.o.quaternion.slerpQuaternions(p.from!.quat, p.quat, Math.min(1, u * 1.3));
+      p.o.scale.copy(p.scale);
+    }
+    if (u >= 1) {
+      for (const p of this.pieces) { p.o.position.copy(p.pos); p.o.quaternion.copy(p.quat); }
+      this.brokeT = -1;
+      this.squash.x = 0.7; this.squash.v = 4;                            // a happy little boing
+      this.onRejoin?.();
+    }
   }
 
   /** Place and animate: x/y on the ground, z height (jumping), facing, speed, turn rate. */
   update(dt: number, x: number, y: number, ground: number, z: number, face: number, speed: number, turn: number, airborne: boolean, landed: number) {
     dt = Math.min(dt, 0.05);
     this.t += dt;
+    if (this.brokeT >= 0) { this.tumble(dt); return; }
+    this.face = face;
     const s = Math.min(1, speed / RUN_SPEED), moving = speed > 0.25;
     this.root.position.set(x, ground + z, y);
     this.root.rotation.y = -face;
