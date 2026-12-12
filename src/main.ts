@@ -607,6 +607,21 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   // presence (§17): tell the farm who is here and what time it is, now and every minute
   void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() });
   const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() }); }, 60_000);
+  // idle on an online farm for 5 minutes: leave the session (saved), so friends or another window carry on
+  const IDLE_MS = Number(new URLSearchParams(location.search).get('idle')) || 5 * 60_000;
+  let lastInput = Date.now();
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+  const idleTimer = setInterval(() => {
+    if (stopped || movingOut || !net || Date.now() - lastInput < IDLE_MS) return;
+    clearInterval(idleTimer);
+    const mins = Math.round(IDLE_MS / 60_000);
+    void stopSaving().then(() => {
+      stopEngines(); setMusicMode('off');
+      const ld = showLoading(document.body, `💤 ${state.name}`, `You were idle for ${mins >= 1 ? `${mins} minute${mins === 1 ? '' : 's'}` : 'a while'}, so you left the farm. Everything is saved.`);
+      ld.el.style.zIndex = '9999';
+      ld.action('Back to the farm', () => location.reload());
+    });
+  }, Math.min(5000, IDLE_MS / 4));
   if (!opts.fresh && !guest) void command({ type: 'catchUp', by: me, awayMs: Math.max(0, Date.now() - from.wallClockSavedAt) });
   // ---- "While you were away…" (§17.1): the farm's own catch-up plus friends' news, with a
   // ghost replay of their driving when there is some. Shown once just after opening.
