@@ -587,6 +587,7 @@ export class GuestSession {
         const fresh = this.host !== from, sameHost = from === this.droppedBy;
         this.droppedBy = null;
         this.host = from;
+        if (this.otherHost?.id === from) this.otherHost = null;            // that's our host now, not another one
         this.hostUser = m.host;
         this.lastBundle = Date.now();
         this.stopProbe();

@@ -317,6 +317,15 @@ describe('lockstep co-op (§18.1)', () => {
     expect(new Set(yielded).size).toBe(1);
   });
 
+  it('a guest does not mistake its own host for another phone running the farm (so it takes over at once when the host leaves)', async () => {
+    const p = pair();
+    // the host says it runs the farm before its copy reaches the friend (as on a real network)
+    (p.host as unknown as { claim(): void }).claim();
+    await run(p, CLAIM_TICKS * 2 + 2);
+    expect(p.guest.connected).toBe(true);
+    expect(p.guest.hostNearby).toBe(false);
+  });
+
   it('the host asks about a joining farmer once, however many times they say hello meanwhile', async () => {
     const hub = new MemoryHub();
     let hs = farm();
