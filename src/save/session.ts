@@ -153,7 +153,7 @@ export interface ImportPlan { blob: SaveBlob; state: GameState; local: SaveBlob 
 export async function planImport(p: SaveProvider, blob: SaveBlob, user: string): Promise<ImportPlan | string> {
   const state = readState(blob);
   if (!state) return 'That farm file is damaged or from a newer version of the game';
-  if (!canAccess(state, user)) return `This farm belongs to ${state.owner} — ask them to add ${user} under ☰ → Farmers first`;
+  if (!canAccess(state, user)) return `This farm belongs to ${state.owner} — ask them to add ${user} under 🌐 Farmers first`;
   blob = { ...blob, lineage: lineageOf(blob), meta: blob.meta ?? metaOf(state, blob.revBy, blob.wallClockSavedAt) };
   let local: SaveBlob | null = null;
   try { local = await p.load(blob.farmId); } catch { /* treat as new */ }

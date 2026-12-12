@@ -173,7 +173,7 @@ export function journalSheet(state: () => GameState, me: string, act: SheetActio
           <button type="button" data-flower>🌼 A flower (free, one a day)</button>
           ${goods.length ? `<label>or <select name="good">${goods.map(g => `<option value="${g}">${GOODS[g].name} (${fmt(Math.floor(s.storage[g]!))} L)</option>`).join('')}</select></label>
           <label><input name="litres" type="number" min="1" step="100" value="500" inputmode="numeric"> L</label><button class="primary" type="submit">🎁 Wrap it</button>` : '<p class="hint">Goods in storage can be gifted too.</p>'}</form>`
-        : '<p class="note">Gifts are for the friends on this farm — add one under ☰ → Farmers.</p>'}
+        : '<p class="note">Gifts are for the friends on this farm — add one under 🌐 Farmers.</p>'}
         ${left.length ? `<h3>Waiting on the porch</h3><ul class="journal">${left.map(g => crate(g, false)).join('')}</ul>` : ''}`;
     }
     return `${head('📖 Farm journal', `${farmers.length} farmer${farmers.length > 1 ? 's' : ''} · who did what, notes and gifts`)}${tabs}${body}`;

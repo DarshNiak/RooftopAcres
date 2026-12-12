@@ -651,3 +651,11 @@ body.portrait .pv-slot { min-height: 170px; }
 
 /* weekly fun titles (M13 step 2) */
 .ftitle { display: inline-block; background: #FFF3C9; color: #7A5A12; border-radius: 10px; padding: 1px 7px; font-size: 12px; font-weight: 700; }
+
+/* farmers & play together (🌐): one sheet for the people on the farm */
+.farmlist li { flex-wrap: wrap; row-gap: 4px; }
+.farmlist .who2 { display: inline-flex; align-items: center; gap: 6px; }
+.farmlist .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.farmlist .minfo { flex: 1; margin-left: 4px; }
+.farmlist .macts { display: inline-flex; gap: 6px; }
+.addfarmer { margin-top: 4px; }

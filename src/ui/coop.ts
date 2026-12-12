@@ -7,7 +7,10 @@ import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { OP_NAME } from '../data/machines';
 import { fmt } from '../render/world';
 import { Panel, head } from './sheets';
-import { who } from './journal';
+import { who, ago } from './journal';
+import { avatar } from './menu';
+import { titleOf } from '../sim/titles';
+import { KEEPSAKES, KEEPSAKE_NAME, type Keepsake } from '../sim/presence';
 import { colourFor } from '../account/profiles';
 import {
   GOLD_TROPHIES, OPEN_FROM_DOW, ROLE_NAME, TEAM_NAME, bestSlot, onlineCount, quorum, teamLive, teamOpen, type TeamJob,
@@ -33,6 +36,8 @@ export interface CoopActions {
   toast(t: string): void;
   showField(num: number): void;
   follow(user: string): void;
+  /** the farmer list changed (refresh the top strip) */
+  farmersChanged(): void;
 }
 
 /** When a vote slot is, in local time: Thursday of the team week + day, 10:00 or 19:00. */
@@ -95,28 +100,48 @@ export class Coop {
     this.status.classList.toggle('open', !!text);
   }
 
-  // ---------------------------------------------------------------- online sheet
+  // ---------------------------------------------------------------- farmers & online sheet
+  /** What's typed in "add a friend" (kept when the sheet redraws because someone came online). */
+  private draft = ''; private err = '';
+  /** One place for the farm's people: who's on it (add / remove), who's online, the farm code, keepsakes. */
   openOnline() {
     this.panel?.close();
+    this.err = '';
     const html = () => {
-      const n = this.act.info(), s = this.state();
+      const n = this.act.info(), s = this.state(), p = s.presence;
       const farmers = [s.owner, ...s.members];
-      if (!n) return `${head('🌐 Play together', 'Friends on this farm can join you live')}
-        <p>Put the farm online and it gets its own 5-letter code for good. Friends who are farmers on it join with the code
-        (Rooftop Acres → <b>🤝 Join a friend</b>), and from then on the farm opens online for everyone: whoever comes along
-        joins whoever is already there — with or without you. Everyone drives their own machines, live.</p>
-        ${s.members.length ? `<p class="note">Farmers who can join: ${farmers.filter(f => f !== this.me).map(f => who(f, this.me)).join(', ')}</p>`
-          : `<p class="note">Only farmers on this farm can join. ${s.owner === this.me ? 'Add your friends under ☰ → Farmers first.' : ''}</p>`}
-        <div class="actions"><button class="primary big" data-open>🌐 Put the farm online</button></div>`;
-      const on = new Set(n.users);
-      return `${head(`🌐 ${esc(s.name)} is online`, 'The farm’s code — it stays the same')}
-        <p class="netcode">${n.code.split('').map(c => `<b>${c}</b>`).join('')}</p>
-        <p class="note">Farmers join with this code (Rooftop Acres → <b>🤝 Join a friend</b>), or just open the farm. The farm stays up
-        while anyone is on it: when someone leaves, the next farmer’s phone keeps it running. When nobody is on it, it opens
-        with whoever comes next — and catches up on the time it sat.</p>
-        <ul class="online">${farmers.map(f => `<li class="${on.has(f) ? 'on' : ''}"><span class="dot" style="background:${on.has(f) ? '#3FAF5A' : '#bbb'}"></span>${who(f, this.me, true)}${f === n.host && on.size > 1 ? ' <small>· runs the farm</small>' : ''}${on.has(f) ? (f !== this.me ? ` <button data-follow="${esc(f)}">🎥</button>` : '') : ' <small>· away</small>'}</li>`).join('')}</ul>
-        <div class="actions"><button data-share>📤 Share code</button><button data-close>🚪 Leave farm</button></div>
-        ${s.owner === this.me ? '<p class="note"><button class="small ghost" data-offline>Take the farm offline…</button></p>' : ''}`;
+      const owner = s.owner === this.me;
+      const on = new Set(n?.users ?? []);
+      const row = (f: string) => {
+        const ti = titleOf(s, f), k = p?.keepsakes[f], played = p?.played[f];
+        const here = on.has(f);
+        const when = here ? (f === n?.host && on.size > 1 ? 'online · runs the farm' : 'online now')
+          : played ? (Date.now() - played < DAY_MS ? 'played today' : `played ${ago(played)}`) : f === this.me ? '' : 'not played yet';
+        return `<li class="${here ? 'on' : ''}">
+          <span class="who2">${n ? `<span class="dot" style="background:${here ? '#3FAF5A' : '#bbb'}"></span>` : ''}${avatar(f, f === this.me ? 'You' : f)}${f === s.owner ? ' <span class="tag">👑</span>' : ''}</span>
+          <span class="minfo">${ti ? `<span class="ftitle">${ti.icon} ${ti.name}</span> ` : ''}${k ? KEEPSAKE_NAME[k].split(' ')[0] : ''}${when ? ` <small>${when}</small>` : ''}</span>
+          <span class="macts">${here && f !== this.me ? `<button type="button" class="small" data-follow="${esc(f)}" aria-label="Follow ${esc(f)}">🎥</button>` : ''}${owner && f !== s.owner ? `<button type="button" class="ghost small" data-remove="${esc(f)}">Remove</button>` : ''}</span>
+        </li>`;
+      };
+      const mine = p?.keepsakes[this.me];
+      return `${head(n ? `🌐 ${esc(s.name)} is online` : '👥 Farmers & playing together', n ? `${on.size} of ${farmers.length} farmers here now` : 'Who can open this farm, and how to play live')}
+        <h3>👥 Farmers on this farm</h3>
+        <ul class="members farmlist">${farmers.map(row).join('')}</ul>
+        ${owner ? `<form class="form inline addfarmer" autocomplete="off">
+          <input name="user" maxlength="16" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Friend's username" value="${esc(this.draft)}">
+          <button class="primary" type="submit">Add</button>
+        </form><p class="err">${esc(this.err)}</p>` : `<p class="hint">Only the owner (${esc(s.owner)}) can add farmers.</p>`}
+        ${n ? `<h3>🔑 The farm’s code</h3>
+          <p class="netcode">${n.code.split('').map(c => `<b>${c}</b>`).join('')}</p>
+          <p class="note">Farmers join with this code (Rooftop Acres → <b>🤝 Join a friend</b>), or just open the farm. It stays up while anyone is on it; when nobody is, it opens with whoever comes next and catches up on the time it sat.</p>
+          <div class="actions"><button data-share>📤 Share code</button><button data-close>🚪 Leave farm</button></div>
+          ${owner ? '<p class="note"><button class="small ghost" data-offline>Take the farm offline…</button></p>' : ''}`
+        : `<h3>🌐 Play together live</h3>
+          <p class="note">Put the farm online and it gets its own 5-letter code for good. ${farmers.length > 1 ? 'The farmers above' : 'Farmers you add above'} join with it (Rooftop Acres → <b>🤝 Join a friend</b>); from then on the farm opens online for everyone, with or without you. Everyone drives their own machines, live.</p>
+          <div class="actions"><button class="primary big" data-open>🌐 Put the farm online</button></div>`}
+        <p class="hint">🏅 Every Monday the journal hands out fun titles for last week — one each, never a ranking. Everyone who played gets at least a 🌻.</p>
+        <h3>🏡 Your keepsake on the porch</h3><p class="hint">Something of yours by the farmhouse door — it glows on days you play.</p>
+        <div class="keeps">${KEEPSAKES.map(k => `<button type="button" class="chip ${mine === k ? 'on' : ''}" data-keep="${k}">${KEEPSAKE_NAME[k]}</button>`).join('')}</div>`;
     };
     this.panel = new Panel(html, el => {
       el.querySelector('[data-open]')?.addEventListener('click', async () => {
@@ -135,6 +160,30 @@ export class Coop {
         else void navigator.clipboard?.writeText(text).then(() => this.act.toast('Code copied 📋'), () => this.act.toast(`Code: ${n.code}`));
       });
       el.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.panel?.close(); this.act.follow(b.dataset.follow!); }));
+      el.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+        const user = b.dataset.remove!;
+        if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Remove ${user}?`; b.classList.add('warn'); return; }
+        const r = await this.act.command({ type: 'removeMember', by: this.me, user });
+        this.err = r ?? '';
+        if (!r) this.act.toast(`${user} can no longer open this farm`);
+        this.act.farmersChanged(); this.panel?.refresh(true);
+      }));
+      const form = el.querySelector<HTMLFormElement>('form.addfarmer');
+      const input = form?.querySelector('input');
+      input?.addEventListener('input', () => { this.draft = input.value; });
+      form?.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const user = (input?.value ?? '').trim().toLowerCase();
+        const r = await this.act.command({ type: 'addMember', by: this.me, user });
+        this.err = r ?? '';
+        if (!r) { this.draft = ''; this.act.toast(`${user} can now join this farm 🤝`); }
+        this.act.farmersChanged(); this.panel?.refresh(true);
+      });
+      el.querySelectorAll<HTMLButtonElement>('[data-keep]').forEach(b => b.addEventListener('click', async () => {
+        const r = await this.act.command({ type: 'keepsake', by: this.me, item: b.dataset.keep! });
+        if (r) this.act.toast(r); else this.act.toast(`${KEEPSAKE_NAME[b.dataset.keep as Keepsake]} is on the porch 🏡`);
+        this.panel?.refresh(true);
+      }));
     }, () => { this.panel = null; });
     this.parent.append(this.panel.root);
   }
@@ -161,7 +210,7 @@ export class Coop {
       const storeLeft = Math.max(0, t.store - t.stored) + (t.kind === 'contract' ? Math.max(0, t.target - t.got) : 0);
       return `${head(`${info.icon} ${info.name}`, status)}
         <p>${info.blurb}</p>
-        ${farmers.length < 2 ? '<p class="note">Team jobs need friends: add them under ☰ → Farmers, then open the farm to them.</p>' : ''}
+        ${farmers.length < 2 ? '<p class="note">Team jobs need friends: add them under 🌐, then put the farm online.</p>' : ''}
         ${parcels.length ? `<h3>Team fields</h3><ul class="teamfields">${parcels.map(f => `<li><button data-field="${f.num}">🤝 Field ${f.num}</button> <span>${(f.rect.w * f.rect.h / 10000).toFixed(2)} ha · ${f.state.toLowerCase().replace('_', ' ')}${f.crop ? ' · ' + esc(f.crop) : ''}</span></li>`).join('')}</ul>
           <p class="note">${t.prep.length ? `<b>Prep (any time, alone is fine):</b> ${t.prep.map(k => OP_NAME[k].toLowerCase()).join(', ')}. ` : ''}${t.finale ? `<b>Finale (together, Thu–Sun):</b> ${OP_NAME[t.finale].toLowerCase()} — by hand, each farmer on a machine. The co-op pays fuel and seed.` : ''}</p>` : ''}
         ${t.kind === 'contract' ? `<h3>Mill contract</h3><div class="weekgoal"><span class="bar"><span style="width:${Math.min(100, t.got / t.target * 100)}%"></span></span><small>${fmt(t.got)} / ${fmt(t.target)} L to Riverside Mill · trailer deliveries count while the team is online together</small></div>` : ''}

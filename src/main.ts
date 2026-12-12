@@ -367,6 +367,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
     command: c => command(c).then(r => { if (r) { sfx('error'); haptic(30); } return r; }),
     team: () => coop.openTeam(),
+    farmers: () => coop.openOnline(),
     follow: id => { world.follow = id; world.dirty = true; if (id !== null && world.cam.zoom < 0.9) world.cam.zoom = 1.1; },
     drive: id => void enterDrive(id),
     ride: id => void enterRide(id),
@@ -421,7 +422,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       admit: async h => {
         const s = state;
         if (h.user === me) return 'You are already on this farm in another window';
-        if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under ☰ → Farmers`;
+        if (!canAccess(s, h.user)) return `${h.user} isn’t on this farm yet — ${s.owner} can add them under 🌐 Farmers`;
         const known = s.netKeys?.[h.user];
         if (known && known !== h.key) return `That isn’t the PIN ${h.user} used on this farm before`;
         if (host.users.length >= 6) return 'This farm already has 6 farmers online';
@@ -514,6 +515,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     command: c => command(c),
     toast: t => hud.toast(t),
     showField: num => { const f = state.fields.find(f => f.num === num); if (f) { world.follow = null; world.cam.x = f.rect.x + f.rect.w / 2; world.cam.y = f.rect.y + f.rect.h / 2; world.cam.zoom = Math.max(world.cam.zoom, 0.8); select(num); } },
+    farmersChanged: () => hud.updateFarmers(),
     follow: user => {
       const v = state.vehicles.find(v => v.drive?.by === user) ?? state.vehicles.find(v => v.user === user);
       if (!v) { hud.toast(`${user} isn’t driving anything right now`); return; }
