@@ -139,9 +139,8 @@ function styled(o: Style): Prim[] {
     out.push(box(cx, 0, 0.78 * s, 1.0 * s, 1.0 * s, 0.1 * s, body),                       // platform
       box(cx - 0.12 * s, 0, 1.0 * s, 0.4 * s, 0.4 * s, 0.34 * s, '#3A3430'),              // seat
       box(cx - 0.3 * s, 0, 1.2 * s, 0.08 * s, 0.4 * s, 0.4 * s, '#3A3430'),
-      rod(cx + 0.32 * s, 0, 1.22 * s, 0.03 * s, 0.5 * s, BLACK, 'z'), rod(cx + 0.32 * s, 0, 1.5 * s, 0.17 * s, 0.03 * s, BLACK, 'z'),
-      ...both(k => [rod(cx + 0.5 * s, k * 0.5 * s, 1.6 * s, 0.04 * s, 1.7 * s, BLACK), rod(cx - 0.5 * s, k * 0.5 * s, 1.6 * s, 0.04 * s, 1.7 * s, BLACK)]),
-      box(cx, 0, 2.43 * s, 1.3 * s, 1.2 * s, 0.07 * s, o.roof));
+      rod(cx + 0.32 * s, 0, 1.22 * s, 0.03 * s, 0.5 * s, BLACK, 'z'), rod(cx + 0.32 * s, 0, 1.5 * s, 0.17 * s, 0.03 * s, BLACK, 'z'));
+    // fully open: no posts, no roof — sky overhead, like the old ones
   } else {
     const tall = o.cab === 'tall', gh = (tall ? 1.18 : 0.98) * s, top = (tall ? 2.55 : 2.28) * s;
     out.push(box(cx, 0, 0.7 * s, 1.25 * s, 1.2 * s, 0.62 * s, body),
@@ -155,8 +154,7 @@ function styled(o: Style): Prim[] {
       box(cx + 0.7 * s, 0, top + 0.1 * s, 0.05 * s, 1.2 * s, 0.05 * s, BLACK));
   }
   out.push(...both(k => [
-    box(cx + 0.55 * s, k * 0.8 * s, 1.95 * s, 0.04, 0.3 * s, 0.03, BLACK),
-    box(cx + 0.55 * s, k * 0.96 * s, 1.72 * s, 0.05, 0.1 * s, 0.24 * s, BLACK),
+    ...(o.cab === 'open' ? [] : [box(cx + 0.55 * s, k * 0.8 * s, 1.95 * s, 0.04, 0.3 * s, 0.03, BLACK), box(cx + 0.55 * s, k * 0.96 * s, 1.72 * s, 0.05, 0.1 * s, 0.24 * s, BLACK)]),
     ...arc(xr, R, R + 0.12 * s, k * 0.97 * s, 0.54 * s, body, 0.35, 2.75, 5),
     ...(o.hood === 'boxy' || o.hood === 'wedge' ? [] : arc(xf, r, r + 0.1 * s, k * 0.8 * s, 0.36 * s, body, 0.7, 2.4, 3)),
   ]));
@@ -363,12 +361,11 @@ function tractorDetail(o: Style, g: { L: number; s: number; xr: number; R: numbe
       ...both(k => [box(cx - 0.72 * s, k * 0.45 * s, top - 0.03 * s, 0.06, 0.16 * s, 0.09 * s, LAMP, { lamp: true })]),
     );
   } else {
-    // open platform: a toolbox under the seat, the gear levers, a grab handle on the fender
+    // open platform: a toolbox under the seat, the gear levers
     out.push(
       box(cx - 0.1 * s, 0.38 * s, 0.88 * s, 0.26 * s, 0.14 * s, 0.12 * s, DARK),
       ...[-0.12, 0.1].map(y => boxC(cx + 0.18 * s, y * s, 1.1 * s, 0.025, 0.025, 0.36 * s, BLACK, { a: 0.3 })),
       rod(cx + 0.18 * s, 0.1 * s, 1.28 * s, 0.035 * s, 0.05 * s, TAIL),
-      ...both(k => [boxC(xr, k * 1.2 * s, R + 0.3 * s, 0.4 * s, 0.025, 0.025, STEEL)]),
     );
   }
   return fine(out);
