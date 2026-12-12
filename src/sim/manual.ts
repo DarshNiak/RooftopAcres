@@ -4,7 +4,7 @@
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
-import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
+import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, pivotOffset, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
 import { CELL, inRect, onRoad } from '../data/map';
 import { isGood } from '../data/goods';
 import { emit } from './events';
@@ -321,7 +321,11 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   let impact = 0;
   // velocity = along the heading + sideways slip (side = heading turned a quarter clockwise on screen)
   let vx = dir.x * sp - dir.y * slip, vy = dir.y * sp + dir.x * slip;
-  const pos = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+  // it turns about the axle that does not steer (rear for a tractor, front for a combine): that
+  // point moves with the velocity, so the centre also swings by (old heading − new heading) × offset
+  const po = pivotOffset(v.model);
+  const swing = { x: (v.dir.x - dir.x) * po, y: (v.dir.y - dir.y) * po };
+  const pos = { x: v.pos.x + vx * dt + swing.x, y: v.pos.y + vy * dt + swing.y };
   const moving = vx * vx + vy * vy > 1e-6;
   const n = moving && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
   if (n) {
@@ -329,7 +333,7 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
     const b = bounce(vx, vy, n);
     impact = b.impact;
     vx = b.vx; vy = b.vy;
-    const slid = { x: v.pos.x + vx * dt, y: v.pos.y + vy * dt };
+    const slid = { x: v.pos.x + vx * dt + swing.x, y: v.pos.y + vy * dt + swing.y };
     if (!machineHit(s, v, slid, dir)) { v.pos = slid; v.dir = dir; }
     else if (!machineHit(s, v, v.pos, dir)) v.dir = dir;
     else { vx = 0; vy = 0; }

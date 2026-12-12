@@ -76,6 +76,17 @@ export function turnRadius(model: MachineId): number {
   return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 3.4 + d.length * 0.2;
 }
 
+/**
+ * Where the axle that does not steer sits, along the heading from the machine's centre (m).
+ * A machine turns about it: a tractor's rear axle (front wheels steer), a combine's front axle
+ * (it steers with the back wheels). So backing up, a tractor's tail goes where its rear wheels
+ * point and the nose swings wide — as in real life.
+ */
+export function pivotOffset(model: MachineId): number {
+  const d = MACHINES[model];
+  return d.kind === 'harvester' ? d.length * 0.18 : d.kind === 'tractor' || d.kind === 'utility' ? -d.length * 0.26 : 0;
+}
+
 /** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
 export const sowTool = (crop: string | null | undefined): ToolType => (crop === 'potato' || crop === 'sugarbeet' || crop === 'strawberry' ? 'planter' : 'seeder');
 /** Which tool a field operation needs (§5.1). */
