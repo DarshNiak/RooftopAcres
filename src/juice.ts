@@ -227,9 +227,13 @@ export class Juice {
       if (v.mode === 'unloading') layer = 'pour';
       else if (working) layer = tool === 'plough' ? 'plough' : tool === 'cultivator' ? 'cultivator' : tool === 'seeder' ? 'seeder' : tool === 'harvester' ? 'harvester' : null;
       const max = (def.roadSpeed ?? 7);
-      const pedal = v.drive ? Math.abs(v.drive.throttle) / 100 * 0.85 : 0;
-      engines.push({ id: v.id, model: v.model, size: def.length, throttle: Math.min(1, Math.max(pedal, Math.abs(v.speed) / max + (working ? 0.25 : 0))), working,
-        layer, gain: pl.gain, pan: pl.pan, running: true });
+      // accelerator: the driver's pedal when it pushes the way the machine is going (or from a standstill),
+      // a hired driver's steady throttle otherwise; pushing against the motion is braking
+      const moving = Math.abs(v.speed) > 0.3, pedal = v.drive ? v.drive.throttle / 100 : 0;
+      const against = v.drive && moving && Math.sign(pedal) !== Math.sign(v.speed) && pedal !== 0;
+      const push = v.drive ? (against ? 0 : Math.abs(pedal)) : working ? 0.7 : moving ? 0.45 : 0;
+      engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working,
+        layer, gain: pl.gain, pan: pl.pan, running: true, mine: this.world.chase === v.id });
 
       // emitters (rate-limited per vehicle)
       let acc = (this.emit.get(v.id) ?? 0) + dt;
