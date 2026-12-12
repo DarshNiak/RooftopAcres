@@ -227,7 +227,7 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel-card">
         <h2>🤝 Join a friend</h2>
-        <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under ☰ → Farmers. Then type the code your friend sees after tapping <b>🌐 Open farm to friends</b>.</p>
+        <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under 🌐 Farmers. Then type the code your friend sees in their <b>🌐 Farmers</b> sheet.</p>
         <form class="form" autocomplete="off">
           <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="RK4QZ"></label>
           <p class="status"></p>
@@ -253,18 +253,3 @@ export class Menu {
   }
 }
 
-/** Members dialog content (owner can add / remove by exact username). */
-export function membersHtml(owner: string, members: string[], me: string, info: (id: string) => string = () => ''): string {
-  const isOwner = owner === me;
-  return `
-    <h2>👥 Farmers</h2>
-    <p class="sub">Only these usernames can open and join this farm.</p>
-    <ul class="members">
-      <li>${avatar(owner)} <span class="tag">👑 Owner</span>${info(owner)}</li>
-      ${members.map(m => `<li>${avatar(m)}${info(m)} ${isOwner ? `<button type="button" class="ghost small" data-remove="${esc(m)}">Remove</button>` : ''}</li>`).join('')}
-    </ul>
-    ${isOwner ? `<form class="form inline" autocomplete="off">
-      <input name="user" maxlength="16" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Friend's username">
-      <button class="primary" type="submit">Add</button>
-    </form><p class="err"></p>` : `<p class="hint">Only the owner (${esc(owner)}) can add farmers.</p>`}`;
-}

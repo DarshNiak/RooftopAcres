@@ -8,7 +8,7 @@ import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { fmt } from '../render/world';
-import { avatar, membersHtml } from './menu';
+import { avatar } from './menu';
 import type { Command } from '../sim/commands';
 import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
 import { expectedYield, pausedManual, planJob } from '../sim/jobs';
@@ -34,9 +34,11 @@ import type { AwaySummary } from '../sim/catchup';
 import { ago, SLOT_NAME } from './files';
 import { askNotify } from './notify';
 import { journalSheet, lineOf, who, ago as agoW } from './journal';
-import { KEEPSAKES, KEEPSAKE_NAME, unseen, type Keepsake, type PEntry } from '../sim/presence';
+import { unseen, type PEntry } from '../sim/presence';
 
 export interface HudActions {
+  /** the farmers & online sheet (🌐) */
+  farmers(): void;
   /** sit beside the driver (M8.6) */
   ride(id: number): void;
   album: AlbumActions;
@@ -728,7 +730,7 @@ export class Hud {
         <p class="sub">Day ${s.clock.day} · ${owner ? '👑 Your farm' : 'Owner: ' + s.owner} · logged in as ${this.me}</p>
         <div class="menu-list">
           <button data-k="close" class="primary">▶ Back to the farm</button>
-          <button data-k="members">👥 Farmers on this farm (${1 + s.members.length})</button>
+          <button data-k="members">👥 Farmers & play together (${1 + s.members.length})</button>
           <button data-k="saves">💾 Saves & backups</button>
           <button data-k="settings">⚙️ Sound & settings</button>
           <button data-k="home">🏠 My farms</button>
@@ -745,7 +747,7 @@ export class Hud {
       if (k === 'close') this.menu.classList.remove('open');
       if (k === 'home') this.act.home();
       if (k === 'logout') this.act.logout();
-      if (k === 'members') { this.openMembers(); return; }
+      if (k === 'members') { this.menu.classList.remove('open'); this.act.farmers(); return; }
       if (k === 'settings') { this.openSettings(); return; }
       if (k === 'saves') { void this.openSaves(); return; }
       if (k === 'help') list.innerHTML = this.helpHtml() + back;
@@ -796,43 +798,6 @@ export class Hud {
       });
     }));
     sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
-  }
-
-  private openMembers(err = '') {
-    const s = this.state();
-    const sheet = this.menu.querySelector('.sheet')!;
-    const p = s.presence, mine = p?.keepsakes[this.me];
-    const info = (id: string) => {
-      const k = p?.keepsakes[id], played = p?.played[id];
-      const ti = titleOf(s, id);
-      return `<span class="minfo">${ti ? `<span class="ftitle">${ti.icon} ${ti.name}</span> ` : ''}${k ? KEEPSAKE_NAME[k].split(' ')[0] : ''}${played ? ` <small>${Date.now() - played < 86_400_000 ? 'played today' : `played ${agoW(played)}`}</small>` : ''}</span>`;
-    };
-    sheet.innerHTML = membersHtml(s.owner, s.members, this.me, info)
-      + `<p class="hint">🏅 Every Monday the journal hands out fun titles for last week — one each, never a ranking. Everyone who played gets at least a 🌻.</p>`
-      + `<h3>Your keepsake on the porch</h3><p class="hint">Something of yours by the farmhouse door — it glows on days you play.</p>
-        <div class="keeps">${KEEPSAKES.map(k => `<button type="button" class="chip ${mine === k ? 'on' : ''}" data-keep="${k}">${KEEPSAKE_NAME[k]}</button>`).join('')}</div>`
-      + '<div class="menu-list"><button data-k2="back" class="primary">Back</button></div>';
-    sheet.querySelectorAll<HTMLButtonElement>('[data-keep]').forEach(b => b.addEventListener('click', async () => {
-      const r = await this.act.command({ type: 'keepsake', by: this.me, item: b.dataset.keep! });
-      if (!r) this.toast(`${KEEPSAKE_NAME[b.dataset.keep as Keepsake]} is on the porch 🏡`);
-      this.openMembers(r ?? '');
-    }));
-    const e = sheet.querySelector('.err'); if (e) e.textContent = err;
-    sheet.querySelector('[data-k2]')!.addEventListener('click', () => this.openMenu());
-    sheet.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.addEventListener('click', async () => {
-      const r = await this.act.command({ type: 'removeMember', by: this.me, user: b.dataset.remove! });
-      this.updateFarmers(); this.openMembers(r ?? '');
-    }));
-    const form = sheet.querySelector('form');
-    form?.addEventListener('submit', async ev => {
-      ev.preventDefault();
-      const input = form.querySelector('input')!;
-      const user = input.value.trim().toLowerCase();
-      const r = await this.act.command({ type: 'addMember', by: this.me, user });
-      if (!r) this.toast(`${user} can now join this farm 🤝`);
-      this.updateFarmers(); this.openMembers(r ?? '');
-    });
-    (sheet.querySelector('form input') as HTMLInputElement | null)?.focus();
   }
 
   private helpHtml() {

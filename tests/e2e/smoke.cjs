@@ -317,15 +317,18 @@ async function run(browser, r) {
     await page.click('[data-k=close]');
 
     // ---- members, My Farms list, reload restores the career
+    // farmers live in the 🌐 sheet now (☰ → Farmers opens it too)
     await openMenu();
     await page.click('[data-k=members]');
-    await page.fill('.sheet input', 'Vortex');
-    await page.click('.sheet button[type=submit]');
+    await page.waitForSelector('.panel form.addfarmer');
+    await page.fill('.panel form.addfarmer input', 'Vortex');
+    await page.click('.panel form.addfarmer button[type=submit]');
     await page.waitForFunction(() => window.ra.state.members.join() === 'vortex');
     // M7: pick my keepsake for the porch
     await page.click('[data-keep=mug]');
-    check(await page.waitForFunction(() => window.ra.state.presence.keepsakes[window.ra.me] === 'mug', null, { timeout: 5000 }).then(() => true, () => false), 'keepsake picked (☰ → Farmers)');
-    await page.click('[data-k2=back]');
+    check(await page.waitForFunction(() => window.ra.state.presence.keepsakes[window.ra.me] === 'mug', null, { timeout: 5000 }).then(() => true, () => false), 'keepsake picked (🌐 Farmers sheet)');
+    await shot('farmers');
+    await page.click('.panel .close');
     // M7: the journal opens and shows my own lines
     await page.click('[data-k=close]').catch(() => {});
     await page.click('.journalbtn');
