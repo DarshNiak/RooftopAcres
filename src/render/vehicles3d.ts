@@ -251,6 +251,8 @@ function seeded(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6D
 interface Bit { o: Object3D; rest: Vector3; restRot: [number, number, number]; v: Vector3; w: Vector3; rr: number; from?: { p: Vector3; r: [number, number, number] } }
 /** How long the bits fly before they lie still, and how long they take to click back on a repair. */
 export const WRECK_FLY = 2.6, WRECK_REJOIN = 0.9;
+/** wreckKey of a crash shown ahead of the farm's confirmation */
+const PREDICTED = 'predicted';
 
 /** Plain geometry for single-colour materials: same attributes everywhere so they merge. */
 function stripUv(g: BufferGeometry) {
@@ -287,6 +289,7 @@ export class VehicleObj {
   readonly t: Template;
   /** crashed: the parts flying / lying about, and the merged meshes they stand in for */
   private wreckG: Group | null = null; private bits: Bit[] = []; private whole: Object3D[] = [];
+  private predictedAt = 0;
   private wreckT = 0; private rejoinT = -1; private baseBit: Bit | null = null; private drop = 0; private seen = false; private wreckKey = '';
   /** a bit hits the ground (strength 0..1) / all back together: for sounds */
   onClonk: ((strength: number) => void) | null = null;
@@ -491,9 +494,13 @@ export class VehicleObj {
    *  reopening the farm), the bits are simply lying where they fell. */
   private wreckStep(v: Vehicle, dir: { x: number; y: number }, dt: number) {
     const key = v.wreck ? `${v.wreck.tick}` : '';
-    if (key && key !== this.wreckKey) { this.breakUp(v, dir, this.seen); this.wreckKey = key; }
+    // the farm confirms a crash this phone already showed (predictWreck): carry on with those bits, don't start again
+    if (key && this.wreckKey === PREDICTED) this.wreckKey = key;
+    else if (key && key !== this.wreckKey) { this.breakUp(v, dir, this.seen, v.wreck!); this.wreckKey = key; }
     if (!this.wreckG) return;
-    if (!key && this.rejoinT < 0) { this.rejoinT = 0; this.wreckKey = ''; for (const b of this.bits) b.from = { p: b.o.position.clone(), r: [b.o.rotation.x, b.o.rotation.y, b.o.rotation.z] }; }
+    // a shown crash the farm hasn't confirmed yet: wait for it a little before putting the machine back
+    const waiting = this.wreckKey === PREDICTED && performance.now() - this.predictedAt < 2500;
+    if (!key && this.rejoinT < 0 && !waiting) { this.rejoinT = 0; this.wreckKey = ''; for (const b of this.bits) b.from = { p: b.o.position.clone(), r: [b.o.rotation.x, b.o.rotation.y, b.o.rotation.z] }; }
     // the machine sits still on the ground while it's in bits
     this.chassis.rotation.set(0, 0, 0); this.chassis.position.y = 0; this.pitch = this.roll = this.heave = 0; this.pitchV = this.rollV = this.heaveV = 0;
     for (const w of this.wheels) w.piv.scale.y = 1;
@@ -517,16 +524,24 @@ export class VehicleObj {
     if (this.tool) this.tool.position.y = this.toolY + this.body.position.y;
   }
 
-  private breakUp(v: Vehicle, dir: { x: number; y: number }, live: boolean) {
+  /** A crash this phone drove into (net/predict.ts): fall apart now; the farm's confirmation follows a round trip later. */
+  predictWreck(v: Vehicle, dir: { x: number; y: number }, fling: { nx: number; ny: number }) {
+    if (this.wreckG || v.wreck) return;
+    this.breakUp(v, dir, true, fling);
+    this.wreckKey = PREDICTED; this.predictedAt = performance.now();
+  }
+
+  private breakUp(v: Vehicle, dir: { x: number; y: number }, live: boolean, fling: { nx: number; ny: number }) {
     if (this.wreckG) this.mend();
-    const rnd = seeded(v.id * 7919 + v.wreck!.tick);
+    // seeded by the machine and the way it was hit (not the tick), so the phone that saw it first lays out the same bits
+    const rnd = seeded(v.id * 7919 + Math.round(fling.nx * 100) * 131 + Math.round(fling.ny * 100));
     const g = this.wreckG = new Group();
     this.chassis.add(g);
     // hide the merged meshes (keep the pipe, the grain heap and the tool)
     this.whole = this.body.children.filter(o => o !== this.pipe && o !== this.load && (o as Mesh).isMesh);
     for (const o of this.whole) o.visible = false;
     // flung along (nx, ny) in the world → the machine's own frame (x forward, z sideways)
-    const nx = v.wreck!.nx, ny = v.wreck!.ny, lx = nx * dir.x + ny * dir.y, lz = -nx * dir.y + ny * dir.x;
+    const nx = fling.nx, ny = fling.ny, lx = nx * dir.x + ny * dir.y, lz = -nx * dir.y + ny * dir.x;
     const parts = partTemplate(this.model);
     const base = parts.find(p => p.name === 'body');
     // the chassis falls flat onto the ground once its wheels are gone

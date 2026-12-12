@@ -111,6 +111,11 @@ export class WorldRenderer {
     return r;
   }
   /** A machine hit something (bump event): jolt its body on the springs. */
+  /** A crash this phone drove into: show the machine falling apart now (net/predict.ts). */
+  predictWreck(id: number, fling: { nx: number; ny: number }) {
+    const v = this.state().vehicles.find(x => x.id === id), o = this.vobjs.get(id);
+    if (v && o) { o.predictWreck(v, this.pose(v).dir, fling); this.dirty = true; }
+  }
   /** Where a machine's blown engine lies (sim/engine.ts), if it is out. */
   engineSpot(v: { id: number }) { return this.vobjs.get(v.id)?.engineSpot() ?? null; }
   kick(id: number, strength: number) { this.vobjs.get(id)?.kick(strength); this.dirty = true; }

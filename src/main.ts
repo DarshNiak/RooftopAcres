@@ -297,6 +297,12 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   for (const v of state.vehicles) if (v.drive) { v.drive = undefined; v.speed = 0; v.mode = 'parked'; v.steerA = 0; }
   // a guest drives its own machine on its own phone (net/predict.ts); everything shows that copy
   let pred: Predictor | null = opts.guest ? new Predictor(me, c => { if (net) void net.submit(c); }) : null;
+  // a crash we drive into shows at once on this phone; the farm confirms it a round trip later (render + juice carry on)
+  const crashNow = (hits: { id: number; nx: number; ny: number }[]) => {
+    const mineId = state.vehicles.find(v => v.drive?.by === me)?.id;
+    for (const h of hits) { world.predictWreck(h.id, h); juice.predictWreck(h.id, h.id === mineId); }
+  };
+  if (pred) pred.onCrash = hits => crashNow(hits);
   const getState = () => pred ? pred.view(state) : state;
   const pending: { c: Command; done: (r: string | null) => void }[] = [];
 

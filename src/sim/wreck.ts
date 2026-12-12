@@ -58,11 +58,15 @@ export function crash(s: GameState, v: Vehicle, other: Vehicle | null, impact: n
   for (const x of whoBreaks(s, v, other, impact)) wreck(s, x, x === v ? other : v, drivers.get((x === v ? other : v).id), leave);
 }
 
+/** Which way a wrecked machine's bits fly: away from what it hit (rounded, so every phone agrees). */
+export function flingDir(x: { pos: { x: number; y: number } }, by: { pos: { x: number; y: number } }): { nx: number; ny: number } {
+  const dx = x.pos.x - by.pos.x, dy = x.pos.y - by.pos.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+  return { nx: Math.round(dx / d * 100) / 100, ny: Math.round(dy / d * 100) / 100 };
+}
+
 function wreck(s: GameState, x: Vehicle, by: Vehicle, culprit: FarmerId | undefined, leave: (v: Vehicle) => void) {
   const driver = x.drive?.by;
-  // flung away from what it hit
-  const dx = x.pos.x - by.pos.x, dy = x.pos.y - by.pos.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-  x.wreck = { tick: s.tick, nx: Math.round(dx / d * 100) / 100, ny: Math.round(dy / d * 100) / 100 };
+  x.wreck = { tick: s.tick, ...flingDir(x, by) };
   if (x.drive) leave(x);
   x.speed = 0; x.slip = 0; x.mode = 'parked';
   emit({ k: 'wreck', vehicle: x.id, driver, ...(culprit ? { by: culprit } : {}) });
