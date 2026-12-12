@@ -32,11 +32,14 @@ export class WalkMode {
   private near: number | null = null;
   private saveT = 0; private stillFor = 0; private wasBusy = false;
   private key: string;
+  /** the walking camera's distance as you last zoomed it (kept between walks and visits) */
+  private dist = 16;
 
   constructor(private world: WorldRenderer, private state: () => GameState, me: string, colour: string, private hooks: WalkHooks) {
     this.key = `ra.farmer.${state().farmId}`;
     let at = HOME;
     try { const s = JSON.parse(localStorage.getItem(this.key) || 'null'); if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) at = s; } catch { /* fresh */ }
+    try { const d = Number(localStorage.getItem('ra.walkDist')); if (d >= 6 && d <= 60) this.dist = d; } catch { /* default */ }
     this.walker = new Walker(at.x, at.y);
     this.walker.place(at.x, at.y, this.blocked);
     this.farmer = new Farmer3D(colour);
@@ -68,13 +71,14 @@ export class WalkMode {
     this.attached = true;
     const w = this.world;
     w.follow = null; w.chase = null; w.cam.chaseAz = null;
-    w.cam.walkDist = w.cam.walkDist ?? 16;
+    w.cam.walkDist = this.dist;
     w.followPoint = () => ({ x: this.walker.x, y: this.walker.y });
     w.dirty = true;
   }
   /** Dragging the map lets the camera go (the farmer stays where they are). */
   detach() {
     if (!this.attached) return;
+    this.remember();
     this.attached = false;
     const w = this.world;
     w.followPoint = null;
@@ -90,6 +94,13 @@ export class WalkMode {
     this.walker.face = Math.atan2(p.dir.x, -p.dir.y);
     this.walker.jump();
     this.attached = false; this.attach();
+  }
+
+  /** Keep the zoom you chose while walking. */
+  private remember() {
+    const d = this.world.cam.walkDist;
+    if (d === null || Math.abs(d - this.dist) < 0.01) return;
+    this.dist = d;
   }
 
   private getIn() {
@@ -112,7 +123,7 @@ export class WalkMode {
     this.stick.show(on && !busy);
     this.farmer.setVisible(on && !busy);
     if (!on) { this.detach(); this.stick.offer(null); return; }
-    if (busy) { this.wasBusy = true; this.attached = false; this.world.followPoint = null; this.world.cam.walkDist = null; return; }
+    if (busy) { if (this.attached) this.remember(); this.wasBusy = true; this.attached = false; this.world.followPoint = null; this.world.cam.walkDist = null; return; }
     if (this.wasBusy) this.wasBusy = false;
     const [sx, sy] = this.stick.vec();
     if (this.stick.pushed) this.attach();
@@ -135,7 +146,8 @@ export class WalkMode {
       for (const c of bodyCircles(v.model, p.pos, p.dir)) { const d = Math.hypot(c.x - w.x, c.y - w.y) - c.r; if (d < bd) { bd = d; best = v.id; } }
     }
     if (best !== this.near) { this.near = best; this.stick.offer(best === null ? null : 'Get in'); }
+    if (this.attached) this.remember();
     this.saveT += dt;
-    if (this.saveT > 2) { this.saveT = 0; try { localStorage.setItem(this.key, JSON.stringify({ x: Math.round(w.x * 10) / 10, y: Math.round(w.y * 10) / 10 })); } catch { /* private mode */ } }
+    if (this.saveT > 2) { this.saveT = 0; try { localStorage.setItem('ra.walkDist', this.dist.toFixed(2)); } catch { /* private mode */ } try { localStorage.setItem(this.key, JSON.stringify({ x: Math.round(w.x * 10) / 10, y: Math.round(w.y * 10) / 10 })); } catch { /* private mode */ } }
   }
 }
