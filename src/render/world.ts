@@ -1,6 +1,7 @@
 // 3D world renderer (three.js / WebGL). Same interface as the old 2D renderer, so the
 // sim, HUD, input and juice code do not change. A 2D overlay canvas on top draws the
 // crisp screen-space bits: field labels, place names, name tags, gauges, floaters.
+import { viewHeight } from '../viewport';
 import { isParcel, TEAM_NAME } from '../sim/team';
 import {
   BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
@@ -168,7 +169,7 @@ export class WorldRenderer {
   }
 
   resize() {
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = window.innerWidth, H = viewHeight();
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(W, H, true);
