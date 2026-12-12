@@ -71,6 +71,8 @@ export interface Vehicle {
   loading?: { good: GoodId; sofar: number };
   /** trailer: the current delivery trip (bumps count against the driving score) */
   trip?: { bumps: number; start: number };
+  /** crashed (sim/wreck.ts): in bits since `tick`, flung along (nx, ny); can't be driven till a farmer repairs it */
+  wreck?: { tick: number; nx: number; ny: number };
 }
 
 export interface Job {

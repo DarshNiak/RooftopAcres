@@ -799,3 +799,46 @@ export function outsideFootprint(id: string, pos: { x: number; y: number }, dir:
   } else { ou /= d; ov /= d; }
   return { d, nx: ou * dir.x - ov * dir.y, ny: ou * dir.y + ov * dir.x };
 }
+
+/**
+ * Which part of the machine each of its prims belongs to, for falling apart in a crash: roof, cab
+ * (glass, pillars, seat), bonnet, mudguards (left / right), mirrors (left / right), exhaust, front
+ * weights, rear linkage — and 'body' for the chassis that stays put. Wheels (spinning cylinders),
+ * tools, reels and pipes get ''. One set of rules for every machine, taking its landmarks from the
+ * model itself: the glass box is the cab, the highest parts are the roof, upright rods are exhausts.
+ */
+export function partsOf(id: string): string[] {
+  const ps = modelOf(id), fp = footprint(id);
+  const zOf = (p: Prim): [number, number] => p.t === 'box' ? [p.z, p.z + p.h] : p.t === 'cyl'
+    ? ((p.axis ?? 'y') === 'z' ? [p.z - p.w / 2, p.z + p.w / 2] : [p.z - p.r, p.z + p.r])
+    : [Math.min(...p.pts.map(q => q[1])), Math.max(...p.pts.map(q => q[1]))];
+  const xOf = (p: Prim): number => p.t === 'ext' ? (Math.min(...p.pts.map(q => q[0])) + Math.max(...p.pts.map(q => q[0]))) / 2 : p.x;
+  let top = 0; for (const p of ps) if (!(p.t === 'cyl' && !p.fixed)) top = Math.max(top, zOf(p)[1]);
+  // the cab: the glass, if there is any
+  let cab: { x0: number; x1: number; z0: number; z1: number; hw: number } | null = null;
+  for (const p of ps) if (p.t === 'box' && p.c === GLASS && !p.tool) {
+    const c: { x0: number; x1: number; z0: number; z1: number; hw: number } = cab ?? { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, hw: 0 };
+    c.x0 = Math.min(c.x0, p.x - p.l / 2); c.x1 = Math.max(c.x1, p.x + p.l / 2); c.z0 = Math.min(c.z0, p.z); c.z1 = Math.max(c.z1, p.z + p.h); c.hw = Math.max(c.hw, Math.abs(p.y) + p.w / 2);
+    cab = c;
+  }
+  const roofLine = cab ? cab.z1 - 0.02 : top * 0.86;
+  // exhaust stacks: thin upright rods standing well clear
+  const stacks = ps.filter(p => p.t === 'cyl' && p.fixed && p.axis === 'z' && p.r < 0.1 && p.w > 0.4 && p.z + p.w / 2 > top * 0.55) as Cyl[];
+  const nearStack = (p: Prim) => { const [, z1] = zOf(p); const x = xOf(p), y = p.t === 'ext' ? p.y : p.y; return stacks.some(st => Math.abs(st.x - x) < 0.25 && Math.abs(st.y - y) < 0.25 && z1 > st.z + st.w / 2 - 0.35); };
+  const side = (p: Prim) => (p.y >= 0 ? 'L' : 'R');
+  return ps.map(p => {
+    if ((p.t === 'cyl' && !p.fixed) || p.tool || p.reel || (p.t === 'box' && p.pipe)) return '';
+    const [z0, z1] = zOf(p), zc = (z0 + z1) / 2, x = xOf(p), ay = Math.abs(p.y);
+    if (p.t === 'box' && p.c === GLASS) return 'cab';
+    if (stacks.includes(p as Cyl) || nearStack(p)) return 'exhaust';
+    if (p.beacon || zc > roofLine) return 'roof';
+    if (cab && ay > cab.hw + 0.1 && zc > cab.z0 && x > cab.x0 - 0.3 && x < cab.x1 + 0.3) return 'mirror' + side(p);
+    if (cab && x > cab.x0 - 0.12 && x < cab.x1 + 0.12 && zc > cab.z0 - 0.08 && ay < cab.hw + 0.1) return 'cab';
+    if (p.t === 'ext' && ay > 0.3) return 'fender' + side(p);
+    if ((p.c === '#D8473A' || p.c === '#F29A2E') && ay > 0.5) return 'fender' + side(p);  // tail lights on the mudguards
+    if (x > fp.front - 0.6 && zc < top * 0.3) return 'weights';
+    if (x > (cab ? cab.x1 : fp.front * 0.1) && zc > top * 0.24) return 'bonnet';
+    if (x < fp.back + 0.7) return 'rear';
+    return 'body';
+  });
+}

@@ -628,7 +628,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   });
   app.append(ride.root);
   // ---- walk mode: your farmer on foot with a joystick (src/walk; Settings → Walk around turns it off)
-  const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active, send: m => net?.foot(m) });
+  const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active, send: m => net?.foot(m), repair: id => void command({ type: 'repair', by: me, vehicle: id }).then(r => { if (r) hud.toast(r); }) });
   onFoot = m => walk.heard(m);
   app.append(walk.stick.root);
   async function enterRide(id: number) {
@@ -685,6 +685,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   if (opts.fresh && !TEST_MODE && guide.active) void playStory(document.body, state.name).then(() => guide.resume());
   else setTimeout(() => guide.resume(), 1200);
   const juice = new Juice(world, hud, getState, me);
+  world.onVehicleClonk = (_id, x, y, st) => juice.clonk(x, y, st);
 
   function select(num: number | null) {
     world.selectedField = num;
@@ -741,6 +742,17 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         hud.refresh(true);
         void save();
       } else if (e.k === 'error' && e.by === me) hud.toast(e.text);
+      else if (e.k === 'wreck') {
+        // crashed into bits (sim/wreck.ts): the driver hops out, walks up to the bits and repairs it
+        const v = state.vehicles.find(v => v.id === e.vehicle), name = v ? MACHINES[v.model].name : 'A machine';
+        if (drive.active && drive.vehicleId === e.vehicle) void exitDrive();
+        if (ride.active && ride.vehicleId === e.vehicle) void exitRide();
+        if (e.driver === me) {
+          if (walk.on) hud.toast(`💥 ${name} fell apart! Walk up to the bits and repair it 🔧`);
+          else { hud.toast(`💥 ${name} fell apart! Putting it back together…`); setTimeout(() => void command({ type: 'repair', by: me, vehicle: e.vehicle }), 6000); }
+        } else hud.toast(`💥 ${name} crashed${e.driver ? ` — ${e.driver} was driving` : ''}`);
+        void save();
+      } else if (e.k === 'repaired') { world.dirty = true; void save(); }
       else if (e.k === 'stage') {
         const f = state.fields.find(f => f.id === e.fieldId);
         if (f) world.invalidateFields(f.rect);
