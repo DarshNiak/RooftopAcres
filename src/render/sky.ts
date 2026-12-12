@@ -98,8 +98,22 @@ export class Sky {
   }
 
   /** Update for the clock; place the shadow box around the view target. */
-  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number) {
+  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number }) {
     const s = this.state = dayState(minute);
+    if (look) {
+      // weather (M14): grey sky and weaker sun when overcast; snow brightens the bounce light
+      const o = look.overcast, dim = 1 - s.night * 0.85, g = Math.max(o, look.fog * 0.8);
+      s.sunI *= 1 - 0.65 * o;
+      s.hemiI *= 1 + 0.12 * o;
+      s.top.lerp(ca.set('#8E99A6').multiplyScalar(dim), 0.75 * g);
+      s.hor.lerp(cb.set('#B9C1C9').multiplyScalar(dim), 0.6 * g);
+      s.fog.lerp(cb, 0.7 * g);
+      s.sky.lerp(cb, 0.35 * g);
+      s.sun.lerp(cb.set('#E6EBF0'), 0.5 * o);
+      s.gnd.lerp(ca.set('#E8EEF5').multiplyScalar(dim), 0.55 * look.snow);
+      // a dull, cooler picture under a grey sky
+      s.grade.lerp(ca.set('#8E99A8'), 0.5 * o);
+    }
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI;
     this.hemi.color.copy(s.sky); this.hemi.groundColor.copy(s.gnd); this.hemi.intensity = s.hemiI;
     this.fog.color.copy(s.hor).lerp(s.fog, 0.5);

@@ -1,5 +1,6 @@
 // Static world in 3D: trees (instanced per 128 m chunk so off-screen ones are culled),
 // buildings with gable roofs, silos, the windmill and mill wheel (animated), fences.
+import { SEASON_U } from './seasonlook';
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Group,
   IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Object3D, Quaternion, Vector2, Vector3, DoubleSide, CanvasTexture, type Scene,
@@ -209,7 +210,21 @@ export class Props3D {
     // ---- trees in chunks
     this.treeMat = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
     patch(this.treeMat, {
-      key: 'tree', uniforms: { uTime: this.time }, vertPre: 'uniform float uTime;',
+      key: 'tree', uniforms: { uTime: this.time, ...SEASON_U }, vertPre: 'uniform float uTime;',
+      fragPre: 'uniform float uSnow, uAutumn;',
+      // seasons (M14): leaves turn orange / gold / red in autumn; snow settles on the tops in winter
+      fragColor: `
+        vec3 tc = diffuseColor.rgb;
+        float green = clamp((tc.g - max(tc.r, tc.b)) * 6.0, 0.0, 1.0);
+        float th = fract(sin(dot(floor(vWPos.xz * 0.3), vec2(12.9898, 78.233))) * 43758.5453);
+        vec3 au = mix(vec3(0.86, 0.4, 0.1), vec3(0.92, 0.72, 0.16), th);
+        au = mix(au, vec3(0.74, 0.18, 0.1), step(0.78, th));
+        float L = dot(tc, vec3(0.3, 0.59, 0.11));
+        tc = mix(tc, au * (L / 0.32), green * uAutumn * 0.85);
+        vec3 nW = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        float up = smoothstep(0.35, 0.75, abs(nW.y));
+        tc = mix(tc, vec3(0.93, 0.95, 1.0), uSnow * max(up * 0.9, green * 0.3));
+        diffuseColor.rgb = tc;`,
       vertMain: `
         #ifdef USE_INSTANCING
           vec3 ip = instanceMatrix[3].xyz;
@@ -253,12 +268,12 @@ export class Props3D {
     // ---- meadow: grass tufts, wildflowers and bushes in 64 m chunks (fade out with distance)
     const tuftMat = new MeshLambertMaterial({ vertexColors: true });
     patch(tuftMat, {
-      key: 'tuft', uniforms: { uTime: this.time, uFar: this.tuftFar }, vertPre: 'uniform float uTime, uFar;',
+      key: 'tuft', uniforms: { uTime: this.time, uFar: this.tuftFar, ...SEASON_U }, vertPre: 'uniform float uTime, uFar, uBloom, uSnow;',
       vertMain: `
         #ifdef USE_INSTANCING
           vec3 ip = instanceMatrix[3].xyz;
           float camD = distance(cameraPosition, ip);
-          transformed *= 1.0 - smoothstep(uFar * 0.6, uFar, camD);
+          transformed *= (1.0 - smoothstep(uFar * 0.6, uFar, camD)) * uBloom * (1.0 - uSnow);
           float sw = position.y * 0.35;
           transformed.x += sin(uTime * 2.1 + ip.x * 0.31 + ip.z * 0.23) * sw;
           transformed.z += cos(uTime * 1.7 + ip.x * 0.19) * sw * 0.6;
@@ -325,8 +340,14 @@ export class Props3D {
       const maskTex = new CanvasTexture(mc);
       const carpetMat = new MeshLambertMaterial({ vertexColors: true });
       patch(carpetMat, {
-        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn },
-        vertPre: 'uniform float uTime, uT, uOn; uniform vec2 uCam; uniform sampler2D uMask;',
+        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn, ...SEASON_U },
+        vertPre: 'uniform float uTime, uT, uOn, uSnow; uniform vec2 uCam; uniform sampler2D uMask;',
+        fragPre: 'uniform float uAutumn, uWet;',
+        fragColor: `
+          float cg = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 5.0, 0.0, 1.0);
+          float cl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.5, 0.22) * (cl / 0.55), cg * uAutumn * 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), uWet * 0.4) * (1.0 - uWet * 0.18);`,
         vertMain: `
           #ifdef USE_INSTANCING
             vec3 ip = instanceMatrix[3].xyz;
@@ -337,7 +358,7 @@ export class Props3D {
             transformed.y *= sc;
             float m = texture2D(uMask, vec2(wpos.x / ${MAP_SIZE}.0, 1.0 - wpos.y / ${MAP_SIZE}.0)).r;
             float d = distance(uCam, wpos);
-            transformed *= (1.0 - smoothstep(uT * 0.3, uT * 0.48, d)) * smoothstep(0.35, 0.75, m) * uOn;
+            transformed *= (1.0 - smoothstep(uT * 0.3, uT * 0.48, d)) * smoothstep(0.35, 0.75, m) * uOn * (1.0 - uSnow * 0.9);
             float sw = position.y * 0.3;
             transformed.x += sin(uTime * 2.1 + wpos.x * 0.31 + wpos.y * 0.23) * sw;
             transformed.z += cos(uTime * 1.7 + wpos.x * 0.19) * sw * 0.6;

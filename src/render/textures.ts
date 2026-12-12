@@ -98,6 +98,7 @@ export function roadTexture(kind: 'asphalt' | 'gravel'): CanvasTexture {
  */
 export function patch(m: Material, o: {
   uniforms?: Record<string, { value: unknown }>; vertPre?: string; vertMain?: string; fragPre?: string; frag?: string; replaceMap?: boolean; key: string;
+  /** code after the vertex colours are applied */ fragColor?: string;
 }) {
   m.onBeforeCompile = (sh: WebGLProgramParametersWithUniforms) => {
     Object.assign(sh.uniforms, o.uniforms ?? {});
@@ -112,7 +113,8 @@ export function patch(m: Material, o: {
         vWPos = (modelMatrix * wp4).xyz;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\n${o.fragPre ?? ''}`)
-      .replace('#include <map_fragment>', o.replaceMap ? (o.frag ?? '') : `#include <map_fragment>\n${o.frag ?? ''}`);
+      .replace('#include <map_fragment>', o.replaceMap ? (o.frag ?? '') : `#include <map_fragment>\n${o.frag ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.fragColor ?? ''}`);
   };
   m.customProgramCacheKey = () => o.key;
 }

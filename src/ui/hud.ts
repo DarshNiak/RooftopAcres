@@ -8,6 +8,9 @@ import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
+import { WEATHER, weatherOn } from '../sim/weather';
+
+const SEASON_HELLO = ['🌸 Spring is here — the snow melts and the flowers come back', '☀️ Summer! Long sunny days on the farm', '🍂 Autumn — the leaves are turning gold', '❄️ Winter — snow on the fields (crops grow slower)'];
 import { fmt } from '../render/world';
 import { avatar } from './menu';
 import type { Command } from '../sim/commands';
@@ -151,6 +154,7 @@ export class Hud {
   private chipsKey = '';
   private shownMoney: number | null = null;
   private moneyAnim = 0;
+  private lastSeason = -1;
 
   constructor(private state: () => GameState, private me: string, private act: HudActions) {
     const top = h('div', 'topbar');
@@ -209,6 +213,13 @@ export class Hud {
       tabs.append(b);
     }
     this.money.addEventListener('click', () => this.openPanel('finance'));
+    // the clock: today's and tomorrow's weather
+    this.clock.addEventListener('click', () => {
+      const st = this.state(), d = st.clock.day, a = weatherOn(st.farmId, d), b = weatherOn(st.farmId, d + 1);
+      const grow = (w: string) => (w === 'rain' || w === 'drizzle' ? ' — crops grow 10% faster' : '');
+      this.toast(`Today: ${WEATHER[a].icon} ${WEATHER[a].name}${grow(a)} · Tomorrow: ${WEATHER[b].icon} ${WEATHER[b].name}`);
+    });
+    this.clock.setAttribute('role', 'button');
     this.level.addEventListener('click', () => this.openPanel('progress'));
     this.money.setAttribute('role', 'button'); this.level.setAttribute('role', 'button');
     this.goalPill.addEventListener('click', e => { e.stopPropagation(); this.pillTap(); });
@@ -251,7 +262,13 @@ export class Hud {
     this.level.innerHTML = `⭐ ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
     const hh = Math.floor(s.clock.minute / 60), mm = Math.floor(s.clock.minute % 60);
     const season = SEASONS[seasonOf(s.clock.day)];
-    this.clock.textContent = `☀ D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const wx = weatherOn(s.farmId, s.clock.day), night = s.clock.minute < 330 || s.clock.minute > 1200;
+    const icon = night && (wx === 'sunny' || (wx === 'fog' && s.clock.minute > 720)) ? '🌙' : wx === 'fog' && s.clock.minute > 720 ? '⛅' : WEATHER[wx].icon;
+    this.clock.textContent = `${icon} D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    // a new season: say so once (not on the very first look at the farm)
+    const si = seasonOf(s.clock.day);
+    if (this.lastSeason >= 0 && si !== this.lastSeason) this.toast(SEASON_HELLO[si]);
+    this.lastSeason = si;
     const gp = goalPill(s, this.me);
     if (this.goalPill.innerHTML !== gp.html) this.goalPill.innerHTML = gp.html;
     this.goalPill.className = `unlockpill goalpill ${gp.cls}`;

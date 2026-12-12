@@ -1,6 +1,7 @@
-// Crop growth (§5.3): growth += dtDays / growthDays × seasonMul. Ready crops wait forever.
+// Crop growth (§5.3): growth += dtDays / growthDays × seasonMul × weatherMul. Ready crops wait forever.
 import { CROPS } from '../data/crops';
 import { emit } from './events';
+import { weatherGrowth, weatherOn } from './weather';
 import type { Field, FieldStateName, GameState } from './state';
 
 /** Stage of a sown crop for a growth value (§5.3); SOWN lasts a moment so sprouts pop right after sowing. */
@@ -28,7 +29,7 @@ export const paceOf = (s: Pick<GameState, 'settings'>): number => (GROWTH_PACES.
 /** Grow our fields by dtDays game days (NPC fields are scenery). */
 export function tickGrowth(s: GameState, dtDays: number) {
   const winter = Math.floor(((s.clock.day - 1) % 24) / 6) === 3;
-  const mul = (winter ? 0.6 : 1) * paceOf(s);
+  const mul = (winter ? 0.6 : 1) * weatherGrowth(weatherOn(s.farmId, s.clock.day)) * paceOf(s);
   for (const f of s.fields) {
     if (!f.owned || !f.crop || !GROWING.has(f.state)) continue;
     if (s.jobs.some(j => j.fieldId === f.id)) continue;

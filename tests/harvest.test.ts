@@ -38,7 +38,8 @@ describe('growth (§5.3)', () => {
     const f1 = field(s, 1);
     Object.assign(f1, { state: 'SOWN', crop: 'wheat', growth: 0 });
     const ticks = run(s, () => f1.state === 'READY', 25000);
-    expect(ticks / 10 / 60).toBeGreaterThan(35);
+    // rain days (M14) grow 10% faster, so it can be a little quicker than 36 minutes
+    expect(ticks / 10 / 60).toBeGreaterThan(32.5);
     expect(ticks / 10 / 60).toBeLessThan(37);
     run(s, () => false, 3000);
     expect(f1.state).toBe('READY');

@@ -1,6 +1,7 @@
 // Valley ground (§4.2 in 3D): a flat playable valley with rolling hills beyond the
 // map edge, a soft macro colour texture, detail texture close up, real road ribbons,
 // a bridge, and an animated river and ponds.
+import { SEASON_U } from './seasonlook';
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry,
   ShaderMaterial, SRGBColorSpace, UniformsLib, UniformsUtils, Vector3, type Scene, BoxGeometry, CylinderGeometry,
@@ -199,14 +200,22 @@ export class Terrain {
     const groundMat = new MeshLambertMaterial({ map: macro, vertexColors: true });
     patch(groundMat, {
       key: 'ground',
-      uniforms: { detailMap: { value: detailTexture() } },
-      fragPre: 'uniform sampler2D detailMap;',
+      uniforms: { detailMap: { value: detailTexture() }, ...SEASON_U },
+      fragPre: 'uniform sampler2D detailMap; uniform float uSnow, uAutumn, uWet;',
       frag: `
         vec2 gw = vWPos.xz;
         float inside = step(0.0, gw.x) * step(gw.x, ${M}.0) * step(0.0, gw.y) * step(gw.y, ${M}.0);
         diffuseColor.rgb = mix(vec3(${base.r.toFixed(4)}, ${base.g.toFixed(4)}, ${base.b.toFixed(4)}), diffuseColor.rgb, inside);
         vec3 dA = texture2D(detailMap, gw * 0.31).rgb, dB = texture2D(detailMap, gw * 0.043).rgb;
-        diffuseColor.rgb *= mix(vec3(1.0), (dA * 0.55 + dB * 0.45) * 2.0, 0.9);`,
+        diffuseColor.rgb *= mix(vec3(1.0), (dA * 0.55 + dB * 0.45) * 2.0, 0.9);
+        // seasons (M14): autumn browns the grass, rain darkens it, winter covers it with snow
+        vec3 gc = diffuseColor.rgb;
+        float gr = clamp((gc.g - max(gc.r, gc.b)) * 5.0, 0.0, 1.0);
+        float gl = dot(gc, vec3(0.3, 0.59, 0.11));
+        gc = mix(gc, vec3(0.6, 0.5, 0.22) * (gl / 0.55), gr * uAutumn * 0.75);
+        gc = mix(gc, vec3(dot(gc, vec3(0.3, 0.59, 0.11))), uWet * 0.4) * (1.0 - uWet * 0.18);
+        gc = mix(gc, vec3(0.9, 0.93, 0.98) * (0.92 + 0.16 * dA.g), uSnow * (0.8 + 0.2 * dB.g));
+        diffuseColor.rgb = gc;`,
     });
     const ground = new Mesh(geo, groundMat);
     ground.receiveShadow = true;
