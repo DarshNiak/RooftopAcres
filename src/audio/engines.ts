@@ -131,7 +131,7 @@ class Voice {
     this.vol = c.createGain(); this.vol.gain.value = 0.0001;
     this.pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
     this.toolPan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
-    const toolOut = c.createGain(); toolOut.gain.value = 0.45; this.toolPan.connect(toolOut); toolOut.connect(bus.sfx);
+    const toolOut = c.createGain(); toolOut.gain.value = 0.2; this.toolPan.connect(toolOut); toolOut.connect(bus.sfx);
     this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 900; this.lp.Q.value = 0.5;
     this.body = c.createBiquadFilter(); this.body.type = 'lowshelf'; this.body.frequency.value = 140; this.body.gain.value = 0;
     const ws = c.createWaveShaper(); ws.curve = warm;
@@ -178,7 +178,7 @@ class Voice {
     let loadT = e.working ? 0.85 : e.push > 0.05 ? 0.3 + 0.7 * e.push : 0.04;
     // a plough dragging through soil: the engine lugs — full load, the revs sag a touch. Standing still it pulls nothing.
     const pull = e.drag ? clamp(Math.abs(e.spd) / 1.2, 0, 1) : 0;
-    if (pull > 0) { loadT = Math.max(loadT, 0.55 + 0.4 * pull); target *= 1 - 0.1 * pull; }
+    if (pull > 0) { loadT = Math.max(loadT, 0.4 + 0.2 * pull); target *= 1 - 0.04 * pull; }
     this.pull = pull;
     if (t < this.shiftUntil) { target = this.dipFrom * 0.72; loadT = 0.1; } // clutch in: revs fall, no load
     if (age < 0.5) { target = -0.7 + age * 0.4; loadT = 0.2; }           // cranking
@@ -257,7 +257,7 @@ class Voice {
       const rumble = noiseLoop(true)!, rf = c.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = want === 'plough' ? 240 : 320; rf.Q.value = 0.7;
       const rg = c.createGain(); rg.gain.value = want === 'plough' ? 1 : 0.6;
       const hiss = noiseLoop()!, hf = c.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = want === 'plough' ? 1000 : 1700; hf.Q.value = 0.9;
-      const hg = c.createGain(); hg.gain.value = want === 'plough' ? 0.18 : 0.26;
+      const hg = c.createGain(); hg.gain.value = want === 'plough' ? 0.1 : 0.15;
       // slow uneven swell, like soil of changing weight
       const wob = c.createOscillator(); wob.frequency.value = 0.7; const wd = c.createGain(); wd.gain.value = 0.25; wob.connect(wd); wd.connect(rg.gain);
       rumble.connect(rf); rf.connect(rg); rg.connect(g); hiss.connect(hf); hf.connect(hg); hg.connect(g);
@@ -270,7 +270,7 @@ class Voice {
     // clods crumbling off the mouldboard / tines, faster with speed
     if (t > this.nextCrumb) {
       this.nextCrumb = t + (want === 'plough' ? 0.09 : 0.06) + Math.random() * 0.22 / (0.4 + m);
-      noise(this.toolPan, 0.06 + Math.random() * 0.08, gain * m * (0.05 + Math.random() * 0.06), 380 + Math.random() * (want === 'plough' ? 500 : 1100), 0.8, 0, 'lowpass');
+      noise(this.toolPan, 0.06 + Math.random() * 0.08, gain * m * (0.03 + Math.random() * 0.04), 380 + Math.random() * (want === 'plough' ? 500 : 1100), 0.8, 0, 'lowpass');
     }
     // now and then a stone rings off the steel
     if (t > this.nextStone) {
