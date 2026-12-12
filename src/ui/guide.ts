@@ -1,10 +1,11 @@
-// Grandpa Ike's guided first steps (§25.2, M13 step 3): the friendly neighbour talks you
+// The neighbour grandpa's guided first steps (Manubapa, Nathubapa or Bhimubapa — one per farm) (§25.2, M13 step 3): the friendly neighbour talks you
 // through the first few things in a small speech bubble, with a bouncing arrow at what to tap.
 // Progress is per farm and farmer on this device; every step can be skipped and the whole
 // guide turned off. It never blocks anything: the farm works the same with or without it.
 import type { GameState } from '../sim/state';
 import { stats } from '../sim/milestones';
 import type { Camera } from '../render/camera';
+import { grandpaName } from '../data/grandpa';
 
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
@@ -26,7 +27,7 @@ const jobOn = (s: GameState, num: number, kind?: string) => { const f = s.fields
 export const GUIDE: Step[] = [
   {
     id: 'tractor', target: { k: 'world', at: s => s.vehicles.find(v => v.model === 't_rusty')?.pos ?? null },
-    say: 'Howdy, neighbour! I’m <b>Grandpa Ike</b> from the farm next door. That red one’s <b>Old Rusty</b>, your tractor — old, but she works! Give her a tap.',
+    say: 'Howdy, neighbour! I’m <b>{gp}</b> from the farm next door. That red one’s <b>Old Rusty</b>, your tractor — old, but she works! Give her a tap.',
     done: (_s, f) => f.has('tractor'),
   },
   {
@@ -58,7 +59,7 @@ export const GUIDE: Step[] = [
     done: (_s, f) => f.has('friends'),
   },
   {
-    id: 'end', target: null, ok: 'Thanks, Ike! 👋',
+    id: 'end', target: null, ok: 'Thanks, {gp}! 👋',
     say: 'That’s the lot! From here it’s your farm — tap the <b>🎯 goal</b> pill to pick something to work towards. I’ll be at the Co-op if you need me.',
     done: () => false,
   },
@@ -77,10 +78,13 @@ export class Guide {
 
   /** the step whose target the camera last moved to (only once per step) */
   private framed = '';
+  /** this farm's grandpa */
+  readonly gp: string;
   private dir = 'down';
 
   constructor(private state: () => GameState, private cam: () => Camera, farmId: string, me: string, parent: HTMLElement, start: boolean, private focus: (x: number, y: number) => void) {
     this.key = `ra.guide.${farmId}.${me}`;
+    this.gp = grandpaName(farmId);
     let s: Saved | null = null;
     try { s = JSON.parse(localStorage.getItem(this.key) ?? 'null'); } catch { /* private mode */ }
     // a farm that is past its first minutes (or one this farmer has played before) gets no guide
@@ -118,12 +122,12 @@ export class Guide {
     const blocked = !st || b.classList.contains('driving') || !!document.querySelector('.panel, .sheet-backdrop.open, .story, .intro, .screen, .levelup');
     if (blocked) { this.root.classList.remove('open'); this.arrow.classList.remove('open'); return; }
     const busy = st.busy?.(s) ?? null;
-    const html = busy ?? st.say;
+    const html = (busy ?? st.say).replace('{gp}', this.gp);
     const key = `${st.id}|${html}`;
     if (key !== this.shown) {
       this.shown = key;
       this.root.innerHTML = `<div class="gface">👴</div><div class="gbody"><p>${html}</p>
-        <div class="gacts">${st.target?.k === 'world' && !busy ? '<button class="ghost small" data-show>📍 Show me</button>' : ''}${st.ok ? `<button class="primary small" data-ok>${st.ok}</button>` : busy ? '' : '<button class="ghost small" data-skip>Skip</button>'}<button class="ghost small" data-off aria-label="Hide the guide">✕</button></div></div>`;
+        <div class="gacts">${st.target?.k === 'world' && !busy ? '<button class="ghost small" data-show>📍 Show me</button>' : ''}${st.ok ? `<button class="primary small" data-ok>${st.ok.replace('{gp}', this.gp)}</button>` : busy ? '' : '<button class="ghost small" data-skip>Skip</button>'}<button class="ghost small" data-off aria-label="Hide the guide">✕</button></div></div>`;
       this.root.querySelector('[data-ok]')?.addEventListener('click', () => this.finish(st.id));
       this.root.querySelector('[data-show]')?.addEventListener('click', () => { const w = st.target?.k === 'world' ? st.target.at(this.state()) : null; if (w) this.focus(w.x, w.y); });
       this.root.querySelector('[data-skip]')?.addEventListener('click', () => this.finish(st.id));
