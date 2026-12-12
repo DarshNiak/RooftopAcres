@@ -12,7 +12,7 @@ import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
-import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { GuestSession, HostSession, NET_VERSION, PULL, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { cleanCode, newCode, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import { Coop, slotName, slotTime } from './ui/coop';
@@ -433,6 +433,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     return net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
   };
   const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
+  /** friends' farmers on foot (src/walk): set once walk mode exists */
+  let onFoot: (m: FootMsg) => void = () => {};
   let onlineKey = '';
   /** Run the farm from this phone (opening it, putting it online, or taking over from a host who left). */
   function startHosting(t: Transport, code: string, expect: string[] = []): HostSession {
@@ -461,6 +463,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         coop.update(); hud.updateFarmers();
       },
       emote: onEmote,
+      foot: m => onFoot(m),
       mirror: (json, rev, lineage) => {
         const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
         if (!s) { hud.toast('Their copy could not be opened — carrying on with yours'); return; }
@@ -563,6 +566,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     };
     hk.saved = (rev, lineage) => { hostRev = rev; hostLineage = lineage; };
     hk.emote = onEmote;
+    hk.foot = m => onFoot(m);
     hk.waiting = on => coop.setStatus(on ? `⏳ Waiting for ${hostName}…` : null);
     hk.syncing = () => { coop.setStatus('🔄 Syncing…'); setTimeout(() => coop.setStatus(null), 2500); };
     guest.session.attach(sim);
@@ -624,7 +628,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   });
   app.append(ride.root);
   // ---- walk mode: your farmer on foot with a joystick (src/walk; Settings → Walk around turns it off)
-  const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active });
+  const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active, send: m => net?.foot(m) });
+  onFoot = m => walk.heard(m);
   app.append(walk.stick.root);
   async function enterRide(id: number) {
     const r = await command({ type: 'ride', by: me, vehicle: id });

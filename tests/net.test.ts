@@ -4,7 +4,7 @@ import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
 import { MemoryHub } from '../src/net/transport';
-import { claimWins, GuestSession, HostSession, NET_VERSION, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
+import { claimWins, footOk, GuestSession, HostSession, NET_VERSION, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
 import { apply } from '../src/sim/commands';
@@ -271,5 +271,31 @@ describe('lockstep co-op (§18.1)', () => {
     expect(yieldedB).toBe(OWNER);
     expect(yieldedA).toBe('');
     A.close(); B.close();
+  });
+});
+
+describe('farmers on foot in co-op (src/walk)', () => {
+  it('a friend’s farmer reaches the host, and the host’s the friend, named by who really sent it; bad ones are dropped', async () => {
+    const p = pair();
+    await run(p, 3);
+    const atHost: FootMsg[] = [], atGuest: FootMsg[] = [];
+    (p.host as any).hooks.foot = (m: FootMsg) => atHost.push(m);
+    (p.guest as any).hooks.foot = (m: FootMsg) => atGuest.push(m);
+    const pose = [570, 668, 0, 1.2, 3, 0, 1, 0, 0, 0];
+    // the friend claims to be the owner: the host names it by who really sent it
+    p.guest.foot({ k: 'walk', by: OWNER, p: pose });
+    p.guest.foot({ k: 'walk', by: FRIEND, p: [1, 2, 3] });                         // malformed
+    p.guest.foot({ k: 'bonk', by: FRIEND, to: OWNER, vx: 2, vy: -1 });
+    p.host.foot({ k: 'walk', by: OWNER, p: pose });
+    await run(p, 2);
+    expect(atHost).toEqual([{ k: 'walk', by: FRIEND, p: pose }, { k: 'bonk', by: FRIEND, to: OWNER, vx: 2, vy: -1 }]);
+    expect(atGuest).toEqual([{ k: 'walk', by: OWNER, p: pose }]);
+    // none of it touches the farm: both copies are still identical
+    expect(JSON.stringify(p.gs())).toBe(JSON.stringify(p.hs()));
+  });
+  it('checks foot messages', () => {
+    expect(footOk({ k: 'walk', by: 'a', p: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0] })).toBe(true);
+    expect(footOk({ k: 'walk', by: 'a', p: [0, 0, 0, 0, 0, 0, 1, 0, 0, NaN] })).toBe(false);
+    expect(footOk({ k: 'bonk', by: 'a', to: 'b', vx: 1e3, vy: 0 })).toBe(false);
   });
 });

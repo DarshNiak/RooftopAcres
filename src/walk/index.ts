@@ -11,7 +11,9 @@ import { bodyCircles, sceneryHit } from '../sim/collide';
 import type { GameState, Vehicle } from '../sim/state';
 import { heightAt } from '../render/terrain';
 import type { WorldRenderer } from '../render/world';
+import type { FootMsg } from '../net/session';
 import { Farmer3D } from './farmer3d';
+import { Friends } from './friends';
 import { WalkStick } from './stick';
 import { Walker, stickToWorld } from './walker';
 
@@ -23,7 +25,13 @@ export interface WalkHooks {
   enterDrive(id: number): void;
   /** driving or riding along right now (the farmer is in a cab) */
   busy(): boolean;
+  /** send our farmer's spot / a bump to the friends in co-op (nothing when farming alone) */
+  send?(m: FootMsg): void;
 }
+
+/** Running into a friend faster than this (closing speed, m/s) knocks you both apart. */
+export const BONK_SPEED = 3.2;
+const BONK_COOLDOWN = 2.5;
 
 export class WalkMode {
   readonly walker: Walker;
@@ -33,18 +41,26 @@ export class WalkMode {
   private near: number | null = null;
   private saveT = 0; private stillFor = 0; private wasBusy = false;
   private key: string;
+  readonly friends: Friends;
+  private sendT = 0; private sentVis = -1; private knocks = 0; private knock = [0, 0]; private lastBonk = -99; private clock = 0;
 
-  constructor(private world: WorldRenderer, private state: () => GameState, me: string, colour: string, private hooks: WalkHooks) {
+  constructor(private world: WorldRenderer, private state: () => GameState, private me: string, colour: string, private hooks: WalkHooks) {
+    this.friends = new Friends(world, me);
     this.key = `ra.farmer.${state().farmId}`;
-    let at = HOME;
+    // each farmer has their own spot by the house, so friends don't start inside each other
+    let h = 0; for (const ch of me) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    let at = { x: HOME.x + ((h % 7) - 3) * 1.4, y: HOME.y + (((h >> 3) % 5) - 2) * 1.4 };
     try { const s = JSON.parse(localStorage.getItem(this.key) || 'null'); if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) at = s; } catch { /* fresh */ }
     this.walker = new Walker(at.x, at.y);
     this.walker.place(at.x, at.y, this.blocked);
     this.farmer = new Farmer3D(colour);
     this.farmer.onStep = s => this.step(s);
     world.scene.add(this.farmer.root);
+    this.farmer.onClonk = s => sfx('clonk', { gain: 0.25 + 0.5 * s, gap: 0.04 });
+    this.farmer.rejoinAt = (x, y) => { this.walker.place(x, y, this.blocked); this.farmer.root.position.x = this.walker.x; this.farmer.root.position.z = this.walker.y; };
+    this.farmer.onRejoin = () => { sfx('snap', { gain: 0.6 }); this.sendT = 99; };
+    this.friends.onClonk = (f, s) => { const g = this.hearAt(f.x, f.y); if (g > 0.05) sfx('clonk', { gain: g * (0.2 + 0.4 * s), gap: 0.04 }); };
     this.stick = new WalkStick({ getIn: () => this.getIn() });
-    void me;
   }
 
   /** Is walk mode switched on (and allowed here)? */
@@ -55,6 +71,11 @@ export class WalkMode {
   /** Scenery, water and machines are solid. */
   private blocked = (x: number, y: number, r: number): boolean => {
     if (sceneryHit(x, y, r)) return true;
+    // friends are solid, but you can always step away from one you're standing in
+    for (const f of this.friends.around()) {
+      const dx = f.x - x, dy = f.y - y, rr = 0.36 + r, d2 = dx * dx + dy * dy;
+      if (d2 < rr * rr && d2 < (f.x - this.walker.x) ** 2 + (f.y - this.walker.y) ** 2) return true;
+    }
     for (const v of this.state().vehicles) {
       if (Math.abs(v.pos.x - x) > 14 || Math.abs(v.pos.y - y) > 14) continue;
       const p = this.world.pose(v);
@@ -106,19 +127,88 @@ export class WalkMode {
       { size: 0.35 + 0.25 * strength, vx: (Math.random() - 0.5) * 0.8 - w.vx * 0.1, vy: (Math.random() - 0.5) * 0.8 - w.vy * 0.1, vz: 0.5, c: '#B39A78' });
   }
 
+  /** How loud something at (x, y) is for us: full close by, nothing past 40 m. */
+  private hearAt(x: number, y: number) { const t = this.world.cam; return Math.max(0, 1 - Math.hypot(x - t.x, y - t.y) / 40); }
+
+  /** A friend's farmer moved or bumped someone (from co-op). */
+  heard(m: FootMsg) {
+    if (m.k === 'walk') { this.friends.heard(m.by, m.p); return; }
+    const f = this.friends.all.get(m.by);
+    if (m.to === this.me) this.knockedApart(m.vx, m.vy, f ? this.hearAt(f.x, f.y) : 1);
+  }
+
+  /** Knocked to bits: everything flies off along (vx, vy) and clicks back together a second later. */
+  knockedApart(vx: number, vy: number, loud = 1) {
+    if (!this.on || this.hooks.busy() || this.clock - this.lastBonk < BONK_COOLDOWN) return false;
+    if (!this.farmer.breakApart(vx, vy)) return false;
+    this.lastBonk = this.clock;
+    this.knocks++; this.knock = [vx, vy];
+    this.walker.vx = this.walker.vy = 0;
+    sfx('bonk', { gain: 0.5 + 0.4 * loud, gap: 0.1 });
+    if (typeof navigator !== 'undefined' && settings.haptics !== false) navigator.vibrate?.(60);
+    this.sendT = 99;
+    return true;
+  }
+
+  /** Our farmer's spot, to the friends: ten times a second while moving, once a second standing still. */
+  private share(dt: number, vis: boolean) {
+    if (!this.hooks.send) return;
+    const w = this.walker, busyMoving = vis && (w.speed > 0.05 || !w.grounded || this.farmer.broken);
+    this.sendT += dt;
+    if (this.sendT < (busyMoving ? 0.1 : 1) && this.sentVis === +vis) return;
+    this.sendT = 0; this.sentVis = +vis;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    this.hooks.send({ k: 'walk', by: this.me, p: [r2(w.x), r2(w.y), r2(w.z), r2(w.face), r2(w.vx), r2(w.vy), +vis, this.knocks, r2(this.knock[0]), r2(this.knock[1])] });
+  }
+
+  /** Run into a friend hard and you both fly to bits. */
+  private bumps() {
+    const w = this.walker;
+    for (const f of this.friends.around()) {
+      const dx = w.x - f.x, dy = w.y - f.y, d = Math.hypot(dx, dy);
+      if (d > 0.95 || d < 1e-3 || Math.abs(w.z - f.z) > 0.8) continue;
+      const nx = dx / d, ny = dy / d;
+      // how fast we're coming together along the line between us
+      const closing = -((w.vx - f.vx) * nx + (w.vy - f.vy) * ny);
+      if (closing < BONK_SPEED) continue;
+      const k = 0.55 * closing;
+      if (!this.knockedApart(nx * k, ny * k)) return;
+      f.farmer.breakApart(-nx * k, -ny * k);                              // theirs flies apart on our screen right away
+      this.hooks.send?.({ k: 'bonk', by: this.me, to: f.user, vx: -nx * k, vy: -ny * k });
+      for (let i = 0; i < 8; i++) this.world.fx.spawn('dust', (w.x + f.x) / 2, (w.y + f.y) / 2, 0.8, { size: 0.5, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, vz: 1.5, c: '#E8D9B8' });
+      return;
+    }
+  }
+
   update(dt: number) {
     const on = this.on, busy = this.hooks.busy();
+    this.clock += dt;
     this.stick.show(on && !busy);
     this.farmer.setVisible(on && !busy);
+    this.friends.update(dt);
+    this.share(dt, on && !busy);
+    const w0 = this.walker;
+    this.world.walkTags = [...this.friends.around(), ...[...this.friends.all.values()].filter(f => f.visible && f.farmer.broken)]
+      .map(f => ({ user: f.user, x: f.x, y: f.y, z: heightAt(f.x, f.y) + f.z, self: false }));
+    if (on && !busy) this.world.walkTags.push({ user: this.me, x: w0.x, y: w0.y, z: heightAt(w0.x, w0.y) + w0.z, self: true });
     if (!on) { this.detach(); this.stick.offer(null); return; }
     if (busy) { this.wasBusy = true; this.attached = false; this.world.followPoint = null; return; }
     if (this.wasBusy) this.wasBusy = false;
+    if (this.farmer.broken) {
+      // in bits: no moving, no jumping — the camera keeps watching
+      this.stick.takeJump(); this.walker.vx = this.walker.vy = 0;
+      this.farmer.update(dt, w0.x, w0.y, heightAt(w0.x, w0.y), w0.z, w0.face, 0, 0, false, 0);
+      this.world.dirty = true;
+      return;
+    }
     const [sx, sy] = this.stick.vec();
     if (this.stick.pushed) this.attach();
     const cam = this.world.cam, az = Math.PI / 4 - cam.yaw * Math.PI / 2;
     const [ix, iy] = stickToWorld(sx, sy, az);
     const w = this.walker;
     if (this.stick.takeJump()) { this.attach(); if (w.jump()) sfx('whoosh', { gain: 0.25, gap: 0.2 }); }
+    this.bumps();                                                          // before the step: a hard run-in stops you dead
+    if (this.farmer.broken) return;
     w.step(dt, ix, iy, this.blocked);
     if (w.landed > 0.3) { sfx('step', { gain: 0.6 * w.landed, gap: 0.05 }); this.step(0.8); }
     this.farmer.update(dt, w.x, w.y, heightAt(w.x, w.y), w.z, w.face, w.speed, w.turn, !w.grounded, w.landed);

@@ -6,7 +6,7 @@ const DUR: Record<string, number> = { fanfare: 1.8, level_up: 2, chime: 0.8, kac
 
 export type SfxName = 'click' | 'tab' | 'open_card' | 'close_card' | 'coin' | 'kaching' | 'plink' | 'chime' | 'fanfare' | 'thunk'
   | 'clank' | 'stamp' | 'horn' | 'cash_register' | 'poof' | 'sparkle' | 'pour_stop' | 'error' | 'level_up' | 'photo'
-  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full' | 'step';
+  | 'gull' | 'bird' | 'hopper' | 'whoosh' | 'cough' | 'backfire' | 'pop' | 'owl' | 'cow' | 'full' | 'step' | 'clonk' | 'bonk' | 'snap';
 
 export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = {}) {
   if (!ctx) return;
@@ -35,6 +35,12 @@ export function sfx(name: SfxName, opts: Place & { n?: number; gap?: number } = 
     case 'stamp': noise(o, 0.08, 0.3, 800, 0.7, 0, 'lowpass'); tone(o, 140, 0.1, 'sine', 0.25); break;
     case 'horn': for (const f of [349, 440]) { const n = ctx.createBiquadFilter(); n.type = 'lowpass'; n.frequency.value = 1800; n.connect(o); tone(n, f, 0.42, 'square', 0.06, 0, 0, 0.02); } break;
     case 'cash_register': for (const f of [523, 1377, 2411]) tone(o, f, 0.12, 'triangle', 0.06); tone(o, 2637, 0.3, 'sine', 0.1, 0.08); break;
+    // wooden doll bits: a hollow knock as a piece hits the ground
+    case 'clonk': tone(o, 520 * r * (0.8 + Math.random() * 0.5), 0.07, 'triangle', 0.12, 0, 380); noise(o, 0.03, 0.12, 1400 * r, 3, 0, 'bandpass'); break;
+    // running into a friend: a big wooden thwack and a cartoon boing
+    case 'bonk': tone(o, 180 * r, 0.12, 'sine', 0.3, 0, 70); noise(o, 0.06, 0.3, 900, 1.5, 0, 'bandpass'); tone(o, 300 * r, 0.45, 'sine', 0.1, 0.05, 620); for (let i = 0; i < 3; i++) tone(o, 700 + i * 260, 0.06, 'triangle', 0.07, 0.02 + i * 0.03, 400); break;
+    // clicking back together: quick clicks rising into a pop
+    case 'snap': for (let i = 0; i < 4; i++) tone(o, (900 + i * 300) * r, 0.03, 'square', 0.035, i * 0.045); tone(o, 600 * r, 0.1, 'sine', 0.14, 0.2, 1300); break;
     case 'step': noise(o, 0.05, 0.16, 420 * r, 0.9, 0, 'lowpass'); tone(o, 95 * r, 0.05, 'sine', 0.08, 0, 70); break;
     case 'poof': noise(o, 0.3, 0.2, 2000, 0.8, 0, 'lowpass', 300); break;
     case 'sparkle': for (let i = 0; i < 5; i++) tone(o, 2000 + Math.random() * 2000, 0.05, 'sine', 0.05, i * 0.06); break;

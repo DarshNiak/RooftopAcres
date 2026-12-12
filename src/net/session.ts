@@ -20,6 +20,15 @@ const HOST_ONLY = new Set<Command['type']>(['catchUp', 'online', 'netKey']);
 export interface Copy { farmId: string; rev: number; revBy: string; lineage: [number, string][]; savedAt: number }
 export interface Hello { k: 'hello'; v: number; game: string; user: string; key: string; copies: Copy[] }
 export interface StateMsg { k: 'state'; tick: number; json: string; rev: number; lineage: [number, string][]; host: string; resync?: boolean }
+/** A farmer on foot (src/walk): cosmetic, outside the sim, sent straight round — never part of the lockstep.
+ *  walk.p = [x, y, z, face, vx, vy, visible 0/1, times knocked apart, knock vx, knock vy]. bonk: `by` ran into `to` hard. */
+export type FootMsg = { k: 'walk'; by: string; p: number[] } | { k: 'bonk'; by: string; to: string; vx: number; vy: number };
+const FOOT_LEN = 10;
+/** Is this a well-formed foot message (from anyone: it's checked before use or relay)? */
+export function footOk(m: FootMsg): boolean {
+  if (m.k === 'walk') return Array.isArray(m.p) && m.p.length === FOOT_LEN && m.p.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e5);
+  return typeof m.to === 'string' && m.to.length < 64 && [m.vx, m.vy].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 50);
+}
 type Entry = [user: string, seq: number, cmd: Command];
 /** ticks of a guest's driving the host keeps in hand to ride out a bumpy connection (0.2 s, up to 0.6 s) */
 const POSE_BUFFER = 2, POSE_BUFFER_MAX = 6;
@@ -32,6 +41,7 @@ type Wire =
   | { k: 'h'; t: number; h: number }
   | { k: 'resync' }
   | { k: 'emote'; by: string; e: string }
+  | FootMsg
   | { k: 'saved'; rev: number; lineage: [number, string][] }
   | { k: 'bye'; user: string }
   | { k: 'pull'; farmId: string }
@@ -71,6 +81,8 @@ export interface HostHooks {
   /** Who is online changed (users, the host first). */
   online?(users: string[]): void;
   emote?(by: string, e: string): void;
+  /** A friend's farmer on foot moved, or bumped someone (src/walk). */
+  foot?(m: FootMsg): void;
   /** A guest sent its own copy of the farm (admit() answered PULL): continue from it. */
   mirror?(json: string, rev: number, lineage: [number, string][]): void;
   /** Another host already runs this farm with more farmers (or started first): hand over and join it. */
@@ -88,6 +100,7 @@ export interface GuestHooks {
   alone?(): void;
   saved?(rev: number, lineage: [number, string][]): void;
   emote?(by: string, e: string): void;
+  foot?(m: FootMsg): void;
   /** Waiting for the host's next tick for a while (true) or not any more (false). */
   waiting?(on: boolean): void;
   /** Hashes differed: a fresh copy has been asked for. */
@@ -176,6 +189,8 @@ export class HostSession {
   /** Tell guests the host saved (they keep a mirror with the same rev). */
   saved(rev: number, lineage: [number, string][]) { if (this.peers.size) this.net.send({ k: 'saved', rev, lineage } satisfies Wire); }
   emote(e: string) { this.net.send({ k: 'emote', by: this.me, e } satisfies Wire); this.hooks.emote?.(this.me, e); }
+  /** Our own farmer on foot: to everyone. */
+  foot(m: FootMsg) { if (this.peers.size) this.net.send({ ...m, by: this.me } satisfies Wire); }
   /** After the host replaced its state: everyone gets the new copy. */
   resendAll() { for (const id of this.peers.keys()) this.sendState(id, true); }
 
@@ -234,6 +249,14 @@ export class HostSession {
         if (!p || !EMOTE_OK.test(m.e)) return;
         this.hooks.emote?.(p.user, m.e);
         for (const id of this.peers.keys()) if (id !== from) this.net.send({ k: 'emote', by: p.user, e: m.e } satisfies Wire, id);
+        return;
+      }
+      case 'walk': case 'bonk': {
+        const p = this.peers.get(from);
+        if (!p || !footOk(m)) return;
+        const f = { ...m, by: p.user } as FootMsg;
+        this.hooks.foot?.(f);
+        for (const id of this.peers.keys()) if (id !== from) this.net.send(f satisfies Wire, id);
         return;
       }
       case 'bye': this.dropPeer(from); return;
@@ -397,6 +420,7 @@ export class GuestSession {
   get alpha() { return Math.min(1, this.acc / TICK_MS_NET); }
 
   emote(e: string) { if (this.host) this.net.send({ k: 'emote', by: this.me, e } satisfies Wire, this.host); this.hooks.emote?.(this.me, e); }
+  foot(m: FootMsg) { if (this.host && this.connected) this.net.send({ ...m, by: this.me } satisfies Wire, this.host); }
   /** Send our own copy to the host (it asked with pull). */
   sendMirror(json: string, rev: number, lineage: [number, string][]) { if (this.host) this.net.send({ k: 'mirror', json, rev, lineage } satisfies Wire, this.host); }
 
@@ -457,6 +481,7 @@ export class GuestSession {
       case 'h': if (from === this.host) this.hashes.set(m.t, m.h); return;
       case 'saved': if (from === this.host) this.hooks.saved?.(m.rev, m.lineage); return;
       case 'emote': this.hooks.emote?.(m.by, m.e); return;
+      case 'walk': case 'bonk': if (from === this.host && footOk(m)) this.hooks.foot?.(m); return;
       case 'bye': this.probers.delete(from); if (from === this.host) this.lostHost(); return;
       case 'host': this.heard = true; this.stopProbe(); if (!this.host) this.net.send(this.hello, from); return;
       case 'probe': if (m.user !== this.me) this.probers.set(from, { user: m.user, at: m.at }); return;

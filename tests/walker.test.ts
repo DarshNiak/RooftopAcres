@@ -49,3 +49,26 @@ describe('walk mode: the farmer on foot', () => {
     }
   });
 });
+
+describe('the wooden-doll bump (src/walk/farmer3d)', () => {
+  it('flies to bits, lies there, then clicks back together exactly as it was', async () => {
+    const { Farmer3D, SCATTER_S, REJOIN_S } = await import('../src/walk/farmer3d');
+    const f = new Farmer3D('#3A7BD5');
+    f.update(0.016, 10, 20, 0, 0, 1, 0, 0, false, 0);
+    f.root.updateMatrixWorld(true);
+    const before = f.root.children.length;
+    let clonks = 0, rejoined = 0, at: number[] = [];
+    f.onClonk = () => clonks++; f.onRejoin = () => rejoined++; f.rejoinAt = (x, y) => { at = [x, y]; };
+    expect(f.breakApart(3, 0)).toBe(true);
+    expect(f.breakApart(3, 0)).toBe(false);                               // already in bits
+    expect(f.broken).toBe(true);
+    for (let t = 0; t < SCATTER_S + REJOIN_S + 0.1; t += 0.016) f.update(0.016, 10, 20, 0, 0, 1, 0, 0, false, 0);
+    expect(f.broken).toBe(false);
+    expect(clonks).toBeGreaterThan(2);
+    expect(rejoined).toBe(1);
+    expect(at[0]).toBeGreaterThan(10);                                    // knocked along +x, puts itself back together further on
+    expect(f.root.children.length).toBe(before);                         // every bit back with its parent
+    f.update(0.016, 10, 20, 0, 0, 1, 0, 0, false, 0);
+    expect(f.root.position.x).toBe(10);
+  });
+});

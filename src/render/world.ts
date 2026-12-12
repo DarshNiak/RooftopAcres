@@ -83,6 +83,8 @@ export class WorldRenderer {
   follow: number | null = null;
   /** walk mode: where the farmer on foot is, for the camera to follow (null = not following) */
   followPoint: (() => { x: number; y: number } | null) | null = null;
+  /** farmers on foot (src/walk): a name tag (not for yourself) and their emotes above the head */
+  walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
   /** vehicle being hand-driven: chase camera behind it (§1a.2) */
   chase: number | null = null;
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number; sp: number }>();
@@ -502,6 +504,24 @@ export class WorldRenderer {
       }
       // emotes (§17.8) pop above the machine the farmer is driving for 3 s
       const em = v.drive ? this.emotes.get(v.drive.by) : undefined;
+      if (em && em.until > performance.now()) {
+        const k = Math.min(1, (em.until - performance.now()) / 400), size = 26 * (0.6 + 0.4 * Math.min(1, (performance.now() - em.at) / 200));
+        ctx.save(); ctx.globalAlpha = k; ctx.font = `${Math.round(size)}px sans-serif`; ctx.fillText(em.e, x, yy - 6 - (performance.now() - em.at) / 120); ctx.restore();
+      }
+    }
+    for (const f of this.walkTags) {
+      if (!cam.inFront(f.x, f.y, f.z + 2)) continue;
+      const [x, y] = cam.toScreen(f.x, f.y, f.z + 2);
+      if (x < -50 || y < -30 || x > cam.W + 50 || y > cam.H + 30) continue;
+      let yy = y - 6;
+      if (!f.self) {
+        const w = ctx.measureText(f.user).width + 12;
+        ctx.fillStyle = colourFor(f.user);
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(f.user, x, yy + 0.5);
+        yy -= 20;
+      }
+      const em = this.emotes.get(f.user);
       if (em && em.until > performance.now()) {
         const k = Math.min(1, (em.until - performance.now()) / 400), size = 26 * (0.6 + 0.4 * Math.min(1, (performance.now() - em.at) / 200));
         ctx.save(); ctx.globalAlpha = k; ctx.font = `${Math.round(size)}px sans-serif`; ctx.fillText(em.e, x, yy - 6 - (performance.now() - em.at) / 120); ctx.restore();
