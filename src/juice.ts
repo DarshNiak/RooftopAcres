@@ -5,7 +5,7 @@ import { GOODS } from './data/goods';
 import { MACHINES } from './data/machines';
 import { POIS } from './data/map';
 import { haptic, settings } from './audio/core';
-import { toolWorking } from './sim/manual';
+import { needsPower, toolWorking } from './sim/manual';
 import { sfx } from './audio/sfx';
 import { updateEngines, type EngineInput, type Layer } from './audio/engines';
 import { updateAmbience } from './audio/ambience';
@@ -222,17 +222,20 @@ export class Juice {
       const pl = this.place(pose.pos.x, pose.pos.y);
       const impl = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : undefined;
       const tool = impl ? MACHINES[impl.model].tool : def.tool;
-      const working = toolWorking(s, v);
+      const lowered = toolWorking(s, v);
+      // a plough or cultivator is only dragged: it works (and makes any noise) only while the machine moves
+      const drawn = lowered && !needsPower(tool), rolling = Math.abs(v.speed) > 0.3;
+      const working = lowered && (!drawn || rolling);
       let layer: Layer = null;
       if (v.mode === 'unloading') layer = 'pour';
-      else if (working) layer = tool === 'plough' ? 'plough' : tool === 'cultivator' ? 'cultivator' : tool === 'seeder' ? 'seeder' : tool === 'harvester' ? 'harvester' : null;
+      else if (lowered) layer = tool === 'plough' ? 'plough' : tool === 'cultivator' ? 'cultivator' : tool === 'seeder' ? 'seeder' : tool === 'harvester' ? 'harvester' : null;
       const max = (def.roadSpeed ?? 7);
       // accelerator: the driver's pedal when it pushes the way the machine is going (or from a standstill),
       // a hired driver's steady throttle otherwise; pushing against the motion is braking
       const moving = Math.abs(v.speed) > 0.3, pedal = v.drive ? v.drive.throttle / 100 : 0;
       const against = v.drive && moving && Math.sign(pedal) !== Math.sign(v.speed) && pedal !== 0;
       const push = v.drive ? (against ? 0 : Math.abs(pedal)) : working ? 0.7 : moving ? 0.45 : 0;
-      engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working,
+      engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working: lowered && !drawn, drag: drawn,
         layer, gain: pl.gain, pan: pl.pan, running: true, mine: this.world.chase === v.id });
 
       // emitters (rate-limited per vehicle)

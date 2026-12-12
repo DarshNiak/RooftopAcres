@@ -20,7 +20,11 @@ export interface EngineInput {
   push: number;
   /** braking against the motion */
   braking: boolean;
-  working: boolean; layer: Layer;
+  /** a PTO-driven tool is running (seeder, mower, baler…): the engine holds working revs */
+  working: boolean;
+  /** a drawn tool (plough, cultivator) is in the soil: heavy pull while moving, nothing while standing */
+  drag?: boolean;
+  layer: Layer;
   gain: number; pan: number; running: boolean;
   /** the machine you are driving (chase camera): fuller, closer sound */
   mine?: boolean;
@@ -112,6 +116,8 @@ class Voice {
   private layerG: GainNode | null = null; private layerAM: OscillatorNode | null = null;
   private layer: Layer = null;
   // engine state: rpm 0 = idle, 1 = rated (below 0 while cranking), load 0..1, turbo boost 0..1
+  private pull = 0;
+  private soil: { g: GainNode; stop: () => void; kind: Layer } | null = null; private nextCrumb = 0; private nextStone = 0;
   private rpm = -0.85; private load = 0.3; private boost = 0; private gear = 0; private shiftUntil = 0; private dipFrom = 0;
   private lastT = 0; private lastPush = 0; private lastBlow = 0; private born: number; private peakSpd = 0; private nextBackfire = 0;
   dead = false;
@@ -166,6 +172,10 @@ class Voice {
     if (e.push < 0.05) target *= 0.82;                                   // coasting: the revs sag
     if (e.working) target = Math.max(target, 0.62);                      // PTO speed while working
     let loadT = e.working ? 0.85 : e.push > 0.05 ? 0.3 + 0.7 * e.push : 0.04;
+    // a plough dragging through soil: the engine lugs — full load, the revs sag a touch. Standing still it pulls nothing.
+    const pull = e.drag ? clamp(Math.abs(e.spd) / 1.2, 0, 1) : 0;
+    if (pull > 0) { loadT = Math.max(loadT, 0.55 + 0.4 * pull); target *= 1 - 0.1 * pull; }
+    this.pull = pull;
     if (t < this.shiftUntil) { target = this.dipFrom * 0.72; loadT = 0.1; } // clutch in: revs fall, no load
     if (age < 0.5) { target = -0.7 + age * 0.4; loadT = 0.2; }           // cranking
     else if (age < 1.3) { target = Math.max(target, 0.32 - (age - 0.5) * 0.3); loadT = 0.5; } // catches, flares, settles
@@ -211,7 +221,7 @@ class Voice {
       this.whistleF!.frequency.setTargetAtTime(2100 + 2800 * this.boost, t, 0.15);
       this.whistleG.gain.setTargetAtTime(e.gain * ch.turbo * 0.045 * this.boost * this.boost * (e.mine ? 1 : 0.6), t, 0.12);
     }
-    this.setLayer(e.layer, e.gain);
+    this.setLayer(e.layer, e.gain, e.spd);
     if (this.model === 't_rusty' && t > this.nextBackfire) {
       this.nextBackfire = t + 25 + Math.random() * 30;
       if (e.gain > 0.2 && e.push < 0.05 && this.rpm > 0.3) sfx('backfire', { gain: e.gain * 0.7, pan: e.pan });
@@ -230,7 +240,47 @@ class Voice {
     noise(this.pan, 0.25, 0.05 * gain * this.boost, 5200, 0.7, 0.02, 'highpass');
   }
 
-  private setLayer(l: Layer, gain: number) {
+  /** Plough / cultivator in the soil: a rumble of turning earth, the hiss of steel through it, crumbling clods
+   *  and the odd stone — all following the ground speed, silent when the machine stands. */
+  private setSoil(l: Layer, gain: number, spd: number) {
+    const c = ctx!, t = c.currentTime;
+    const want = l === 'plough' || l === 'cultivator' ? l : null;
+    if (this.soil && this.soil.kind !== want) { this.soil.stop(); this.soil = null; }
+    if (!want) return;
+    if (!this.soil) {
+      const g = c.createGain(); g.gain.value = 0.0001; g.connect(this.pan);
+      const rumble = noiseLoop(true)!, rf = c.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = want === 'plough' ? 240 : 320; rf.Q.value = 0.7;
+      const rg = c.createGain(); rg.gain.value = want === 'plough' ? 1 : 0.6;
+      const hiss = noiseLoop()!, hf = c.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = want === 'plough' ? 1000 : 1700; hf.Q.value = 0.9;
+      const hg = c.createGain(); hg.gain.value = want === 'plough' ? 0.18 : 0.26;
+      // slow uneven swell, like soil of changing weight
+      const wob = c.createOscillator(); wob.frequency.value = 0.7; const wd = c.createGain(); wd.gain.value = 0.25; wob.connect(wd); wd.connect(rg.gain);
+      rumble.connect(rf); rf.connect(rg); rg.connect(g); hiss.connect(hf); hf.connect(hg); hg.connect(g);
+      rumble.start(t, Math.random()); hiss.start(t, Math.random()); wob.start(t);
+      this.soil = { g, kind: want, stop: () => { g.gain.setTargetAtTime(0.0001, c.currentTime, 0.1); setTimeout(() => { try { rumble.stop(); hiss.stop(); wob.stop(); g.disconnect(); } catch { /* gone */ } }, 500); } };
+    }
+    const m = clamp(Math.abs(spd) / 2, 0, 1);                            // how hard it's being dragged
+    this.soil.g.gain.setTargetAtTime(Math.max(0.0001, gain * 0.32 * m), t, 0.15);
+    if (m < 0.05) return;
+    // clods crumbling off the mouldboard / tines, faster with speed
+    if (t > this.nextCrumb) {
+      this.nextCrumb = t + (want === 'plough' ? 0.09 : 0.06) + Math.random() * 0.22 / (0.4 + m);
+      noise(this.pan, 0.06 + Math.random() * 0.08, gain * m * (0.05 + Math.random() * 0.06), 380 + Math.random() * (want === 'plough' ? 500 : 1100), 0.8, 0, 'lowpass');
+    }
+    // now and then a stone rings off the steel
+    if (t > this.nextStone) {
+      this.nextStone = t + 1.2 + Math.random() * 5 / (0.3 + m);
+      if (this.nextStone - t < 6 && Math.random() < 0.7) {
+        const f = 1900 + Math.random() * 1400;
+        tone(this.pan, f, 0.12, 'triangle', gain * 0.03 * m); tone(this.pan, f * 1.52, 0.08, 'sine', gain * 0.015 * m);
+        noise(this.pan, 0.03, gain * 0.03 * m, 3500, 1, 0, 'highpass');
+      }
+    }
+  }
+
+  private setLayer(l: Layer, gain: number, spd = 0) {
+    this.setSoil(l, gain, spd);
+    if (l === 'plough' || l === 'cultivator') l = null;
     const c = ctx!, t = c.currentTime;
     if (l !== this.layer) {
       this.stopLayer();
@@ -244,8 +294,7 @@ class Voice {
         const amDepth = c.createGain(); amDepth.gain.value = 0.4;
         this.layerAM.connect(amDepth); amDepth.connect(am.gain);
         const [type, f, q, rate]: [BiquadFilterType, number, number, number] =
-          l === 'plough' ? ['bandpass', 300, 1, 6] : l === 'cultivator' ? ['bandpass', 1200, 2, 9]
-          : l === 'seeder' ? ['highpass', 3000, 0.7, 25] : l === 'harvester' ? ['bandpass', 1800, 0.6, 3] : ['lowpass', 1500, 0.7, 7];
+          l === 'seeder' ? ['highpass', 3000, 0.7, 25] : l === 'harvester' ? ['bandpass', 1800, 0.6, 3] : ['lowpass', 1500, 0.7, 7];
         this.layerF.type = type; this.layerF.frequency.value = f; this.layerF.Q.value = q;
         this.layerAM.frequency.value = rate;
         this.layerSrc!.connect(this.layerF); this.layerF.connect(am); am.connect(this.layerG); this.layerG.connect(this.pan);
@@ -270,7 +319,7 @@ class Voice {
     for (const s of this.src) { s.playbackRate.cancelScheduledValues(t); s.playbackRate.setValueAtTime(s.playbackRate.value, t); s.playbackRate.linearRampToValueAtTime(0.1, t + 0.8); }
     this.vol.gain.setTargetAtTime(0.0001, t + 0.25, 0.22);
     this.whistleG?.gain.setTargetAtTime(0, t, 0.3);
-    this.stopLayer();
+    this.stopLayer(); this.soil?.stop(); this.soil = null;
     setTimeout(() => {
       try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.pan.disconnect(); } catch { /* ok */ }
     }, 1500);
