@@ -42,6 +42,8 @@ export interface HudActions {
   /** the neighbour grandpa's tips from the start; the story cards again */
   guide(): void;
   story(): void;
+  /** roll the credits (the farm's farmers as stars) */
+  credits(): void;
   /** clear the browser's copy of the game and restart (erase: also this phone's farms and profiles) */
   fresh(erase: boolean): Promise<void>;
   /** the farmers & online sheet (🌐) */
@@ -762,8 +764,9 @@ export class Hud {
       if (k === 'settings') { this.openSettings(); return; }
       if (k === 'saves') { void this.openSaves(); return; }
       if (k === 'help') { list.innerHTML = this.helpHtml() + `<button data-k3="guide">👴 ${grandpaName(this.state().farmId)}’s tips again</button>` + back; list.querySelector('[data-k3]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.guide(); }); }
-      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p><button data-k3="story">📜 Our story</button>${back}`;
+      if (k === 'about') list.innerHTML = `<p>${STUDIO}.<br>Now in 3D: sun and shadows, wheat swaying in the wind, day to starry night, machines with spinning wheels — plus engines, birdsong and music. Sound levels are in ⚙️ Sound & settings.</p><button data-k3="story">📜 Our story</button><button data-k3="credits">🌟 Credits</button>${back}`;
       if (k === 'about') list.querySelector('[data-k3=story]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.story(); });
+      if (k === 'about') list.querySelector('[data-k3=credits]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.credits(); });
       this.menu.querySelector('[data-k2]')?.addEventListener('click', () => this.openMenu());
     }));
     this.menu.classList.add('open');
