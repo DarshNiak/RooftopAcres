@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createFarm, type GameState, type Vehicle } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { drive } from '../src/sim/vehicles';
-import { turnRadius } from '../src/data/machines';
+import { pivotOffset, turnRadius } from '../src/data/machines';
 import { drainEvents } from '../src/sim/events';
 
 const ME = 'yumpri';
@@ -62,5 +62,40 @@ describe('turning circle: hand driving = hired driver', () => {
     while (!drive(s, t, 0.1) && n < 600) { n++; backed ||= t.speed < 0; }
     expect(n).toBeLessThan(600);
     expect(backed).toBe(true);
+  });
+});
+
+describe('turning about the axle that does not steer (user report: reversing felt unnatural)', () => {
+  // the rear axle of a tractor rolls straight along its heading (no sideways slide); the nose
+  // swings. Backing up with full lock, the tail follows its rear wheels and the nose swings wide.
+  const sideways = (throttle: number) => {
+    const a = inField();
+    const t = a.t;
+    expect(step(a.s, [{ type: 'enterDrive', by: ME, vehicle: t.id }])).toEqual([null]);
+    step(a.s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 100, throttle }]);
+    const po = pivotOffset(t.model);
+    for (let i = 0; i < 20; i++) step(a.s);
+    let rearSide = 0, frontSide = 0, along = 0;
+    for (let i = 0; i < 60; i++) {
+      const r0 = { x: t.pos.x + t.dir.x * po, y: t.pos.y + t.dir.y * po }, f0 = { x: t.pos.x - t.dir.x * po, y: t.pos.y - t.dir.y * po };
+      const d = { ...t.dir };
+      step(a.s);
+      const r1 = { x: t.pos.x + t.dir.x * po, y: t.pos.y + t.dir.y * po }, f1 = { x: t.pos.x - t.dir.x * po, y: t.pos.y - t.dir.y * po };
+      rearSide += Math.abs(-(r1.x - r0.x) * d.y + (r1.y - r0.y) * d.x);
+      frontSide += Math.abs(-(f1.x - f0.x) * d.y + (f1.y - f0.y) * d.x);
+      along += (r1.x - r0.x) * d.x + (r1.y - r0.y) * d.y;
+    }
+    drainEvents();
+    return { rearSide, frontSide, along };
+  };
+  it('forward: the rear axle rolls, the nose swings', () => {
+    const m = sideways(45);
+    expect(m.along).toBeGreaterThan(1);
+    expect(m.rearSide).toBeLessThan(m.frontSide * 0.25);
+  });
+  it('reverse: the tail follows its rear wheels, the nose swings wide', () => {
+    const m = sideways(-60);
+    expect(m.along).toBeLessThan(-1);
+    expect(m.rearSide).toBeLessThan(m.frontSide * 0.25);
   });
 });
