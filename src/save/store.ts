@@ -67,7 +67,8 @@ export class IndexedDbProvider implements SaveProvider {
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'farmId' });
         if (!db.objectStoreNames.contains(BACKUPS)) db.createObjectStore(BACKUPS, { keyPath: 'key' });
       };
-      r.onsuccess = () => res(r.result);
+      // a fresh start (Settings) deletes the database: let go of it when asked
+      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
       r.onerror = () => rej(r.error);
     });
   }

@@ -41,6 +41,8 @@ export interface HudActions {
   /** the neighbour grandpa's tips from the start; the story cards again */
   guide(): void;
   story(): void;
+  /** clear the browser's copy of the game and restart (erase: also this phone's farms and profiles) */
+  fresh(erase: boolean): Promise<void>;
   /** the farmers & online sheet (🌐) */
   farmers(): void;
   /** sit beside the driver (M8.6) */
@@ -781,7 +783,26 @@ export class Hud {
       <h3>🌱 How fast crops grow</h3>
       <p class="hint">${s.owner === this.me ? 'You decide for the whole farm. Crops already growing keep their progress.' : `Set by the farm’s owner (${s.owner}).`} Slower settings grow crops in real time, even while the game is closed.</p>
       <div class="keeps">${GROWTH_PACES.map(p => `<button type="button" class="chip ${paceOf(s) === p.v ? 'on' : ''}" data-pace="${p.v}" ${s.owner === this.me ? '' : 'disabled'}>${p.name}<br><small>${p.note}</small></button>`).join('')}</div>
+      <h3>🧹 Fresh start</h3>
+      <p class="hint">Clears the browser’s cache and cookies for the game and restarts it with the newest version — handy in the home-screen app, which has no refresh button. Your farms stay.</p>
+      <div class="menu-list"><button data-fresh>🔄 Clear cache & restart</button></div>
+      <p class="hint"><button class="linkish" data-erase>Erase everything on this phone…</button></p>
       <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
+    sheet.querySelector<HTMLButtonElement>('[data-fresh]')!.addEventListener('click', async e => {
+      const b = e.currentTarget as HTMLButtonElement;
+      b.disabled = true; b.textContent = '🔄 Clearing… the game restarts in a moment';
+      await this.act.fresh(false);
+    });
+    sheet.querySelector<HTMLButtonElement>('[data-erase]')!.addEventListener('click', async e => {
+      const b = e.currentTarget as HTMLButtonElement;
+      if (!b.dataset.sure) {
+        b.dataset.sure = '1'; b.classList.add('warn');
+        b.textContent = '⚠️ Tap again to erase all farms, profiles, photos and settings on this phone. Farms saved online come back when you sign in again; others are gone for good.';
+        return;
+      }
+      b.disabled = true; b.textContent = 'Erasing… the game restarts in a moment';
+      await this.act.fresh(true);
+    });
     sheet.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach(b => b.addEventListener('click', () => {
       settings.steerLock = Number(b.dataset.lock); applySettings(); this.openSettings();
     }));

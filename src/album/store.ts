@@ -42,7 +42,8 @@ export class IdbAlbum implements AlbumStore {
     this.db = new Promise((res, rej) => {
       const r = indexedDB.open('rooftop-acres-album', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('farm', 'farmId');
-      r.onsuccess = () => res(r.result);
+      // a fresh start (Settings) deletes the database: let go of it when asked
+      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
       r.onerror = () => rej(r.error);
     });
   }
