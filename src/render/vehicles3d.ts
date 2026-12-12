@@ -17,7 +17,7 @@ import type { Vehicle } from '../sim/state';
 
 const GLASS = '#A9D3E6';
 const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
-const glassMat = new MeshStandardMaterial({ color: '#8EC3DD', roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.82 });
+const glassMat = new MeshStandardMaterial({ color: '#8EC3DD', roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.6 });
 const tyreMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02 });
 const lampMat = new MeshStandardMaterial({ color: '#FFF4D6', emissive: '#FFE3A0', emissiveIntensity: 0.2, roughness: 0.3 });
 const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1E', emissiveIntensity: 0.15, roughness: 0.35 });
@@ -31,7 +31,7 @@ const K = 170, C = 4.7;
 export const ROUGH = { road: 0.002, grass: 0.014, soil: 0.02, loose: 0.035 } as const;
 
 interface Template {
-  body: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
+  body: BufferGeometry | null; fine: BufferGeometry | null; glass: BufferGeometry | null; tool: BufferGeometry | null; toolGlass: BufferGeometry | null;
   lamps: BufferGeometry | null; beacons: BufferGeometry | null;
   reel: { geo: BufferGeometry; pivot: Vector3 } | null;
   pipe: { geo: BufferGeometry; pivot: Vector3 } | null;
@@ -72,7 +72,7 @@ function template(model: string): Template {
   const hit = templates.get(model);
   if (hit) return hit;
   const prims = modelOf(model);
-  const body: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [];
+  const body: BufferGeometry[] = [], glass: BufferGeometry[] = [], tool: BufferGeometry[] = [], toolGlass: BufferGeometry[] = [], fineParts: BufferGeometry[] = [];
   const lamps: BufferGeometry[] = [], beacons: BufferGeometry[] = [], reel: BufferGeometry[] = [];
   let pipe: Template['pipe'] = null, reelPivot: Vector3 | null = null;
   // the reel spins around its axle (the first reel part)
@@ -125,12 +125,13 @@ function template(model: string): Template {
     if (p.lamp) { lamps.push(stripUv(g)); continue; }
     if (p.beacon) { beacons.push(stripUv(g)); continue; }
     const isGlass = p.c === GLASS;
+    if (p.fine && !p.tool && !isGlass) { fineParts.push(paint(g, p.c, 0, top)); continue; }
     const list = p.tool ? (isGlass ? toolGlass : tool) : (isGlass ? glass : body);
     list.push(isGlass ? stripUv(g) : paint(g, p.c, 0, top));
   }
   const merge = (l: BufferGeometry[]) => l.length ? mergeGeometries(l) : null;
   const t: Template = {
-    body: merge(body), glass: merge(glass), tool: merge(tool), toolGlass: merge(toolGlass), lamps: merge(lamps), beacons: merge(beacons),
+    body: merge(body), fine: merge(fineParts), glass: merge(glass), tool: merge(tool), toolGlass: merge(toolGlass), lamps: merge(lamps), beacons: merge(beacons),
     reel: reel.length && reelPivot ? { geo: mergeGeometries(reel), pivot: reelPivot } : null,
     pipe,
     wheels: [...wheelMap.values()].map(w => {
@@ -171,6 +172,7 @@ export class VehicleObj {
   private pipeTip = new Object3D();
   private reel: Group | null = null;
   private beacon: Mesh | null = null;
+  private fine: Mesh | null = null;
   private pool: Mesh | null = null;
   private lamps: Mesh[] = [];
   private toolY = 0;
@@ -191,6 +193,8 @@ export class VehicleObj {
     this.chassis.add(this.body);
     this.chassis.rotation.order = 'YXZ';
     add(t.body, bodyMat, this.body); add(t.glass, glassMat, this.body);
+    // close-up detail: no shadow, hidden far from the camera (see near())
+    if (t.fine) { this.fine = new Mesh(t.fine, bodyMat); this.fine.receiveShadow = true; this.body.add(this.fine); }
     if (t.tool || t.toolGlass) { this.tool = new Group(); this.chassis.add(this.tool); add(t.tool, bodyMat, this.tool); add(t.toolGlass, glassMat, this.tool); }
     for (const w of t.wheels) {
       const piv = new Group(); piv.position.copy(w.pos);
@@ -245,6 +249,11 @@ export class VehicleObj {
   }
 
   /** Place for this frame. */
+  /** Draw the fine detail only within `far` metres of the camera. */
+  near(cam: Vector3, far = 150) {
+    if (this.fine) this.fine.visible = this.root.position.distanceToSquared(cam) < far * far;
+  }
+
   update(v: Vehicle, pos: { x: number; y: number }, dir: { x: number; y: number }, dt: number, night: number, silo: { x: number; y: number }, rough = 0) {
     this.root.position.set(pos.x, 0, pos.y);
     this.root.rotation.y = Math.atan2(-dir.y, dir.x);

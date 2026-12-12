@@ -337,6 +337,7 @@ export class WorldRenderer {
       if (!o || o.model !== v.model) { if (o) this.scene.remove(o.root); o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root); }
       const p = this.pose(v);
       o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP, this.roughAt(s, v.id, p.pos.x, p.pos.y));
+      o.near(cam.three.position);
       // grain stream from the pipe into the silo (§23 Unload)
       if (v.kind === 'harvester' && v.mode === 'unloading' && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
         const col = new Color(GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
