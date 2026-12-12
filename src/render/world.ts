@@ -508,11 +508,13 @@ export class WorldRenderer {
         ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, yy - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
         yy -= 16;
       }
-      if (v.user && v.id !== this.chase) {
-        const w = ctx.measureText(v.user).width + 12;
-        ctx.fillStyle = colourFor(v.user);
+      // a name only on a machine someone is using right now: driving it, or a hired job / fetch run they started
+      const who = v.drive?.by ?? (v.user && (v.errand || s.jobs.some(j => (j.tractor === v.id || j.implement === v.id) && j.phase !== 'manual')) ? v.user : undefined);
+      if (who && v.id !== this.chase) {
+        const w = ctx.measureText(who).width + 12;
+        ctx.fillStyle = colourFor(who);
         ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.fillText(v.user, x, yy + 0.5);
+        ctx.fillStyle = '#fff'; ctx.fillText(who, x, yy + 0.5);
         yy -= 20;
       }
       // emotes (§17.8) pop above the machine the farmer is driving for 3 s

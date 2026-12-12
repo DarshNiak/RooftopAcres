@@ -273,8 +273,15 @@ describe('opening a saved farm', () => {
     const busy = JSON.parse(JSON.stringify(s)) as GameState;
     const b = busy.vehicles.find(v => v.id === t.id)!;
     b.drive = undefined;
-    busy.jobs.push({ tractor: b.id, implement: -1 } as never);
+    busy.jobs.push({ tractor: b.id, implement: -1, phase: 'work' } as never);
     emptyCabs(busy);
     expect(b.user).toBe('darsh');
+    // …but a hand job left half done (paused) doesn't: an old save with the name stuck on it is cleaned up
+    const half = JSON.parse(JSON.stringify(s)) as GameState;
+    const h = half.vehicles.find(v => v.id === t.id)!;
+    h.drive = undefined;
+    half.jobs.push({ tractor: h.id, implement: -1, phase: 'manual' } as never);
+    emptyCabs(half);
+    expect(h.user).toBeUndefined();
   });
 });
