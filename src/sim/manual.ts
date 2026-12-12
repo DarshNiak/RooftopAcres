@@ -281,10 +281,9 @@ export function tickManual(s: GameState, dt: number) {
     if (!v.drive) continue;
     // a friend's machine in a live session moves on their own phone and arrives as `pose` (M8)
     if (v.drive.remote) continue;
-    const before = v.speed;
     const impact = moveDriven(s, v, dt);
     hitBump(s, v, impact);
-    if (lastStruck !== null) { crash(s, v, byId(s, lastStruck) ?? null, impact, before, x => leaveCab(s, x)); if (!v.drive) continue; }
+    if (lastStruck !== null) { crash(s, v, byId(s, lastStruck) ?? null, impact, x => leaveCab(s, x)); if (!v.drive) continue; }
     driveEffects(s, v, dt);
   }
 }
@@ -396,7 +395,6 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   // a heading must be a unit vector; nothing drives 6 m in a tenth of a second
   if (dl < 0.98 || dl > 1.02 || jx * jx + jy * jy > 36 || p[4] > 30 || p[4] < -30) return 'Bad pose';
   v.drive!.remote = true;
-  const before = v.speed;
   v.pos = { x: p[0], y: p[1] }; v.dir = { x: p[2], y: p[3] };
   v.speed = p[4]; v.slip = p[5]; v.steerA = p[6];
   const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
@@ -411,7 +409,7 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   // p[14]: the machine it ran into on the driver's phone (-1 none) — only if it's right there
   const other = p.length >= 15 && p[14] >= 0 ? byId(s, Math.round(p[14])) : undefined;
   if (other && Math.abs(other.pos.x - v.pos.x) < 20 && Math.abs(other.pos.y - v.pos.y) < 20) {
-    crash(s, v, other, p[9], before, x => leaveCab(s, x));
+    crash(s, v, other, p[9], x => leaveCab(s, x));
     if (!v.drive) return null;
   }
   driveEffects(s, v, POSE_DT);

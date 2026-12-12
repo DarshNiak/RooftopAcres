@@ -12,7 +12,7 @@ export type SimEvent =
   | { k: 'power'; vehicle: Id; on: boolean }
   | { k: 'bump'; vehicle: Id; strength: number }
   /** a machine crashed into bits (its driver, if any, is out on foot) / was put back together */
-  | { k: 'wreck'; vehicle: Id; driver?: string }
+  | { k: 'wreck'; vehicle: Id; driver?: string; by?: string }
   | { k: 'repaired'; vehicle: Id }
   | { k: 'lower'; vehicle: Id; down: boolean }
   | { k: 'fieldDone'; fieldId: Id; kind: string; perfect: boolean; by: string; hand?: boolean; xp?: number; fin?: string }
