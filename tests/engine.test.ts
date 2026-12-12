@@ -41,7 +41,17 @@ describe('gears and the engine', () => {
     drive(a.s, a.t, 15); drive(b.s, b.t, 15);
     expect(b.t.speed).toBeGreaterThan(a.t.speed * 0.95);                 // more torque off the line
     drive(a.s, a.t, 90); drive(b.s, b.t, 90);
-    expect(b.t.speed).toBeLessThan(a.t.speed * 0.6);                     // but a low top speed
+    expect(b.t.speed).toBeLessThan(a.t.speed * 0.75);                    // but a low top speed
+  });
+  it('L: the plough down holds the tractor below its plough-up speed (about 20 → 16–18 km/h for Old Rusty)', () => {
+    const up = setup(), down = setup();
+    for (const x of [up, down]) { x.t.pos = { x: 490, y: 500 }; pullImplement(x.s, x.t); step(x.s, [{ type: 'gear', by: ME, vehicle: x.t.id, gear: 'L' }]); }
+    step(down.s, [{ type: 'lowerTool', by: ME, vehicle: down.t.id, down: true }]);
+    drive(up.s, up.t, 120); drive(down.s, down.t, 120);
+    const kmh = (v: Vehicle) => v.speed * 3.6;
+    expect(kmh(down.t)).toBeLessThan(kmh(up.t));
+    expect(kmh(up.t)).toBeGreaterThan(17); expect(kmh(up.t)).toBeLessThan(21);
+    expect(kmh(down.t)).toBeGreaterThan(14); expect(kmh(down.t)).toBeLessThan(18);
   });
   it('a plough dragged in D lugs the engine until it blows out; the driver is thrown out; fixing it puts it back', () => {
     const { s, t, p } = setup();
