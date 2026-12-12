@@ -109,6 +109,8 @@ class Voice {
   private ch: Character; private bank: Bank;
   private src: AudioBufferSourceNode[] = []; private mix: GainNode[] = [];
   private lp: BiquadFilterNode; private body: BiquadFilterNode; private vol: GainNode; private pan: StereoPannerNode | GainNode;
+  /** the machine's tools (plough, seeder, header, grain) sound on the Effects bus, not the Engines one */
+  private toolPan: StereoPannerNode | GainNode;
   private sub: OscillatorNode; private subG: GainNode;
   private whistle: OscillatorNode | null = null; private whistleN: AudioBufferSourceNode | null = null;
   private whistleF: BiquadFilterNode | null = null; private whistleG: GainNode | null = null;
@@ -128,6 +130,8 @@ class Voice {
     this.born = t; this.lastT = t;
     this.vol = c.createGain(); this.vol.gain.value = 0.0001;
     this.pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
+    this.toolPan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
+    const toolOut = c.createGain(); toolOut.gain.value = 0.45; this.toolPan.connect(toolOut); toolOut.connect(bus.sfx);
     this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 900; this.lp.Q.value = 0.5;
     this.body = c.createBiquadFilter(); this.body.type = 'lowshelf'; this.body.frequency.value = 140; this.body.gain.value = 0;
     const ws = c.createWaveShaper(); ws.curve = warm;
@@ -214,8 +218,9 @@ class Voice {
     this.body.gain.setTargetAtTime(e.mine ? 5 : 2, t, 0.3);
     const level = 0.5 + 0.28 * clamp(this.rpm, 0, 1) + 0.32 * this.load;
     const fade = age < 0.3 ? age / 0.3 : 1;
-    this.vol.gain.setTargetAtTime(Math.max(0.0001, e.gain * 0.3 * level * fade), t, 0.08);
+    this.vol.gain.setTargetAtTime(Math.max(0.0001, e.gain * 0.4 * level * fade), t, 0.08);
     if ('pan' in this.pan) this.pan.pan.setTargetAtTime(clamp(e.pan, -0.8, 0.8), t, 0.1);
+    if ('pan' in this.toolPan) this.toolPan.pan.setTargetAtTime(clamp(e.pan, -0.8, 0.8), t, 0.1);
     if (this.whistleG) {
       this.whistle!.frequency.setTargetAtTime(1900 + 2600 * this.boost, t, 0.15);
       this.whistleF!.frequency.setTargetAtTime(2100 + 2800 * this.boost, t, 0.15);
@@ -248,7 +253,7 @@ class Voice {
     if (this.soil && this.soil.kind !== want) { this.soil.stop(); this.soil = null; }
     if (!want) return;
     if (!this.soil) {
-      const g = c.createGain(); g.gain.value = 0.0001; g.connect(this.pan);
+      const g = c.createGain(); g.gain.value = 0.0001; g.connect(this.toolPan);
       const rumble = noiseLoop(true)!, rf = c.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = want === 'plough' ? 240 : 320; rf.Q.value = 0.7;
       const rg = c.createGain(); rg.gain.value = want === 'plough' ? 1 : 0.6;
       const hiss = noiseLoop()!, hf = c.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = want === 'plough' ? 1000 : 1700; hf.Q.value = 0.9;
@@ -265,15 +270,15 @@ class Voice {
     // clods crumbling off the mouldboard / tines, faster with speed
     if (t > this.nextCrumb) {
       this.nextCrumb = t + (want === 'plough' ? 0.09 : 0.06) + Math.random() * 0.22 / (0.4 + m);
-      noise(this.pan, 0.06 + Math.random() * 0.08, gain * m * (0.05 + Math.random() * 0.06), 380 + Math.random() * (want === 'plough' ? 500 : 1100), 0.8, 0, 'lowpass');
+      noise(this.toolPan, 0.06 + Math.random() * 0.08, gain * m * (0.05 + Math.random() * 0.06), 380 + Math.random() * (want === 'plough' ? 500 : 1100), 0.8, 0, 'lowpass');
     }
     // now and then a stone rings off the steel
     if (t > this.nextStone) {
       this.nextStone = t + 1.2 + Math.random() * 5 / (0.3 + m);
       if (this.nextStone - t < 6 && Math.random() < 0.7) {
         const f = 1900 + Math.random() * 1400;
-        tone(this.pan, f, 0.12, 'triangle', gain * 0.03 * m); tone(this.pan, f * 1.52, 0.08, 'sine', gain * 0.015 * m);
-        noise(this.pan, 0.03, gain * 0.03 * m, 3500, 1, 0, 'highpass');
+        tone(this.toolPan, f, 0.12, 'triangle', gain * 0.03 * m); tone(this.toolPan, f * 1.52, 0.08, 'sine', gain * 0.015 * m);
+        noise(this.toolPan, 0.03, gain * 0.03 * m, 3500, 1, 0, 'highpass');
       }
     }
   }
@@ -297,7 +302,7 @@ class Voice {
           l === 'seeder' ? ['highpass', 3000, 0.7, 25] : l === 'harvester' ? ['bandpass', 1800, 0.6, 3] : ['lowpass', 1500, 0.7, 7];
         this.layerF.type = type; this.layerF.frequency.value = f; this.layerF.Q.value = q;
         this.layerAM.frequency.value = rate;
-        this.layerSrc!.connect(this.layerF); this.layerF.connect(am); am.connect(this.layerG); this.layerG.connect(this.pan);
+        this.layerSrc!.connect(this.layerF); this.layerF.connect(am); am.connect(this.layerG); this.layerG.connect(this.toolPan);
         this.layerSrc!.start(); this.layerAM.start();
       }
     }
@@ -321,7 +326,7 @@ class Voice {
     this.whistleG?.gain.setTargetAtTime(0, t, 0.3);
     this.stopLayer(); this.soil?.stop(); this.soil = null;
     setTimeout(() => {
-      try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.pan.disconnect(); } catch { /* ok */ }
+      try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.pan.disconnect(); this.toolPan.disconnect(); } catch { /* ok */ }
     }, 1500);
   }
 }

@@ -73,7 +73,7 @@ export function applySettings() {
   bus.music.gain.setTargetAtTime(settings.music * duck, t, 0.3);
   bus.sfx.gain.setTargetAtTime(settings.sfx, t, 0.05);
   bus.ambience.gain.setTargetAtTime(settings.ambience * 0.6, t, 0.3);
-  bus.engines.gain.setTargetAtTime(settings.engines * 0.55, t, 0.05);
+  bus.engines.gain.setTargetAtTime(settings.engines * 0.9, t, 0.05);
 }
 
 let duck = 1;
