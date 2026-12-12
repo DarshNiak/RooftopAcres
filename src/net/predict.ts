@@ -9,6 +9,7 @@ import { lastStruck, moveDriven, needsPower, POSE_DT, toolOf } from '../sim/manu
 import { markRect, workStrip } from '../sim/fields';
 import { MACHINES } from '../data/machines';
 import { inRect } from '../data/map';
+import { flingDir, whoBreaks } from '../sim/wreck';
 
 interface Pt { x: number; y: number; dx: number; dy: number; sp: number }
 interface Rec { vid: number; car: Pt; slip: number; steerA: number; imp?: Pt & { id: number } }
@@ -38,6 +39,11 @@ export class Predictor {
   setGear(g: Gear) { this.gear = g; }
   /** Leaving the cab: stop sending poses until the farm says we are out. */
   stop() { this.stopped = true; this.input = { steer: 0, throttle: 0 }; this.gear = null; }
+  /** Our machine just fell apart on this phone: hold it still (no more poses) while the farm confirms it.
+   *  If the farm disagrees after all, driving carries on after a moment. */
+  private heldUntil = 0;
+  /** A crash we drove into, seen here at once (the shared farm confirms it a round trip later): which machines break, and which way their bits fly. */
+  onCrash: ((hits: { id: number; nx: number; ny: number }[]) => void) | null = null;
 
   /** You pressed lower / power: the tool moves now, not after a round trip. */
   flagTool(s: GameState, vehicle: number, f: { lowered?: boolean; on?: boolean }) {
@@ -62,17 +68,27 @@ export class Predictor {
     if (s !== this.lastS) { this.lastS = s; this.rec = this.prev = null; }
     const v = s.vehicles.find(x => x.drive?.by === this.me);
     if (!v) { this.rec = this.prev = null; this.stopped = false; return; }
-    if (this.stopped) return;
+    if (this.stopped || this.now() < this.heldUntil) return;
     if (!this.rec || this.rec.vid !== v.id) this.rec = recOf(v, s.vehicles.find(x => x.id === v.implement), 0, 0);
     const { car, impl, view } = this.build(s, v);
     this.prev = this.rec;
     const bump = moveDriven(view, car, POSE_DT);
+    const struck = lastStruck;
     this.rec = recOf(car, impl, car.slip ?? 0, car.steerA ?? 0);
     this.paintAhead(view, car);
     this.n++;
     const p = [car.pos.x, car.pos.y, car.dir.x, car.dir.y, car.speed, car.slip ?? 0, car.steerA ?? 0, this.input.steer, this.input.throttle, bump];
-    p.push(...(impl ? [impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y] : [0, 0, 0, 0]), lastStruck ?? -1);
+    p.push(...(impl ? [impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y] : [0, 0, 0, 0]), struck ?? -1);
     this.send({ type: 'pose', by: this.me, vehicle: v.id, p });
+    // the same rule every copy applies to this pose (sim/wreck.ts): show the crash now, not after the round trip
+    const other = struck !== null ? view.vehicles.find(x => x.id === struck) : undefined;
+    if (other) {
+      const hits = whoBreaks(view, car, other, bump);
+      if (hits.length) {
+        this.onCrash?.(hits.map(x => ({ id: x.id, ...flingDir(x, x === car ? other : car) })));
+        if (hits.includes(car)) { this.heldUntil = this.now() + 2500; this.prev = this.rec; }
+      }
+    }
   }
 
   /** Mark the cells under our working tool now, the way handWork will once the pose comes back. */

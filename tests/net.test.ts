@@ -7,6 +7,7 @@ import { MemoryHub } from '../src/net/transport';
 import { claimWins, footOk, GuestSession, HostSession, NET_VERSION, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
+import type { Vehicle } from '../src/sim/state';
 import { apply } from '../src/sim/commands';
 import { attach } from '../src/sim/vehicles';
 
@@ -194,6 +195,31 @@ describe('lockstep co-op (§18.1)', () => {
     // nothing painted that the farm didn't work
     const vj = pred.view(s).jobs.find(j => j.id === job.id)!;
     expect(vj.mask.join('')).toBe(job.mask.join(''));
+  });
+
+  it('a crash the friend drives into shows on their phone at once, and the farm breaks the same machine the same way', () => {
+    const s = farm();
+    const a = s.vehicles.find(v => v.model === 't_rusty')!;
+    const b: Vehicle = { ...JSON.parse(JSON.stringify(a)), id: s.nextId++, model: 't_small', pos: { x: 540, y: 500 }, dir: { x: 1, y: 0 }, user: undefined, implement: undefined };
+    s.vehicles.push(b);
+    if (a.implement !== undefined) { const i = s.vehicles.find(v => v.id === a.implement)!; i.attachedTo = undefined; a.implement = undefined; }
+    a.pos = { x: 540, y: 520 }; a.dir = { x: 0, y: -1 };                // facing b's side, 20 m away
+    expect(apply(s, { type: 'enterDrive', by: FRIEND, vehicle: a.id })).toBeNull();
+    const sent: Command[] = [];
+    const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
+    const seen: { at: number; hits: { id: number; nx: number; ny: number }[] }[] = [];
+    let frame = 0, wreckedAt = -1;
+    pred.onCrash = hits => seen.push({ at: frame, hits });
+    pred.setInput(0, 100);
+    for (; frame < 120 && wreckedAt < 0; frame++) {
+      pred.update(s, 100);
+      step(s, sent.length > 5 ? [sent.shift()!] : []);                   // the farm hears each move five steps late
+      if (drainEvents().some(e => e.k === 'wreck')) wreckedAt = frame;
+    }
+    expect(seen).toHaveLength(1);
+    expect(wreckedAt).toBeGreaterThan(seen[0].at);                        // the friend saw it first
+    expect(seen[0].hits).toEqual([{ id: b.id, nx: b.wreck!.nx, ny: b.wreck!.ny }]);   // the same machine, flung the same way
+    expect(a.wreck).toBeUndefined();
   });
 
   it('the farm stays up when the host leaves: the next farmer runs it, others carry on with them', async () => {

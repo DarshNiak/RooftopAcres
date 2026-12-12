@@ -48,6 +48,23 @@ export class Juice {
     return { gain: Math.max(0, 1 - d / radius) * zoomF, pan: (sx / Math.max(1, cam.W)) * 1.6 - 0.8 };
   }
 
+  /** Crashes this phone showed before the farm confirmed them (net/predict.ts): vehicle → when. */
+  private shownWreck = new Map<number, number>();
+  /** A crash this phone drove into, shown at once; the farm's wreck event a moment later stays quiet. */
+  predictWreck(id: number, mine: boolean) {
+    const v = this.state().vehicles.find(x => x.id === id);
+    if (!v) return;
+    this.shownWreck.set(id, performance.now());
+    this.wreckFx(v, mine);
+  }
+  /** A crash: a big wooden-metal thwack, a burst of dust, the phone shakes. */
+  private wreckFx(v: { pos: { x: number; y: number } }, mine: boolean) {
+    const pl = this.place(v.pos.x, v.pos.y);
+    sfx('bonk', { ...pl, gain: Math.min(1, pl.gain * 1.4), gap: 0.1 }); sfx('clank', { ...pl, gap: 0.1 }); sfx('thunk', { ...pl, gap: 0.05 });
+    if (mine) haptic(120);
+    for (let i = 0; i < 16; i++) this.fx.spawn('dust', v.pos.x + (Math.random() - 0.5) * 3, v.pos.y + (Math.random() - 0.5) * 3, 0.8, { size: 0.8, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, vz: 2 + Math.random() * 2, c: '#D9C8A8' });
+  }
+
   onEvent(e: SimEvent) {
     const s = this.state();
     const field = (id: number) => s.fields.find(f => f.id === id);
@@ -66,13 +83,12 @@ export class Juice {
       case 'hitch': { const t = veh(e.tractor); if (t) { sfx(e.off ? 'thunk' : 'clank', this.place(t.pos.x, t.pos.y)); haptic(e.off ? 12 : 25); } break; }
       case 'power': { const v = veh(e.vehicle); if (v) sfx(e.on ? 'whoosh' : 'pour_stop', { ...this.place(v.pos.x, v.pos.y), gap: 0.3 }); break; }
       case 'wreck': {
-        // a crash: a big wooden-metal thwack, a burst of dust, the phone shakes
+        // already shown on this phone when it drove into it (predictWreck): don't bang twice
+        const at = this.shownWreck.get(e.vehicle);
+        this.shownWreck.delete(e.vehicle);
+        if (at !== undefined && performance.now() - at < 4000) break;
         const v = veh(e.vehicle);
-        if (!v) break;
-        const pl = this.place(v.pos.x, v.pos.y);
-        sfx('bonk', { ...pl, gain: Math.min(1, pl.gain * 1.4), gap: 0.1 }); sfx('clank', { ...pl, gap: 0.1 }); sfx('thunk', { ...pl, gap: 0.05 });
-        if (e.driver === this.me) haptic(120);
-        for (let i = 0; i < 16; i++) this.fx.spawn('dust', v.pos.x + (Math.random() - 0.5) * 3, v.pos.y + (Math.random() - 0.5) * 3, 0.8, { size: 0.8, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, vz: 2 + Math.random() * 2, c: '#D9C8A8' });
+        if (v) this.wreckFx(v, e.driver === this.me);
         break;
       }
       case 'strain': {
