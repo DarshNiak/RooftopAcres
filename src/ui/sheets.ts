@@ -45,7 +45,15 @@ export class Panel {
     this.root.addEventListener('pointerdown', e => e.stopPropagation());
     this.refresh(true);
   }
+  private waiting = false;
   refresh(force = false) {
+    // someone is typing in this sheet: redrawing would replace the box (on a phone the keyboard closes after
+    // every letter) — catch up once they leave it
+    const a = document.activeElement as HTMLElement | null;
+    if (!force && a && this.sheet.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) {
+      if (!this.waiting) { this.waiting = true; a.addEventListener('blur', () => setTimeout(() => { this.waiting = false; if (this.root.isConnected) this.refresh(); }, 300), { once: true }); }
+      return;
+    }
     const html = this.html();
     if (!force && html === this.key) return;
     this.key = html;
