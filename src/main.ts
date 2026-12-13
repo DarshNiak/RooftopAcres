@@ -855,6 +855,16 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         hud.toast(`🌾 ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()} from Field ${f?.num ?? ''}${e.perfect ? ' · Perfect Yield ✨' : ''}`);
         if (e.fee) hud.toast(`Bill kept ${fmt(e.fee)} L as his fee 🤝`);
       } else if (e.k === 'full') hud.toast('Tank full! Unload into a trailer or at the silo 🌾');
+      else if (e.k === 'stuck') {
+        const v = state.vehicles.find(x => x.id === e.vehicle);
+        hud.toast(e.by === me ? '🪢 Stuck in the mud! Bring another tractor to tow it out' : `🪢 ${e.by}’s ${v ? MACHINES[v.model].name : 'machine'} is stuck in the mud — go and tow it out!`);
+        if (e.by !== me) notify('🪢 Stuck in the mud', `${e.by} needs a tow on ${state.name}`, 'stuck');
+        sfx('full'); void save();
+      } else if (e.k === 'towedOut') {
+        const v = state.vehicles.find(x => x.id === e.vehicle);
+        hud.toast(e.coins ? `🚜 A neighbour pulled the ${v ? MACHINES[v.model].name : 'machine'} out of the mud · −${fmt(e.coins)}` : `🎉 ${e.by === me ? 'You' : e.by} pulled the ${v ? MACHINES[v.model].name : 'machine'} out of the mud!`);
+        sfx('chime'); hud.update(); void save();
+      }
       else if (e.k === 'stored' && e.litres > 0) hud.toast(`🏚️ ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()} into the silo`);
       else if (e.k === 'refilled' && e.by === me) {
         const t = state.vehicles.find(v => v.id === e.vehicle);

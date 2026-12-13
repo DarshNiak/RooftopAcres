@@ -60,7 +60,8 @@ export function pausedManual(s: GameState, j: Job): boolean {
 export function busy(s: GameState, id: number): boolean {
   if (s.jobs.some(j => (j.tractor === id || j.implement === id) && !pausedManual(s, j))) return true;
   const v = byId(s, id);
-  return !!v && (!!v.drive || !!v.errand || !!v.wreck || !!v.engineOut);
+  // stuck in a mud hole: no hired driver can take it till it's towed out
+  return !!v && (!!v.drive || !!v.errand || !!v.wreck || !!v.engineOut || !!v.mud?.stuck || !!v.mud?.towed);
 }
 export function fieldById(s: GameState, id: number): Field | undefined {
   for (const f of s.fields) if (f.id === id) return f;

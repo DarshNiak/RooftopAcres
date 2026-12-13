@@ -10,13 +10,13 @@ import type { GameState, Vec, Vehicle } from './state';
 
 export const G = 9.81;
 /** Driveline efficiency: share of rated hp that reaches the wheels. */
-const ETA = 0.8;
+export const ETA = 0.8;
 /** Grain, seed and goods: kg per litre. */
 const KG_PER_L = 0.75;
 /** Engine braking + driveline drag when you lift off (m/s²), on top of rolling resistance. */
 const ENGINE_BRAKE = 0.8;
 /** Below this share of road speed the gearbox gives no more pull (stops "rocket" starts). */
-const LOW_GEAR = 0.35;
+export const LOW_GEAR = 0.35;
 /** Draft of a lowered tool: this share of its rated hp at work speed. */
 const DRAFT_SHARE = 0.35;
 
@@ -109,7 +109,9 @@ export function longitudinal(sp: number, target: number, brake: number, rig: Rig
     const need = (target - sp) * sgn * m / dt + resist * (sp * sgn > 0 ? 1 : -1);
     const drive = f < need ? f : need > 0 ? need : 0;
     const net = drive - resist * (sp * sgn > 0.01 ? 1 : 0);
-    return sp + sgn * net / m * dt;
+    const out = sp + sgn * net / m * dt;
+    // drag (deep mud, a heavy tool) can stop the rig but never push it backwards against the gas
+    return sp * sgn >= 0 && out * sgn < 0 ? 0 : out;
   }
   // coasting / over target: rolling resistance, draft and engine braking
   const dv = (resist / m + ENGINE_BRAKE) * dt;
