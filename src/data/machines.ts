@@ -10,6 +10,8 @@ export interface MachineDef {
   tool?: ToolType; width?: number; hpNeeded?: number; workSpeed?: number; capacity?: number;
   /** harvesters: grain tank (L) and unload rate (L/s); npc: not owned, not for sale */
   tank?: number; unloadRate?: number; npc?: boolean;
+  /** seeders, planters, spreaders: seed / fertiliser hopper (L), used up as the tool works by hand */
+  hopper?: number;
   price: number; sellFloor?: number; upkeep: number;
   /** size class 1..20: orders the shop and guides goal suggestions — it gates nothing (§1b) */
   tier: number;
@@ -35,6 +37,8 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   T('t_mid', 'Ironoak 140', 'Ironoak', 140, 9.0, 58000, 40, 5, 4.6),
   T('t_big', 'Northfjord 220', 'Northfjord', 220, 10.0, 115000, 70, 9, 5.2),
   T('t_huge', 'Sunvale Titan 400', 'Sunvale', 400, 10.5, 260000, 120, 15, 6.6),
+  // the farm's own old combine from day one (Bill still hires out for bigger jobs)
+  { ...H('h_starter', 'Bramble Reaper 3 (old)', 'Bramble', 150, 3500, 350, 4, 3.6, 0, 15, 1, 6.0), sellFloor: 3000 },
   H('h_small', 'Bramble Reaper 5', 'Bramble', 180, 4000, 400, 5, 4.0, 42000, 40, 3, 6.4),
   H('h_mid', 'Ironoak Harvest 7', 'Ironoak', 300, 9000, 700, 7, 3.4, 125000, 80, 8, 7.4),
   H('h_big', 'Northfjord Colossus', 'Northfjord', 480, 15000, 1000, 10, 3.8, 290000, 140, 14, 8.4),
@@ -53,13 +57,13 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   I('c_small', 'Cultivator 4 m', 'cultivator', 4, 70, 5.0, 7500, 2, 'Bramble', 2.2),
   I('c_mid', 'Cultivator 7 m', 'cultivator', 7, 130, 5.5, 21000, 6, 'Bramble', 2.6),
   I('c_big', 'Cultivator 12 m', 'cultivator', 12, 260, 6.0, 55000, 13, 'Bramble', 3.0),
-  { ...I('s_small', 'Seeder 4 m', 'seeder', 4, 60, 5.5, 0, 1, 'Sunvale', 2.4), sellFloor: 700 },
-  I('s_mid', 'Seeder 6 m', 'seeder', 6, 120, 5.0, 26000, 5, 'Sunvale', 2.8),
-  I('s_big', 'Seeder 12 m', 'seeder', 12, 240, 5.5, 68000, 12, 'Sunvale', 3.2),
-  I('pl_small', 'Planter 4 m', 'planter', 4, 80, 4.5, 16000, 6, 'Northfjord', 2.6),
-  I('pl_big', 'Planter 9 m', 'planter', 9, 180, 5.0, 48000, 12, 'Northfjord', 3.0),
-  I('f_small', 'Fertiliser spreader 12 m', 'spreader', 12, 50, 6.0, 4500, 2, 'Sunvale', 1.8),
-  I('f_big', 'Fertiliser spreader 24 m', 'spreader', 24, 110, 7.0, 19000, 9, 'Sunvale', 2.2),
+  { ...I('s_small', 'Seeder 4 m', 'seeder', 4, 60, 5.5, 0, 1, 'Sunvale', 2.4), sellFloor: 700, hopper: 80 },
+  { ...I('s_mid', 'Seeder 6 m', 'seeder', 6, 120, 5.0, 26000, 5, 'Sunvale', 2.8), hopper: 250 },
+  { ...I('s_big', 'Seeder 12 m', 'seeder', 12, 240, 5.5, 68000, 12, 'Sunvale', 3.2), hopper: 700 },
+  { ...I('pl_small', 'Planter 4 m', 'planter', 4, 80, 4.5, 16000, 6, 'Northfjord', 2.6), hopper: 300 },
+  { ...I('pl_big', 'Planter 9 m', 'planter', 9, 180, 5.0, 48000, 12, 'Northfjord', 3.0), hopper: 900 },
+  { ...I('f_small', 'Fertiliser spreader 12 m', 'spreader', 12, 50, 6.0, 4500, 2, 'Sunvale', 1.8), hopper: 100 },
+  { ...I('f_big', 'Fertiliser spreader 24 m', 'spreader', 24, 110, 7.0, 19000, 9, 'Sunvale', 2.2), hopper: 400 },
   I('m_small', 'Mower 3 m', 'mower', 3, 50, 5.5, 6000, 1, 'Bramble', 1.6),
   I('m_big', 'Triple mower 9 m', 'mower', 9, 140, 6.0, 32000, 8, 'Bramble', 2.2),
   { ...I('tr_small', 'Trailer 6 000 L', 'trailer', 0, 50, 0, 0, 1, 'Bramble', 4.4), kind: 'trailer', capacity: 6000 },
@@ -90,12 +94,21 @@ export function pivotOffset(model: MachineId): number {
 /** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
 export const sowTool = (crop: string | null | undefined): ToolType => (crop === 'potato' || crop === 'sugarbeet' || crop === 'strawberry' ? 'planter' : 'seeder');
 /** Which tool a field operation needs (§5.1). */
-export type OpKind = 'plough' | 'cultivate' | 'sow' | 'harvest';
-export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', harvest: 'harvester' };
-export const OP_NAME: Record<OpKind, string> = { plough: 'Plough', cultivate: 'Cultivate', sow: 'Sow', harvest: 'Harvest' };
-export const OP_VERB: Record<OpKind, string> = { plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing', harvest: 'harvesting' };
+export type OpKind = 'plough' | 'cultivate' | 'sow' | 'fertilise' | 'harvest';
+export const OP_TOOL: Record<OpKind, ToolType> = { plough: 'plough', cultivate: 'cultivator', sow: 'seeder', fertilise: 'spreader', harvest: 'harvester' };
+export const OP_NAME: Record<OpKind, string> = { plough: 'Plough', cultivate: 'Cultivate', sow: 'Sow', fertilise: 'Fertilise', harvest: 'Harvest' };
+export const OP_VERB: Record<OpKind, string> = { plough: 'ploughing', cultivate: 'cultivating', sow: 'sowing', fertilise: 'fertilising', harvest: 'harvesting' };
 /** Running cost per m² (§9.3). */
-export const OP_RUN_COST: Record<OpKind, number> = { plough: 0.02, cultivate: 0.02, sow: 0.015, harvest: 0.03 };
+export const OP_RUN_COST: Record<OpKind, number> = { plough: 0.02, cultivate: 0.02, sow: 0.015, fertilise: 0.01, harvest: 0.03 };
+/** Seed / fertiliser a hand-worked tool uses, litres per m² (§5.1): seed is paid when the field is started, fertiliser when the spreader is filled. */
+export const HOPPER_RATE: Partial<Record<ToolType, number>> = { seeder: 0.02, planter: 0.05, spreader: 0.01 };
+/** Fertiliser bought at the farmyard, coins per litre (0.08 coins/m² for +30% yield). */
+export const FERT_PRICE = 8;
+/** Grain / seed / fertiliser a new machine comes with: harvesters and trailers empty, hoppers full. */
+export function newTank(model: MachineId): { litres: number } | undefined {
+  const d = MACHINES[model];
+  return d.kind === 'harvester' ? { litres: 0 } : d.hopper ? { litres: d.hopper } : undefined;
+}
 /** Contractor fee: share of the crop kept by Bill's Harvest Co. (§7.5). */
 export const CONTRACTOR_FEE = 0.25;
 /** The picking crew keeps a bigger share: berries are fiddly (M12). */

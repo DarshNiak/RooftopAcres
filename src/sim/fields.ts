@@ -1,6 +1,6 @@
 // Field coverage grid (§7.1) and field state transitions (§5.1).
 import { CELL } from '../data/map';
-import { CROPS, type CropId } from '../data/crops';
+import { CROPS, isBerry, type CropId } from '../data/crops';
 import type { Field, FieldStateName, GameState, Job, Vec, Vehicle } from './state';
 import type { MachineDef } from '../data/machines';
 import { seasonOf } from './state';
@@ -58,6 +58,8 @@ export function opAllowed(f: Field, kind: Job['kind']): boolean {
     case 'plough': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED' || f.state.startsWith('GRASS');
     case 'cultivate': return f.state === 'STUBBLE' || f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
     case 'sow': return f.state === 'CULTIVATED' || f.state === 'PLOUGHED';
+    // fertiliser goes on worked ground or a growing crop, once per crop (+30% yield, §5.2)
+    case 'fertilise': return !f.fertilised && (f.state === 'CULTIVATED' || f.state === 'PLOUGHED' || f.state === 'SOWN' || f.state.startsWith('GROW')) && f.crop !== 'grass' && !isBerry(f.crop);
     case 'harvest': return f.state === 'READY' && !!f.crop && f.crop !== 'grass';
   }
 }
@@ -67,11 +69,18 @@ export function resultState(kind: Job['kind'], crop?: CropId): FieldStateName {
   if (kind === 'plough') return 'PLOUGHED';
   if (kind === 'cultivate') return 'CULTIVATED';
   if (kind === 'harvest') return 'STUBBLE';
+  if (kind === 'fertilise') return 'SOWN'; // never used: fertilising leaves the field as it is (completeOp)
   return crop === 'grass' ? 'GRASS_SHORT' : 'SOWN';
 }
 
 /** Apply the completed op to the field (§5.1). */
 export function completeOp(s: GameState, f: Field, job: Job, perfect = job.covered / job.total >= 0.99) {
+  if (job.kind === 'fertilise') {
+    f.fertilised = true;
+    f.lastWorkedBy = job.startedBy;
+    noteStat(s, job.startedBy, 'workedM2', f.rect.w * f.rect.h);
+    return;
+  }
   const prev = f.state, lifted = job.kind === 'harvest' ? f.crop : null;
   f.state = resultState(job.kind, job.crop);
   f.lastWorkedBy = job.startedBy;

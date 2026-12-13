@@ -32,8 +32,8 @@ export const GUIDE: Step[] = [
   },
   {
     id: 'harvest', target: { k: 'world', at: field(2) },
-    say: 'Crops take a few days to grow, so I’ve lent you a ripe field — <b>Field 2</b>. Tap it and <b>hire Bill</b>’s crew to bring the wheat in.',
-    busy: s => jobOn(s, 2, 'harvest') ? 'Bill’s crew is on it — watch the wheat roll into the silo! 🌾' : null,
+    say: 'Crops take a few days to grow, so I’ve lent you a ripe field — <b>Field 2</b>. Your old combine is in the yard: hop in and cut it, or tap the field and send a hired hand. <b>Bill</b>’s crew is still about if you’d rather.',
+    busy: s => jobOn(s, 2, 'harvest') ? 'The wheat’s coming in! When the tank fills, pull up by the silo — or beside a trailer — and tap <b>Unload</b> 🌾' : null,
     done: s => stats(s).harvests >= 1,
   },
   {

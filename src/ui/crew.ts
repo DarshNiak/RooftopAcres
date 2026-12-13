@@ -62,7 +62,7 @@ export function crewSheet(state: () => GameState, me: string, act: SheetActions,
   function card(s: GameState, w: Worker): string {
     const job = w.job !== undefined ? s.jobs.find(j => j.id === w.job) : undefined;
     const f = job ? s.fields.find(x => x.id === job.fieldId) : undefined;
-    const status = job && f ? `🚜 ${job.kind === 'harvest' ? 'Harvesting' : job.kind === 'plough' ? 'Ploughing' : job.kind === 'sow' ? 'Sowing' : 'Cultivating'} Field ${f.num}` : w.routines.length ? '☕ Waiting for the next thing to do' : '💤 No routines yet';
+    const status = job && f ? `🚜 ${job.kind === 'harvest' ? 'Harvesting' : job.kind === 'plough' ? 'Ploughing' : job.kind === 'sow' ? 'Sowing' : job.kind === 'fertilise' ? 'Fertilising' : 'Cultivating'} Field ${f.num}` : w.routines.length ? '☕ Waiting for the next thing to do' : '💤 No routines yet';
     const rows = w.routines.map(r => `<div class="routine"><span>${describe(s, r)}${r.note ? `<small>⏳ ${esc(r.note)}</small>` : ''}</span><button class="icon" data-act="drop" data-w="${w.id}" data-r="${r.id}" aria-label="Remove">✕</button></div>`).join('');
     const room = w.routines.length < PER_WORKER && routineCount(s) < MAX_ROUTINES;
     return `<div class="pen card2">

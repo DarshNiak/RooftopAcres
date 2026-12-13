@@ -54,7 +54,8 @@ export function machineMass(d: MachineDef): number {
 export function massOf(v: Vehicle): number {
   const d = MACHINES[v.model];
   let m = machineMass(d);
-  if (v.tank && v.tank.litres > 0 && (d.tank ?? d.capacity ?? 0) < 1e8) m += v.tank.litres * KG_PER_L;
+  // a load drags on whoever pulls it (trailers, full hoppers); a combine is built to carry its own tank
+  if (v.tank && v.tank.litres > 0 && d.kind !== 'harvester' && (d.capacity ?? d.hopper ?? 0) < 1e8) m += v.tank.litres * KG_PER_L;
   return m;
 }
 

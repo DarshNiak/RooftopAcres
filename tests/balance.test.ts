@@ -19,7 +19,7 @@
 //   1. a 4 m cultivator (the cheap first upgrade the guide points to)
 //   2. another tractor + cultivator when 2+ fields sit waiting for one (and it has fewer than one
 //      tractor per 3 fields); a 6 m seeder when 2+ cultivated fields wait to be sown (one seeder per 4 fields)
-//   3. the smallest harvester, once it has 4 fields (the contractor's share adds up by then)
+//   3. a bigger harvester than the old starter combine, once it has 6 fields
 //   4. the cheapest field it doesn't own (land is what earns)
 //   5. at 250k a chicken coop with hens (fed and collected daily, eggs sold), at 700k a grain mill on auto.
 //
@@ -129,7 +129,8 @@ function play(hours: number) {
       if (canSpend(MACHINES.s_mid.price)) buy({ type: 'buyMachine', by: ME, model: 's_mid' }, 'seeder');
       return;                                    // saving for it
     }
-    if (!owned(s, 'harvester').length && fields >= 4) {
+    // every farm starts with the old 3 500 L combine; a bigger one pays once there are 6 fields to cut
+    if (!s.vehicles.some(v => v.kind === 'harvester' && v.model !== 'h_starter' && !MACHINES[v.model].npc) && fields >= 6) {
       if (canSpend(MACHINES.h_small.price) && buy({ type: 'buyMachine', by: ME, model: 'h_small' }, 'harvester')) { m.harvester = now(); m.harvesterWorth = netWorth(s); }
       return;                                    // saving for it
     }
@@ -196,8 +197,8 @@ describe.skipIf(!process.env.BALANCE)('balance bot (§29.3)', () => {
         m.firstSale !== undefined && m.firstSale >= 6 * MIN && m.firstSale <= 14 * MIN && (m.firstSaleCoins ?? 0) >= 1200],
       ['First purchase', '25 min (15–35 min)', `${hrs(m.firstBuy)} (${m.firstBuyWhat ?? '—'})`,
         m.firstBuy !== undefined && m.firstBuy >= 15 * MIN && m.firstBuy <= 35 * MIN],
-      ['Own harvester', '3–4 h, ≈120k (1.8–5.6 h, 72k–168k)', `${hrs(m.harvester)}, ${k(m.harvesterWorth)}`,
-        m.harvester !== undefined && m.harvester >= 1.8 * HOUR && m.harvester <= 5.6 * HOUR && m.harvesterWorth! >= 72_000 && m.harvesterWorth! <= 168_000],
+      // the farm owns an old combine from the start (v0.41), so this is shown, not judged
+      ['Bigger harvester', 'info (old combine from day 1)', `${hrs(m.harvester)}, ${k(m.harvesterWorth)}`, null],
       ['Worth 250k (livestock stage)', '6–8 h (3.6–11.2 h)', hrs(m.worth250k),
         m.worth250k !== undefined && m.worth250k >= 3.6 * HOUR && m.worth250k <= 11.2 * HOUR],
       ['Worth 700k (production)', '12–18 h (7.2–25.2 h)', hrs(m.worth700k),

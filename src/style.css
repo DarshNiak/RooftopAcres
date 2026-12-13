@@ -271,6 +271,11 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .dstatus .bar { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; min-width: 120px; }
 .dstatus .bar span { display: block; height: 100%; background: linear-gradient(90deg, #6CC24A, #A5E27F); transition: width 300ms; }
 .dstatus .bar.tank span { background: linear-gradient(90deg, #E8A21E, #FFD15C); }
+.dstatus .fill { display: block; margin-top: 3px; }
+.dstatus .fill .bar { min-width: 140px; }
+.dstatus .fill.tank .bar span { background: linear-gradient(90deg, #E8A21E, #FFD15C); }
+.dstatus .fill.seed .bar span { background: linear-gradient(90deg, #6CC24A, #C9E27F); }
+.dstatus .fill.fert .bar span { background: linear-gradient(90deg, #4FA3D9, #9ED3F2); }
 .dstatus small { font-size: 11px; opacity: .75; font-weight: 700; }
 .dhint { position: absolute; left: 50%; bottom: calc(288px + var(--safe-b)); transform: translateX(-50%) translateY(8px); opacity: 0; transition: opacity 250ms, transform 250ms;
   background: var(--glass); color: var(--ink); border: 1.5px solid var(--glass-line); padding: 8px 16px; border-radius: 18px; font-size: 14px; font-weight: 700; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

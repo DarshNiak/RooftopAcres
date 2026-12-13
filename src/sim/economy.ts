@@ -3,7 +3,7 @@ import { HOUSE_BANK_SHARE, houseSpent } from '../data/house';
 // and a small finance ledger. Integer coins; no bankruptcy (P6): money can go
 // negative after upkeep/interest, which only blocks spending.
 import { GOLD_TROPHIES, goldUnlocked } from './team';
-import { MACHINES } from '../data/machines';
+import { MACHINES, newTank } from '../data/machines';
 import { emit } from './events';
 import { byId, detach } from './vehicles';
 import { pausedManual } from './jobs';
@@ -163,7 +163,8 @@ export function buyMachine(s: GameState, by: FarmerId, model: string): string | 
     lowered: false, parkedTick: s.tick, dirt: 0, boughtBy: by, boughtDay: s.clock.day,
     home: d.kind === 'implement' || d.kind === 'trailer' ? { x: p.x, y: p.y, dx: 1, dy: 0 } : undefined,
   };
-  if (d.kind === 'harvester') v.tank = { litres: 0 };
+  const tank = newTank(model);
+  if (tank) v.tank = tank;
   s.vehicles.push(v);
   emit({ k: 'bought', what: 'machine', id: v.id, by });
   goalBought(s, { kind: 'machine', model });

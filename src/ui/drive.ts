@@ -7,7 +7,8 @@ import { hudHidden, onHudHidden, setHudHidden } from './hudhide';
 import type { Command } from '../sim/commands';
 import type { GameState, Gear, Vehicle } from '../sim/state';
 import { GEARS, heavyTool } from '../sim/engine';
-import { MACHINES, OP_VERB } from '../data/machines';
+import { FERT_PRICE, MACHINES, OP_VERB } from '../data/machines';
+import { pipeTarget } from '../sim/grain';
 import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
 import { fmt } from '../render/world';
@@ -48,6 +49,9 @@ export const ICON = {
   eyeOff: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3.5 3.5l17 17"/>'),
   cruise: svg('<path d="M4 16.5a8 8 0 1 1 16 0"/><path d="M12 16.5l4.2-5"/><circle cx="12" cy="16.5" r="1.3"/>'),
   auto: svg('<circle cx="12" cy="7" r="3.2"/><path d="M5.5 20.5c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><path d="M16 4.5l2.5-2"/>'),
+  pipe: svg('<path d="M4 20V11h6"/><path d="M10 8l8-4 1.5 3-8 4z"/><path d="M19 9.5v2M17 12v2.5M20.5 13v2"/>'),
+  tip: svg('<path d="M3 17h13l3-7H6z"/><circle cx="7" cy="19.5" r="1.5"/><circle cx="14" cy="19.5" r="1.5"/><path d="M19 10l2-4"/><path d="M20 13.5h1.5M20.5 16h1"/>'),
+  fill: svg('<path d="M4 4h16l-6 8v7l-4 2v-9z"/>'),
   wheel: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 12h6M14.5 12h6M12 14.5v6"/>'),
 };
 
@@ -120,6 +124,9 @@ export class DriveUI {
   private bAuto = gbtn('auto', ICON.auto, 'Auto');
   private bLoad = gbtn('', ICON.load, 'Load');
   private bDeliver = gbtn('', ICON.deliver, 'Deliver');
+  private bPipe = gbtn('', ICON.pipe, 'Unload');
+  private bTip = gbtn('', ICON.tip, 'Tip');
+  private bFill = gbtn('', ICON.fill, 'Fill');
   private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
   private speedo = h('div', 'speedo', gaugeSvg());
   private status = h('div', 'dstatus');
@@ -155,10 +162,10 @@ export class DriveUI {
     this.bHide.addEventListener('click', () => this.toggleHide());
     top.append(exit, this.status, this.bHide, cam);
     const tools = h('div', 'dtools');
-    tools.append(this.bAuto, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
+    tools.append(this.bAuto, this.bPipe, this.bTip, this.bFill, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
     pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
-    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
+    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver · <kbd>U</kbd> unload / tip / fill<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
     try { if (localStorage.getItem('ra.driveHide') === 'controls') this.hide = 'controls'; } catch { /* private mode */ }
     onHudHidden(() => { if (this.active) this.applyHide(); });
@@ -206,6 +213,9 @@ export class DriveUI {
     this.bPower.addEventListener('click', () => this.doPower());
     this.bSeed.addEventListener('click', () => this.doSeed());
     this.bLoad.addEventListener('click', () => this.doLoad());
+    this.bPipe.addEventListener('click', () => this.doPipe());
+    this.bTip.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'tipTrailer', by: this.me, vehicle: this.id }); });
+    this.bFill.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'refill', by: this.me, vehicle: this.id }); });
     this.bDeliver.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id }); });
     this.bAuto.addEventListener('click', async () => {
       if (!this.active) return;
@@ -315,6 +325,11 @@ export class DriveUI {
     for (const g of GOOD_IDS) if ((s.storage[g] ?? 0) > n) { n = s.storage[g]!; best = g; }
     return best;
   }
+  /** Swing the combine's pipe out (or fold it back). */
+  private doPipe() {
+    const v = this.v(); if (!v || !this.active) return;
+    void this.cmd({ type: 'pipe', by: this.me, vehicle: this.id, on: !v.pipe });
+  }
   private doLoad() {
     const g = this.loadGood();
     if (!g) { this.act.toast('The silo is empty — harvest something first 🌾'); return; }
@@ -331,6 +346,7 @@ export class DriveUI {
     else if (k === 't') this.doSeed();
     else if (k === 'l') this.doLoad();
     else if (k === 'g') void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id });
+    else if (k === 'u') (this.bPipe.style.display !== 'none' ? this.bPipe : this.bTip.style.display !== 'none' ? this.bTip : this.bFill).click();
     else if (k === 'f') this.act.exit();
     else if (k === 'c') this.act.toggleCamera();
     else if (k === 'x') this.toggleCruise();
@@ -397,14 +413,30 @@ export class DriveUI {
     const atDrop = tr ? dropAt(tr.pos.x, tr.pos.y) ?? dropAt(v.pos.x, v.pos.y) : undefined;
     const canLoad = !!tr && !tr.loading && nearSilo(v) && !!this.loadGood() && (tr.tank?.litres ?? 0) < (MACHINES[tr.model].capacity ?? 0);
     const order = load ? (s.orders ?? []).find(o => o.good === load.good && load.litres >= o.litres) : undefined;
+    // grain volume: the combine's pipe, tipping a trailer into the silo, the seed / fertiliser hopper
+    const hasGrain = v.kind === 'harvester' && !m.npc && (v.tank?.litres ?? 0) > 0;
+    const pipeTo = hasGrain ? pipeTarget(s, v) : undefined;
+    const pouring = !!v.pipe && v.pipe.to !== undefined;
+    const tipping = !!tr?.tipping;
+    const canTip = !!tr && !!load && !tr.loading && !tipping && (nearSilo(v) || nearSilo(tr)) && GOODS[load.good!].store === 'silo';
+    const hop = impl && MACHINES[impl.model].hopper ? impl : undefined;
+    const hopCap = hop ? MACHINES[hop.model].hopper! : 0, hopL = hop ? (hop.tank?.litres ?? hopCap) : 0;
+    const fert = hop && MACHINES[hop.model].tool === 'spreader';
+    const canFill = !!hop && hopL < hopCap - 0.5 && (nearSilo(v) || nearSilo(hop));
     // hint: the next useful thing to do
     let hint = '';
-    if (v.mode === 'unloading') hint = 'Unloading into the silo… 🌾';
+    if (pouring) hint = v.pipe!.to ? 'Unloading into the trailer… 🌾' : 'Unloading into the silo… 🌾';
+    else if (v.pipe && hasGrain) hint = 'Pipe out — pull up beside a trailer or drive to the silo';
+    else if (tipping) hint = 'Tipping into the silo… 🌾';
+    else if (hop && hopL <= 0) hint = `Out of ${fert ? 'fertiliser' : 'seed'} — drive to the silo in the yard and tap Fill`;
+    else if (canFill && !t?.lowered) hint = `Tap Fill to top up the ${fert ? 'fertiliser' : 'seed'}${fert ? ` (${FERT_PRICE} coins a litre)` : ''}`;
     else if (v.kind === 'tractor' && !impl) hint = near ? `Tap 🔗 to hitch the ${MACHINES[near.model].name}` : 'Back up to a tool to hitch it — or 🔗 Hitch from the tractor card';
     else if (t && !t.lowered && f) hint = `Lower the ${td!.tool === 'harvester' ? 'header' : td!.tool} ⬇ to start on Field ${f.num}`;
     else if (t && t.lowered && powered && !t.on) hint = `Switch the ${td!.tool === 'harvester' ? 'header' : td!.tool} on ⚙`;
     else if (t && !f && !t.lowered) hint = 'Drive to one of our fields';
-    else if (tank >= 100) hint = 'Tank full — drive to the silo by the barn to unload';
+    else if (tank >= 100) hint = pipeTo ? 'Tank full — tap Unload' : 'Tank full — pull up beside a trailer or drive to the silo, then tap Unload';
+    else if (pipeTo && (!t?.lowered || !f)) hint = `Tap Unload to pour into the ${pipeTo === 'silo' ? 'silo' : 'trailer'}`;
+    else if (tr && load && canTip && !atDrop) hint = 'Tap Tip to put it in the silo — or drive to the Mill, the Co-op or town to sell';
     else if (tr && load && atDrop) hint = `Stop and tap 🤝 to deliver to ${DROP_NAME[atDrop]}`;
     else if (tr && load) hint = order ? `${order.who} at ${DROP_NAME[order.drop]} wants this — drive there!` : 'Drive it to the Mill, the Co-op or town to sell';
     else if (tr && canLoad) hint = 'Stop and tap 📦 to load from the silo';
@@ -413,10 +445,20 @@ export class DriveUI {
       : load ? `🛻 ${fmt(load.litres)} L ${GOODS[load.good!].name.toLowerCase()}${tr!.trip ? ` · ${'★'.repeat(tr!.trip.bumps === 0 ? 3 : tr!.trip.bumps <= 2 ? 2 : 1)}` : ''}`
       : `${m.name}${impl ? ' + ' + MACHINES[impl.model].name : ''}`;
     this.gauge(v, kmh);
-    const html = `${status}|${hint}|${tank | 0}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}|${!!f}`;
+    // fill bars: the combine's grain tank, the trailer's load (and its weight), the hopper
+    const bars: string[] = [];
+    const bar = (cls: string, l: number, cap: number, label: string) =>
+      bars.push(`<span class="fill ${cls}"><span class="bar"><span style="width:${Math.min(100, Math.max(0, l / cap * 100)).toFixed(1)}%"></span></span><small>${label}</small></span>`);
+    if (tank >= 0) bar('tank', v.tank!.litres, m.tank!, `🌾 ${fmt(v.tank!.litres)} / ${fmt(m.tank!)} L`);
+    if (tr) {
+      const cap = MACHINES[tr.model].capacity ?? 1, l = tr.tank?.litres ?? 0;
+      bar('tank', l, cap, `🛻 ${fmt(l)} / ${fmt(cap)} L${l > 0 ? ` · +${(l * 0.75 / 1000).toFixed(1)} t` : ''}`);
+    }
+    if (hop) bar(fert ? 'fert' : 'seed', hopL, hopCap, `${fert ? '🧪' : '🌱'} ${fmt(Math.round(hopL))} / ${fmt(hopCap)} L ${fert ? 'fertiliser' : 'seed'}`);
+    const html = `${status}|${hint}|${bars.join('')}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}|${!!f}|${!!pipeTo}|${!!v.pipe}|${canTip}|${canFill}`;
     if (html === this.lastHtml) return;
     this.lastHtml = html;
-    this.status.innerHTML = `<b>${status}</b>${job ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}${tank >= 0 ? `<span class="bar tank"><span style="width:${tank}%"></span></span><small>${fmt(v.tank!.litres)} L</small>` : ''}`;
+    this.status.innerHTML = `<b>${status}</b>${job ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}${bars.join('')}`;
     this.hint.textContent = hint;
     this.hint.classList.toggle('show', !!hint);
     // buttons
@@ -433,6 +475,15 @@ export class DriveUI {
     this.bPower.classList.toggle('on', !!t?.on);
     this.bAuto.style.display = t && td?.tool !== 'trailer' && (f || job) ? '' : 'none';
     this.bSeed.style.display = td?.tool === 'seeder' || td?.tool === 'planter' ? '' : 'none';
+    this.bPipe.style.display = hasGrain && (pipeTo || v.pipe) ? '' : 'none';
+    this.bPipe.classList.toggle('on', !!v.pipe);
+    this.bPipe.classList.toggle('ready', !!pipeTo && !v.pipe);
+    this.label(this.bPipe, v.pipe ? 'Stop' : 'Unload');
+    this.bTip.style.display = canTip || tipping ? '' : 'none';
+    this.bTip.classList.toggle('ready', canTip);
+    this.bTip.disabled = tipping;
+    this.bFill.style.display = canFill ? '' : 'none';
+    this.bFill.classList.toggle('ready', canFill && hopL <= 0);
     this.bLoad.style.display = canLoad ? '' : 'none';
     this.bLoad.classList.toggle('ready', canLoad);
     this.bDeliver.style.display = load && atDrop ? '' : 'none';
