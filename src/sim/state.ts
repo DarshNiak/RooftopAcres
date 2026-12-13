@@ -4,6 +4,7 @@ import { initMarket } from './market';
 import type { GoodId } from '../data/goods';
 import { FIELDS, MAP_SEED, fieldPrice, type Rect } from '../data/map';
 import type { CropId } from '../data/crops';
+import { newTank } from '../data/machines';
 import { rand } from './rng';
 import type { DayBook } from './economy';
 import type { Daily, MarketEvent } from './daily';
@@ -14,7 +15,7 @@ import type { Goal } from './goals';
 import type { CrewState } from './workers';
 import type { BookRec } from './book';
 
-export const FORMAT_VERSION = 13;
+export const FORMAT_VERSION = 14;
 
 export type Id = number;
 export type FarmerId = string;
@@ -49,8 +50,12 @@ export interface Vehicle {
   home?: { x: number; y: number; dx: number; dy: number };
   user?: FarmerId; lastDriver?: FarmerId; parkedTick: number;
   dirt: number; boughtBy?: FarmerId; boughtDay?: number;
-  /** harvesters: grain on board */
+  /** harvesters / trailers: grain on board; seeders, planters, spreaders: seed or fertiliser in the hopper (no good) */
   tank?: { good?: GoodId; litres: number };
+  /** hand-driven harvester: the unloading pipe is out (`to`: the trailer it pours into, 0 the silo, none = nothing in reach) */
+  pipe?: { to?: Id; sofar: number };
+  /** trailer: tipping its grain into the farmyard silo right now */
+  tipping?: { good: GoodId; sofar: number };
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
   /** remote: a guest in a live session drives it on their own phone and sends `pose` (M8) */
   drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean; gear?: Gear };
@@ -83,7 +88,7 @@ export interface Vehicle {
 }
 
 export interface Job {
-  id: Id; kind: 'plough' | 'cultivate' | 'sow' | 'harvest'; fieldId: Id; crop?: CropId;
+  id: Id; kind: 'plough' | 'cultivate' | 'sow' | 'fertilise' | 'harvest'; fieldId: Id; crop?: CropId;
   /** for harvest jobs tractor = implement = the harvester */
   tractor: Id; implement: Id; by: FarmerId; startedBy: FarmerId;
   phase: 'drop' | 'hitch' | 'route' | 'work' | 'toSilo' | 'unload' | 'return' | 'exit' | 'leave' | 'done' | 'manual';
@@ -241,17 +246,18 @@ export function createFarm(opts: { farmId: string; name: string; owner: FarmerId
   return s;
 }
 
-/** Old Rusty in front of the shed, and the starter plough / seeder / trailer lined up in the yard. */
+/** Old Rusty in front of the shed, the starter plough / seeder / trailer lined up in the yard, and the old combine. */
 export function addStartingMachines(s: GameState) {
   const v = (model: string, kind: Vehicle['kind'], x: number, y: number, dx: number, dy: number, home = false): Vehicle => ({
     id: s.nextId++, model, kind, pos: { x, y }, dir: { x: dx, y: dy }, speed: 0, mode: 'parked', path: [], pathIdx: 0,
-    lowered: false, parkedTick: 0, dirt: 0, boughtDay: 1, home: home ? { x, y, dx, dy } : undefined,
+    lowered: false, parkedTick: 0, dirt: 0, boughtDay: 1, home: home ? { x, y, dx, dy } : undefined, tank: newTank(model),
   });
   s.vehicles.push(
     v('t_rusty', 'tractor', 500, 674, 1, 0),
     v('p_small', 'implement', 530, 684, 1, 0, true),
     v('s_small', 'implement', 530, 692, 1, 0, true),
     v('tr_small', 'trailer', 528, 702, 1, 0, true),
+    v('h_starter', 'harvester', 568, 694, 1, 0),
   );
 }
 

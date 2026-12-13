@@ -76,6 +76,7 @@ describe('market (§9.2)', () => {
 describe('first harvest → coins (§9.7, M3 done-when)', () => {
   it('contractor harvests F2, grain lands in the silo, Valley Freight sells it, all in < 10 minutes', () => {
     const s = farm();
+    s.vehicles = s.vehicles.filter(v => v.model !== 'h_starter'); // a farm that sold its old combine
     const money0 = net(s);
     const ev: SimEvent[] = [];
     let t = run(s, () => field(s, 2).state === 'READY', 5000, ev);

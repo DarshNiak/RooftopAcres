@@ -9,6 +9,7 @@ import { sell } from './market';
 import type { GoodId } from '../data/goods';
 import { claimChest, newDay } from './daily';
 import { deliver, loadTrailer } from './deliveries';
+import { refill, setPipe, tipTrailer } from './grain';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
@@ -87,6 +88,9 @@ export type Command =
   // delivery runs (§1a.5)
   | { type: 'loadTrailer'; by: FarmerId; vehicle: number; good: GoodId }
   | { type: 'deliver'; by: FarmerId; vehicle: number }
+  | { type: 'pipe'; by: FarmerId; vehicle: number; on: boolean }
+  | { type: 'tipTrailer'; by: FarmerId; vehicle: number }
+  | { type: 'refill'; by: FarmerId; vehicle: number }
   // presence (§17, M7)
   | { type: 'hello'; by: FarmerId; now: number; tz?: number }
   | { type: 'seen'; by: FarmerId; upTo: number }
@@ -193,6 +197,9 @@ export function apply(s: GameState, c: Command): string | null {
     case 'claimChest': return claimChest(s, c.by);
     case 'loadTrailer': return loadTrailer(s, c.by, c.vehicle, c.good);
     case 'deliver': return deliver(s, c.by, c.vehicle);
+    case 'pipe': return setPipe(s, c.by, c.vehicle, !!c.on);
+    case 'tipTrailer': return tipTrailer(s, c.by, c.vehicle);
+    case 'refill': return refill(s, c.by, c.vehicle);
     case 'hello': return hello(s, c.by, c.now, c.tz);
     case 'seen': return seen(s, c.by, c.upTo);
     case 'thanks': return thanks(s, c.by, c.ref);

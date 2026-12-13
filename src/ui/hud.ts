@@ -7,6 +7,7 @@ import { inRect } from '../data/map';
 import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
+import { GOODS } from '../data/goods';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { WEATHER, weatherOn } from '../sim/weather';
 
@@ -89,7 +90,7 @@ export function eta(secs: number): string {
   return t < 60 ? `~${t}s` : `~${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s`;
 }
 
-const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱', harvest: '🌾' };
+const OP_ICON: Record<OpKind, string> = { plough: '⛏️', cultivate: '〰️', sow: '🌱', fertilise: '🧪', harvest: '🌾' };
 const SOW_CROPS: CropId[] = [...SEEDER_CROPS, ...PLANTER_CROPS];
 
 /** Short status line of a job (§7.6). */
@@ -350,11 +351,12 @@ export class Hud {
       actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
     } else if (f.owned || isParcel(s, f)) {
       let primaryDone = false;
-      const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow'] as OpKind[]).filter(k => opAllowed(f, k));
+      const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow', 'fertilise'] as OpKind[]).filter(k => opAllowed(f, k));
       if (ops[0] === 'harvest') {
-        // contractor first while we have no harvester (§7.5)
-        actions += `<button class="primary" data-hire>${f.crop === 'strawberry' ? '🍓 Send the pickers' : '🤝 Hire Bill'}</button>`;
-        primaryDone = true;
+        // Bill is always there to hire; he is the first choice only while we have no harvester that can do it (§7.5)
+        const own = planJob(s, 'harvest', f.id).ok;
+        actions += `<button class="${own ? '' : 'primary'}" data-hire>${f.crop === 'strawberry' ? '🍓 Send the pickers' : '🤝 Hire Bill'}</button>`;
+        primaryDone = !own;
       }
       if (paused) {
         const t = s.vehicles.find(v => v.id === paused.tractor);
@@ -372,7 +374,8 @@ export class Hud {
       if (f.crop && f.state !== 'READY' && !f.state.startsWith('GRASS_READY') && (f.state === 'SOWN' || f.state.startsWith('GROW') || f.state.startsWith('GRASS'))) {
         const d = daysToReady(s, f), mins = Math.ceil(d * 12 / s.settings.timeSpeed);
         const who = f.sownBy ? ` · sown by ${f.sownBy === this.me ? 'you' : f.sownBy}, Day ${f.sownDay}` : '';
-        extra = `<div class="jobprog grow"><p>🌱 ${Math.floor(f.growth * 100)}% grown · ready in ~${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'}${who}${f.perfect ? ' · ✨' : ''}</p><span class="bar"><span style="width:${Math.floor(f.growth * 100)}%"></span></span></div>`;
+        const crop = f.crop !== 'grass' && !f.state.startsWith('GRASS') ? ` · ≈ ${fmt(Math.round(expectedYield(f)))} L to harvest${f.fertilised ? ' (🧪 fertilised +30%)' : ''}` : '';
+        extra = `<div class="jobprog grow"><p>🌱 ${Math.floor(f.growth * 100)}% grown · ready in ~${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'}${crop}${who}${f.perfect ? ' · ✨' : ''}</p><span class="bar"><span style="width:${Math.floor(f.growth * 100)}%"></span></span></div>`;
       } else if (f.state === 'READY') {
         const y = Math.round(expectedYield(f));
         extra = `<p class="note">✨ Ripe! About ${fmt(y)} L of ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()}${f.perfect ? ' · Perfect Yield +10%' : ''}.</p>`;
@@ -430,7 +433,7 @@ export class Hud {
     const p = planJob(s, kind, f.id, kind === 'sow' ? crop : undefined, undefined, contractor);
     const tName = contractor ? (f.crop === 'strawberry' ? 'Berry Picking Crew' : 'Bill’s Harvest Co.') : p.tractor ? MACHINES[p.tractor.model].name : '—';
     const iName = p.implement && p.implement !== p.tractor ? MACHINES[p.implement.model].name : '';
-    const res = kind === 'harvest' ? `≈ ${fmt(p.litres ?? 0)} L ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} into the silo` : STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
+    const res = kind === 'harvest' ? `≈ ${fmt(p.litres ?? 0)} L ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()} into the silo` : kind === 'fertilise' ? 'Fertilised — 30% more grain at harvest' : STATE_TEXT[resultState(kind, crop)].split(' — ')[0];
     let crops = '';
     if (kind === 'sow') {
       crops = `<div class="chips">${SOW_CROPS.map(c => {
@@ -450,8 +453,8 @@ export class Hud {
         <dt>⏱ Takes</dt><dd>${p.eta ? eta(p.eta) : '—'}</dd>
         ${contractor
           ? `<dt>🤝 Fee</dt><dd>${fmt(p.fee ?? 0)} L <small>(${f.crop === 'strawberry' ? '30' : '25'}% of the crop, no coins)</small></dd>`
-          : p.resume ? `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)} <small>(driver only — fuel${kind === 'sow' ? ' and seed' : ''} paid when it began)</small></dd>`
-          : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `seed ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
+          : p.resume ? `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)} <small>(driver only — fuel${kind === 'sow' ? ' and seed' : kind === 'fertilise' ? ' and fertiliser' : ''} paid when it began)</small></dd>`
+          : `<dt><i class="coin"></i> Cost</dt><dd>${fmt(p.cost)}${p.seedCost || p.wage ? ` <small>(${[p.seedCost ? `${kind === 'fertilise' ? 'fertiliser' : 'seed'} ${fmt(p.seedCost)}` : '', `fuel ${fmt(p.runCost)}`, p.wage ? `driver ${fmt(p.wage)}` : ''].filter(Boolean).join(' + ')})</small>` : ' <small>fuel & wear</small>'}</dd>`}
       </dl>
       ${p.ok ? '' : `<p class="err">${p.error}</p>`}
       ${!contractor && p.tractor ? `<p class="note">🎮 Drive it yourself: <b>+25% ⭐ reputation</b> and a shot at ✨ Perfect.</p>` : ''}
@@ -528,7 +531,14 @@ export class Hud {
       <p class="state">${job ? '🚜' : '🅿️'} ${status}${last}</p>
       ${other ? `<p class="note">🔗 ${v.kind === 'tractor' ? 'Pulling' : 'Hitched to'} ${MACHINES[other.model].name}</p>` : ''}
       ${job ? this.jobHtml(job) : ''}
-      ${v.tank && v.kind === 'harvester' && (m.tank ?? 0) < 1e8 ? `<div class="jobprog"><p>Grain tank</p><span class="bar"><span style="width:${Math.min(100, (v.tank.litres / m.tank!) * 100)}%"></span></span></div>` : ''}
+      ${(() => {
+        // fill bar for anything that holds grain, seed or fertiliser
+        const cap = m.npc ? 0 : m.tank ?? m.capacity ?? m.hopper ?? 0;
+        if (!cap || cap >= 1e8) return '';
+        const l = v.tank?.litres ?? (m.hopper ? cap : 0);
+        const what = m.hopper ? (m.tool === 'spreader' ? '🧪 Fertiliser' : '🌱 Seed') : m.kind === 'trailer' ? `🛻 Load${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}` : `🌾 Grain tank${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}`;
+        return `<div class="jobprog"><p>${what} — ${fmt(Math.round(l))} / ${fmt(cap)} L</p><span class="bar"><span style="width:${Math.min(100, (l / cap) * 100)}%"></span></span></div>`;
+      })()}
       <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${(job && job.phase !== 'manual') || v.errand ? 'Take it manual' : 'Drive'}</button>` : ''}${autoable ? `<button data-auto="${autoable}">🧑‍🌾 ${job?.phase === 'manual' ? 'Resume auto' : 'Auto-work this field'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}${v.errand ? `<button data-stoperr="${v.id}">✋ Stop</button>` : ''}</div>
       ${fetchHtml}
       ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;

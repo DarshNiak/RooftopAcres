@@ -1,7 +1,7 @@
 // Jobs (§7.3/§7.6): pick machines, plan the drive (drop old tool → hitch →
 // road to field → lanes → park at the gate), run it tick by tick.
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
-import { feeOf, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
+import { FERT_PRICE, HOPPER_RATE, feeOf, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
 import { rand } from './rng';
 import { store } from './market';
@@ -108,7 +108,8 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   // the co-op pays fuel and seed on its own fields (team jobs); the driver is still ours
   const coop = isParcel(s, f);
   const runCost = resume || coop ? 0 : Math.round(area * OP_RUN_COST[kind]);
-  const seedCost = !resume && !coop && kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost) : 0;
+  const seedCost = resume || coop ? 0 : kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost)
+    : kind === 'fertilise' ? Math.round(area * HOPPER_RATE.spreader! * FERT_PRICE) : 0;
   const eta = estimate(s, best.t, best.i, f, resume);
   const wage = driverWage(eta);
   const cost = runCost + seedCost + wage;

@@ -92,6 +92,7 @@ describe('goals (§1b)', () => {
 
   it('suggests what this farm lacks and reacts to what it buys', () => {
     const s = farm();
+    s.vehicles = s.vehicles.filter(v => v.model !== 'h_starter'); // a farm that sold its old combine
     const first = suggestGoals(s, ME);
     expect(first.length).toBe(3);
     expect(first[0].goal).toEqual({ kind: 'machine', model: 'h_small' }); // no harvester yet: Bill takes 25%
@@ -114,6 +115,7 @@ describe('daily tasks & orders follow the farm (§1b)', () => {
 
   it('no harvester, no harvest task; buy one and it can come up', () => {
     const s = farm();
+    s.vehicles = s.vehicles.filter(v => v.model !== 'h_starter'); // a farm that sold its old combine
     expect(kinds(s, 20000, 60).has('handHarvest')).toBe(false);
     s.money = 1e6;
     step(s, [{ type: 'buyMachine', by: ME, model: 'h_small' }]);

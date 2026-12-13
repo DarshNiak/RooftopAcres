@@ -450,9 +450,9 @@ export class VehicleObj {
         }
       }
     }
-    // harvester pipe swings out toward the silo while unloading
+    // harvester pipe swings out toward the silo (or the trailer alongside) while unloading
     if (this.pipe) {
-      const open = v.mode === 'unloading' ? 1 : 0;
+      const open = v.mode === 'unloading' || v.pipe ? 1 : 0;
       this.pipeOpen += (open - this.pipeOpen) * Math.min(1, dt * 2.5);
       const lx = -dir.y, ly = dir.x;
       const side = (silo.x - pos.x) * lx + (silo.y - pos.y) * ly >= 0 ? 1 : -1;

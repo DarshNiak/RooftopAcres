@@ -16,7 +16,8 @@ import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
 import { GEARS, LOW_LOADED, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
-import { credit, expectedYield, park, pausedManual, planJob, SILO_SPOT, startJob, stopErrand } from './jobs';
+import { credit, expectedYield, park, pausedManual, planJob, startJob, stopErrand } from './jobs';
+import { pipeFlow, useHopper } from './grain';
 import { store } from './market';
 import { isParcel, parcelRule, workable } from './team';
 import { addXp, fieldOpXp } from './progression';
@@ -35,7 +36,7 @@ export const HAND_PERFECT_SWEEP = 1.35;
 const HAND_WORK_SPEED = 1.2;
 const REVERSE_MAX = 3.2;
 
-const TOOL_OP: Partial<Record<ToolType, OpKind>> = { plough: 'plough', cultivator: 'cultivate', seeder: 'sow', harvester: 'harvest' };
+const TOOL_OP: Partial<Record<ToolType, OpKind>> = { plough: 'plough', cultivator: 'cultivate', seeder: 'sow', spreader: 'fertilise', harvester: 'harvest' };
 /** Tools that need power (PTO / header drive) switched on to work. */
 export function needsPower(tool: ToolType | undefined): boolean {
   return tool === 'seeder' || tool === 'harvester' || tool === 'spreader' || tool === 'mower' || tool === 'baler' || tool === 'forage' || tool === 'planter';
@@ -135,6 +136,7 @@ function leaveCab(s: GameState, v: Vehicle) {
   v.drive = undefined;
   v.rider = undefined;
   v.steerA = 0;
+  v.pipe = undefined;
   park(s, v);
   if (by) v.lastDriver = by;
   const t = toolOf(s, v);
@@ -390,20 +392,9 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
 
 /** What a driven machine does where it now stands: unloading at the silo, field work, daily stats. */
 function driveEffects(s: GameState, v: Vehicle, dt: number) {
-  const d = MACHINES[v.model];
-  // harvester stops by the silo with grain on board → pipe out, unload (§1a.2, §8.1)
-  if (v.kind === 'harvester' && v.tank && v.tank.litres > 0 && v.tank.good) {
-    const dx = v.pos.x - SILO_SPOT.x, dy = v.pos.y - SILO_SPOT.y;
-    if (dx * dx + dy * dy < 12 * 12 && v.speed > -0.4 && v.speed < 0.4) {
-      if (v.mode !== 'unloading') v.mode = 'unloading';
-      const n = Math.min(v.tank.litres, Math.ceil((d.unloadRate ?? 400) * dt));
-      store(s, v.tank.good, n, v.drive!.by);
-      v.tank.litres -= n;
-      if (v.tank.litres <= 0) { v.tank.litres = 0; emit({ k: 'stored', good: v.tank.good, litres: 0 }); v.mode = 'driving'; }
-      return;
-    }
-  }
-  v.mode = toolWorking(s, v) ? 'working' : 'driving';
+  // combine with its pipe out: grain pours into the trailer alongside or the silo (grain.ts) — it can keep cutting meanwhile
+  const pouring = v.kind === 'harvester' && pipeFlow(s, v, dt);
+  v.mode = toolWorking(s, v) ? 'working' : pouring ? 'unloading' : 'driving';
   dailyProgress(s, v.drive!.by, 'driveM', v.speed < 0 ? -v.speed * dt : v.speed * dt);
   handWork(s, v, dt);
 }
@@ -454,6 +445,13 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
 
 /** Remembers which field a "can't do that here" hint was shown for (not saved; UI hint only). */
 const hinted = new Map<number, number>();
+/** Tick a tool last stood empty on a field (a run of empty ticks gives one hint). */
+const hintedEmpty = new Map<number, number>();
+function emitEmpty(s: GameState, v: Vehicle, t: Vehicle, by: FarmerId) {
+  const tool = MACHINES[t.model].tool;
+  emit({ k: 'error', by, text: `The ${tool === 'spreader' ? 'spreader is out of fertiliser' : `${tool} is out of seed`} — fill it at the silo in the yard` });
+  void s; void v;
+}
 
 function handWork(s: GameState, v: Vehicle, dt: number) {
   const t = toolOf(s, v);
@@ -479,19 +477,28 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
     job = made;
   }
   job.tractor = v.id; job.implement = t.id;
-  if (kind === 'harvest' && t.tank && t.tank.litres >= (def.tank ?? Infinity)) {
+  // the last strip brings in the rest of the field at once: it has to fit in the tank too
+  const rest = kind === 'harvest' && job.covered >= job.total * HAND_DONE ? job.yieldL! - job.got! : 0;
+  if (kind === 'harvest' && t.tank && t.tank.litres + (rest > 0 ? rest : 1) > (def.tank ?? Infinity)) {
     if (!job.full) { job.full = true; emit({ k: 'full', vehicle: v.id }); }
     return;
   }
   job.full = false;
+  if (!useHopper(t, 0)) {
+    if (hintedEmpty.get(t.id) !== s.tick - 1) emitEmpty(s, v, t, by);
+    hintedEmpty.set(t.id, s.tick);
+    return;
+  }
   const width = def.width! * 1.1;
   const strip = workStrip(t, def, v.speed, dt);
   const cells = markRect(f, job, strip.c, t.dir, width, strip.depth);
   // area driven with the tool down, in cells (overlaps count again): clean lines → Perfect
   job.swept = (job.swept ?? 0) + (width / 1.1) * (v.speed < 0 ? -v.speed : v.speed) * dt / (CELL * CELL);
   if (cells.length) {
+    useHopper(t, cells.length);
     emit({ k: 'cells', fieldId: f.id, cells });
-    if (kind === 'harvest') credit(job, t, Math.floor((job.yieldL! * job.covered) / job.total) - job.got!);
+    // grain comes in as the field is cut, but never more than the tank holds (the rest waits in the field)
+    if (kind === 'harvest') credit(job, t, Math.min(Math.floor((job.yieldL! * job.covered) / job.total) - job.got!, Math.floor((def.tank ?? Infinity) - t.tank!.litres)));
   }
   if (job.covered >= job.total * HAND_DONE) finishHand(s, job, v, t, f);
 }

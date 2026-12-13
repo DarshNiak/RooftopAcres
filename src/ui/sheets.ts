@@ -97,7 +97,7 @@ function spec(m: MachineDef): string {
   if (m.kind === 'tractor') return `${m.hp} hp · ${Math.round(m.roadSpeed! * 3.6)} km/h`;
   if (m.kind === 'harvester') return `${m.width} m header · ${fmt(m.tank!)} L tank`;
   if (m.kind === 'trailer') return `${fmt(m.capacity!)} L · needs ${m.hpNeeded} hp`;
-  return `${m.width} m · needs ${m.hpNeeded} hp`;
+  return `${m.width} m · needs ${m.hpNeeded} hp${m.hopper ? ` · ${fmt(m.hopper)} L ${m.tool === 'spreader' ? 'fertiliser' : 'seed'}` : ''}`;
 }
 
 const KIND_ICON: Record<string, string> = { tractor: '🚜', harvester: '🌾', trailer: '🛻', implement: '🛠️' };
@@ -110,6 +110,7 @@ function facts(m: MachineDef): [string, string][] {
   if (m.width) out.push([m.kind === 'harvester' ? 'Header' : 'Working width', `${m.width} m`]);
   if (m.tank) out.push(['Grain tank', `${fmt(m.tank)} L`]);
   if (m.kind === 'trailer' && m.capacity) out.push(['Capacity', `${fmt(m.capacity)} L`]);
+  if (m.hopper) out.push([m.tool === 'spreader' ? 'Fertiliser tank' : 'Seed hopper', `${fmt(m.hopper)} L`]);
   if (m.kind !== 'tractor' && m.kind !== 'harvester' && m.hpNeeded) out.push(['Needs', `${m.hpNeeded} hp`]);
   out.push(['Length', `${m.length} m`], ['Upkeep', `${m.upkeep} / day`]);
   return out;

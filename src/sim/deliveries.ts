@@ -73,6 +73,7 @@ export function loadTrailer(s: GameState, by: FarmerId, id: number, good: GoodId
   const cur = tr.tank?.litres ?? 0;
   if (cur > 0 && tr.tank!.good !== good) return 'The trailer has something else in it';
   if (tr.loading) return 'Already loading';
+  if (tr.tipping) return 'It’s tipping into the silo';
   if (Math.min(have, cap - cur) <= 0) return have <= 0 ? `No ${GOODS[good].name.toLowerCase()} in the silo` : 'Trailer is full';
   // the grain now runs from the silo into the trailer over a few seconds (tickLoading), as long as we stay put
   tr.loading = { good, sofar: 0 };
@@ -117,6 +118,7 @@ export function deliver(s: GameState, by: FarmerId, id: number): string | null {
   if (!v?.drive || v.drive.by !== by) return 'You’re not driving that';
   const tr = trailerOf(s, v);
   if (tr?.loading) return 'Wait until the trailer is loaded';
+  if (tr?.tipping) return 'It’s tipping into the silo';
   if (!tr || !tr.tank?.good || tr.tank.litres <= 0) return 'The trailer is empty';
   const drop = dropAt(tr.pos.x, tr.pos.y) ?? dropAt(v.pos.x, v.pos.y);
   if (!drop) return 'Drive to the Mill, the Co-op or town';

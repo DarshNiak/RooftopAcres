@@ -362,12 +362,16 @@ export class WorldRenderer {
         const vid = v.id; o.onClonk = st => { const p = this.pose(v).pos; this.onVehicleClonk?.(vid, p.x, p.y, st); };
       }
       const p = this.pose(v);
-      o.update(v, p.pos, p.dir, dt, day.night, SILO_TOP, this.roughAt(s, v.id, p.pos.x, p.pos.y));
+      // the pipe points at what it pours into: a trailer alongside, else the silo
+      const into = v.pipe?.to ? s.vehicles.find(x => x.id === v.pipe!.to) : undefined;
+      const aim = into ? { ...this.pose(into).pos, z: 1.8 } : SILO_TOP;
+      o.update(v, p.pos, p.dir, dt, day.night, aim, this.roughAt(s, v.id, p.pos.x, p.pos.y));
       o.near(cam.three.position);
       // grain stream from the pipe into the silo (§23 Unload)
-      if (v.kind === 'harvester' && v.mode === 'unloading' && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
+      const piping = v.pipe ? v.pipe.to !== undefined : v.mode === 'unloading';
+      if (v.kind === 'harvester' && piping && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
         const col = new Color(GOODS[v.tank.good as GoodId]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
-        const ax = tip.x, ay = tip.z, az = tip.y, bx = SILO_TOP.x, by = SILO_TOP.y, bz = SILO_TOP.z;
+        const ax = tip.x, ay = tip.z, az = tip.y, bx = aim.x, by = aim.y, bz = aim.z;
         const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = Math.max(az, bz) + 3;
         for (let i = 0; i < 80; i++) {
           const u = ((i / 80) + t * 1.3) % 1;
@@ -378,10 +382,13 @@ export class WorldRenderer {
           extra.push({ x: x + j, y: y - j, z, size: 0.3 + (i % 3) * 0.07, color: i % 3 ? col : dark, alpha: 1 });
         }
       }
-      // grain pouring from the silo into a trailer that is being loaded
-      if (v.kind === 'trailer' && v.loading) {
-        const col = new Color(GOODS[v.loading.good]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
-        const ax = SILO_TOP.x, ay = SILO_TOP.y, az = SILO_TOP.z, bx = p.pos.x, by = p.pos.y, bz = 1.4;
+      // grain pouring from the silo into a trailer that is being loaded — or tipped from the trailer into the silo
+      if (v.kind === 'trailer' && (v.loading || v.tipping)) {
+        const g = (v.loading ?? v.tipping)!.good;
+        const col = new Color(GOODS[g]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
+        const up = !!v.tipping;
+        const ax = up ? p.pos.x : SILO_TOP.x, ay = up ? p.pos.y : SILO_TOP.y, az = up ? 1.6 : SILO_TOP.z;
+        const bx = up ? SILO_TOP.x : p.pos.x, by = up ? SILO_TOP.y : p.pos.y, bz = up ? SILO_TOP.z : 1.4;
         const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = Math.max(az, bz) + 1.5;
         for (let i = 0; i < 70; i++) {
           const u = ((i / 70) + t * 1.5) % 1;
@@ -500,11 +507,14 @@ export class WorldRenderer {
       const [x, y] = cam.toScreen(pos.x, pos.y, top);
       if (x < -50 || y < -30 || x > cam.W + 50 || y > cam.H + 30) continue;
       let yy = y - 10;
-      if (def.tank && def.tank < 1e8 && v.tank && v.tank.litres > 0) {
-        const w = 34, f = Math.min(1, v.tank.litres / def.tank);
+      // fill gauges: grain tanks and trailers with something in them, hoppers running low
+      const cap = def.tank ?? def.capacity ?? def.hopper ?? 0;
+      const lit = v.tank?.litres ?? 0;
+      if (cap > 0 && cap < 1e8 && v.tank && (def.hopper ? lit < cap * 0.999 : lit > 0)) {
+        const w = 34, f = Math.min(1, lit / cap);
         ctx.fillStyle = '#FFF7E6'; ctx.strokeStyle = '#8A6A45'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 4, w, 8, 4); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = f >= 1 ? '#F06B5A' : '#E8C35A';
+        ctx.fillStyle = def.hopper ? (f <= 0.1 ? '#F06B5A' : def.tool === 'spreader' ? '#4FA3D9' : '#6CC24A') : f >= 1 ? '#F06B5A' : '#E8C35A';
         ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, yy - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
         yy -= 16;
       }

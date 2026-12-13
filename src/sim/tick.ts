@@ -13,6 +13,7 @@ import { morningBills } from './economy';
 import { morningRound, tickWorkers } from './workers';
 import { CHECK_TICKS } from '../data/workers';
 import { tickLoading } from './deliveries';
+import { tickTipping } from './grain';
 import { tickProduction } from './production';
 
 /** Simulated seconds per tick at 1× (TICK_MS = 100). */
@@ -32,6 +33,7 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   // hand driving runs at real speed whatever the clock speed (you can't steer at 3×)
   tickManual(s, TICK_SECONDS);
   tickLoading(s, TICK_SECONDS);
+  tickTipping(s, TICK_SECONDS);
   tickProduction(s, MINUTES_PER_TICK * s.settings.timeSpeed);
   tickTrucks(s, TICK_SECONDS * s.settings.timeSpeed);
   tickGrowth(s, (MINUTES_PER_TICK * s.settings.timeSpeed) / MINUTES_PER_DAY);

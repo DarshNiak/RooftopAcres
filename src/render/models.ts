@@ -711,6 +711,8 @@ const TRUCK: Prim[] = [
 
 const HAND: Record<string, Prim[]> = {
   h_small: harvester('#4F9A3C', '#F2D640', 4, 6.4),
+  // the farm's old combine: sun-faded green, cream trim
+  h_starter: harvester('#6F8F55', '#D9CDA4', 4, 6.0),
   h_mid: harvester('#C8463A', '#E8E0D0', 7, 7.4),
   h_big: harvester('#3E7FB8', '#E8E0D0', 10, 8.4),
   // Bill's Harvest Co.: orange with a cream stripe

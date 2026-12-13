@@ -854,7 +854,13 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         const f = state.fields.find(f => f.id === e.fieldId);
         hud.toast(`🌾 ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()} from Field ${f?.num ?? ''}${e.perfect ? ' · Perfect Yield ✨' : ''}`);
         if (e.fee) hud.toast(`Bill kept ${fmt(e.fee)} L as his fee 🤝`);
-      } else if (e.k === 'full') hud.toast('Tank full! Off to the silo 🏚️');
+      } else if (e.k === 'full') hud.toast('Tank full! Unload into a trailer or at the silo 🌾');
+      else if (e.k === 'stored' && e.litres > 0) hud.toast(`🏚️ ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()} into the silo`);
+      else if (e.k === 'refilled' && e.by === me) {
+        const t = state.vehicles.find(v => v.id === e.vehicle);
+        hud.toast(t && MACHINES[t.model].tool === 'spreader' ? `🧪 Spreader filled: ${fmt(e.litres)} L for ${fmt(e.coins)} coins` : `🌱 ${t ? MACHINES[t.model].name : 'Hopper'} filled with ${fmt(e.litres)} L of seed`);
+        hud.update();
+      }
       else if (e.k === 'overflow') hud.toast(`Silo full — sold ${fmt(e.litres)} L extra for ${fmt(e.coins)} coins`);
       else if (e.k === 'sold') { notify('🚚 Valley Freight paid', `+${fmt(e.coins)} for ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`, 'sold'); hud.toast(`+${fmt(e.coins)} 🪙 Valley Freight sold ${fmt(e.litres)} L ${GOODS[e.good].name.toLowerCase()}`); hud.update(); void save(); }
       else if (e.k === 'truck') hud.update();

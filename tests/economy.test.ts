@@ -69,7 +69,7 @@ describe('economy (§9, M5)', () => {
   it('charges upkeep every morning and interest each season, never blocking play (P6)', () => {
     const s = farm();
     const u = dailyUpkeep(s);
-    expect(u.machines).toBe(10); // Old Rusty only: the starter tools cost nothing
+    expect(u.machines).toBe(25); // Old Rusty and the old combine: the starter tools cost nothing
     const m0 = s.money;
     // run to 06:00 on day 2
     let ticks = 0;

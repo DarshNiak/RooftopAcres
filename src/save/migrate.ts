@@ -4,7 +4,8 @@ import { FORMAT_VERSION, addStartingMachines, type GameState } from '../sim/stat
 import { initMarket } from '../sim/market';
 import { refillOrders } from '../sim/deliveries';
 import { MILESTONES, emptyStats } from '../data/milestones';
-import { MACHINES } from '../data/machines';
+import { MACHINES, newTank } from '../data/machines';
+import { freeSpot } from '../sim/economy';
 
 const STEPS: Record<number, (s: any) => void> = {
   // v1 (M0 + careers) → v2 (M1/M2): vehicles & jobs, per-field flags already present
@@ -78,6 +79,17 @@ const STEPS: Record<number, (s: any) => void> = {
   11: s => {
     s.market.trend.strawberry ??= 1;
     s.market.history.strawberry ??= Array.from({ length: 24 }, () => 3200);
+  },
+  // v13 → v14: grain volume — seed / fertiliser hoppers start full, and every farm owns a combine
+  13: s => {
+    for (const v of s.vehicles) if (!v.tank && MACHINES[v.model]?.hopper) v.tank = newTank(v.model);
+    if (!s.vehicles.some((v: any) => v.kind === 'harvester' && !MACHINES[v.model]?.npc)) {
+      const p = freeSpot(s as GameState, 7);
+      s.vehicles.push({
+        id: s.nextId++, model: 'h_starter', kind: 'harvester', pos: { ...p }, dir: { x: 1, y: 0 }, speed: 0, mode: 'parked', path: [], pathIdx: 0,
+        lowered: false, parkedTick: s.tick, dirt: 0, boughtDay: s.clock.day, tank: { litres: 0 },
+      });
+    }
   },
 };
 

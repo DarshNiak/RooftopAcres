@@ -248,6 +248,9 @@ export class Juice {
         if (v && this.state().vehicles.some(t => t.drive?.by === this.me && t.implement === v.id)) {
           sfx('plink'); haptic(20);
           this.hud.toast(`📦 Loaded ${fmt(e.litres)} L of ${GOODS[e.good].name.toLowerCase()} — drive smooth for ⭐⭐⭐`);
+        } else if (v && this.state().vehicles.some(t => t.drive?.by === this.me && t.kind === 'harvester')) {
+          sfx('plink'); haptic(20);
+          this.hud.toast(`🌾 ${fmt(e.litres)} L of ${GOODS[e.good].name.toLowerCase()} into the trailer`);
         }
         break;
       }
