@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:balance": "BALANCE=1 vitest run tests/balance.test.ts",
     "e2e": "node tests/e2e/run.cjs",
     "e2e:full": "node tests/e2e/run.cjs --full"
   },
