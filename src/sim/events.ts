@@ -59,6 +59,9 @@ export type SimEvent =
   | { k: 'chest'; by: string; coins: number; xp: number; streak: number }
   | { k: 'loaded'; vehicle: Id; good: GoodId; litres: number }
   | { k: 'refilled'; vehicle: Id; litres: number; coins: number; by: string }
+  | { k: 'stuck'; vehicle: Id; by: string }
+  | { k: 'towRope'; tower: Id; stuck: Id; by: string }
+  | { k: 'towedOut'; vehicle: Id; by: string; coins: number; tower?: Id }
   | { k: 'delivered'; by: string; drop: string; good: GoodId; litres: number; coins: number; tip: number; stars: number; order?: string; xp: number }
   | { k: 'hired'; by: string; wage: number }
   | { k: 'away'; by: string; summary: AwaySummary }

@@ -18,6 +18,7 @@ import { GEARS, LOW_LOADED, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
 import { credit, expectedYield, park, pausedManual, planJob, startJob, stopErrand } from './jobs';
 import { pipeFlow, useHopper } from './grain';
+import { mudDrag, mudStep, towLimit, towStep } from './mud';
 import { store } from './market';
 import { isParcel, parcelRule, workable } from './team';
 import { addXp, fieldOpXp } from './progression';
@@ -25,6 +26,8 @@ import { noteStat } from './milestones';
 import { rand } from './rng';
 import { attach, byId, detach, pullImplement } from './vehicles';
 import type { Field, FarmerId, GameState, Gear, Job, Vehicle } from './state';
+
+const sq = (n: number) => n * n;
 
 /** Bonus reputation for hand-driven work (§1a.4). */
 export const HAND_XP = 1.25;
@@ -137,6 +140,7 @@ function leaveCab(s: GameState, v: Vehicle) {
   v.rider = undefined;
   v.steerA = 0;
   v.pipe = undefined;
+  v.tow = undefined;
   park(s, v);
   if (by) v.lastDriver = by;
   const t = toolOf(s, v);
@@ -161,6 +165,7 @@ export function autoDrive(s: GameState, by: FarmerId, id: number): string | null
   if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick a tractor or harvester';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
   if (v.errand) return 'It’s fetching a tool';
+  if (v.mud?.stuck) return 'It’s stuck in the mud — tow it out first';
   const running = s.jobs.find(j => j.tractor === v.id && j.phase !== 'manual');
   if (running) return 'A hired driver already has it';
   const t = toolOf(s, v);
@@ -309,6 +314,8 @@ export function tickManual(s: GameState, dt: number) {
     if (lastStruck !== null) { crash(s, v, byId(s, lastStruck) ?? null, impact, x => leaveCab(s, x)); if (!v.drive) continue; }
     strainStep(s, v, dt, x => leaveCab(s, x));
     if (!v.drive) continue;
+    mudStep(s, v, dt);
+    towStep(s, v, dt);
     driveEffects(s, v, dt);
   }
 }
@@ -348,11 +355,26 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
     rig = { ...rig, hp: rig.hp * LOW_TORQUE };
   }
   const surf = surfaceAt(s, v.pos.x, v.pos.y);
+  // a mud hole drags on the whole rig (sim/mud.ts); stuck, or being dragged out, it doesn't drive at all
+  const drag = mudDrag(s, v, rig.mass);
+  if (drag) rig = { ...rig, draft: rig.draft + drag };
+  if (v.mud?.stuck || v.mud?.towed) {
+    v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
+    v.speed = 0; v.slip = 0;
+    return 0;
+  }
   let sp = v.speed;
   if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
   else if (thr < -0.02) sp = sp > 0.2 ? longitudinal(sp, 0, -thr, rig, surf, dt) : longitudinal(sp, -REVERSE_MAX * -thr, 0, rig, surf, dt);
   else sp = longitudinal(sp, 0, 0, rig, surf, dt);
 
+  // a tow rope that is tight: pull slowly — or, too heavy, it holds you where you are
+  const rope = towLimit(s, v);
+  const ropeT = rope && v.tow ? byId(s, v.tow.to) : undefined;
+  if (rope && ropeT) {
+    const cur = Math.sqrt(sq(v.pos.x - ropeT.pos.x) + sq(v.pos.y - ropeT.pos.y));
+    if (cur >= v.tow!.len - 0.3) { const c = rope.cap; if (sp > c) sp = c; else if (sp < -c) sp = -c; }
+  }
   // car-like turning (bicycle model) with grip-limited curvature: runs wide when it can't hold the line
   const r = turnRadius(v.model);
   const lat = lateral(sp, v.slip ?? 0, (v.steerA ?? 0) / r, surf, dt);
@@ -382,7 +404,11 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
     sp = vx * v.dir.x + vy * v.dir.y;
     slip = -vx * v.dir.y + vy * v.dir.x;
   } else if (moving) {
-    v.pos = pos; v.dir = dir;
+    // a rope too short to let you go further (too heavy to pull): you stay where you are
+    const held = rope?.hold && ropeT && sq(pos.x - ropeT.pos.x) + sq(pos.y - ropeT.pos.y) > v.tow!.len * v.tow!.len
+      && sq(pos.x - ropeT.pos.x) + sq(pos.y - ropeT.pos.y) > sq(v.pos.x - ropeT.pos.x) + sq(v.pos.y - ropeT.pos.y);
+    if (held) { sp = 0; slip = 0; v.dir = dir; }
+    else { v.pos = pos; v.dir = dir; }
   } else v.dir = dir;
   v.speed = sp;
   v.slip = slip > 0.01 || slip < -0.01 ? slip : 0;
@@ -437,6 +463,8 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   }
   strainStep(s, v, POSE_DT, x => leaveCab(s, x));
   if (!v.drive) return null;
+  mudStep(s, v, POSE_DT);
+  towStep(s, v, POSE_DT);
   driveEffects(s, v, POSE_DT);
   return null;
 }

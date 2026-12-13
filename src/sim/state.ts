@@ -54,6 +54,10 @@ export interface Vehicle {
   tank?: { good?: GoodId; litres: number };
   /** hand-driven harvester: the unloading pipe is out (`to`: the trailer it pours into, 0 the silo, none = nothing in reach) */
   pipe?: { to?: Id; sofar: number };
+  /** in a mud hole (sim/mud.ts): how far it has sunk 0..1; stuck = a dead hole until towed; towed = being dragged out */
+  mud?: { depth: number; stuck: boolean; towed?: boolean };
+  /** a tow rope from this machine to a stuck one, `len` metres long */
+  tow?: { to: Id; len: number };
   /** trailer: tipping its grain into the farmyard silo right now */
   tipping?: { good: GoodId; sofar: number };
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */

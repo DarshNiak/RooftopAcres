@@ -282,6 +282,10 @@ export class VehicleObj {
   private lamps: Mesh[] = [];
   private toolY = 0;
   private pipeOpen = 0;
+  /** sunk into a mud hole (m, eased) */
+  private sinkShown = 0;
+  /** wheels spinning on the spot (stuck in mud, or straining on a tow rope) — world.ts sprays mud */
+  spinning = 0;
   private load: Mesh | null = null;
   private bed: { x: number; l: number; w: number; floor: number; h: number } | null = null;
   private loadKey = '';
@@ -377,6 +381,11 @@ export class VehicleObj {
       const sgn = (pos.x - this.last.x) * dir.x + (pos.y - this.last.y) * dir.y >= 0 ? 1 : -1;
       if (d < 20) for (const w of this.wheels) w.o.rotation.z -= sgn * d / Math.max(0.2, w.r);
     }
+    // stuck in the mud (or straining on a tow rope): the wheels spin where they stand, the machine sinks in
+    const thr = v.drive ? v.drive.throttle / 100 : 0;
+    this.spinning = (v.mud?.stuck || v.tow) && Math.abs(thr) > 0.1 && Math.abs(v.speed) < 0.3 ? thr : 0;
+    if (this.spinning) for (const w of this.wheels) w.o.rotation.z -= this.spinning * dt * 10 / Math.max(0.3, w.r);
+    this.sinkShown += ((v.mud ? v.mud.depth * 0.38 : 0) - this.sinkShown) * Math.min(1, dt * 2.5);
     // how the machine actually moves: speed, acceleration, yaw rate
     if (this.last && dt > 0.001) {
       const dx = pos.x - this.last.x, dy = pos.y - this.last.y;
@@ -413,7 +422,7 @@ export class VehicleObj {
       this.rollV += (K * (tRoll - this.roll) - C * this.rollV) * h; this.roll += this.rollV * h;
       this.heaveV += (K * (gHeave - this.heave) - C * this.heaveV) * h; this.heave += this.heaveV * h;
     }
-    this.root.position.y = gHeave; // the ground under the machine…
+    this.root.position.y = gHeave - this.sinkShown; // the ground under the machine (less what it sank into the mud)…
     this.chassis.position.y = this.heave - gHeave; // …and the machine bobbing on its tyres
     this.chassis.rotation.z = this.pitch;
     this.chassis.rotation.x = this.roll;

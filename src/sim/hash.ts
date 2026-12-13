@@ -16,6 +16,8 @@ export function hashState(s: GameState): number {
     add(v.drive?.by ?? '-'); add(v.rider ?? '-'); add(v.wreck?.tick ?? -1); add(v.engineOut?.tick ?? -1);
     // grain / seed on board: a copy that differs here sells a different load
     add(v.tank?.litres ?? -1);
+    // stuck in the mud, or on a tow rope
+    add(v.mud ? v.mud.depth * 100 + (v.mud.stuck ? 1000 : 0) : -1); add(v.tow?.to ?? -1);
   }
   add((s.online ?? []).join(','));
   for (const f of s.fields) { add(f.id); add(f.state); add(f.crop ?? '-'); add(f.growth * 1000); }

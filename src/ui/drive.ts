@@ -9,6 +9,7 @@ import type { GameState, Gear, Vehicle } from '../sim/state';
 import { GEARS, heavyTool } from '../sim/engine';
 import { FERT_PRICE, MACHINES, OP_VERB } from '../data/machines';
 import { pipeTarget } from '../sim/grain';
+import { TOW_FEE, towable, towStrongEnough } from '../sim/mud';
 import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
 import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
 import { fmt } from '../render/world';
@@ -52,6 +53,8 @@ export const ICON = {
   pipe: svg('<path d="M4 20V11h6"/><path d="M10 8l8-4 1.5 3-8 4z"/><path d="M19 9.5v2M17 12v2.5M20.5 13v2"/>'),
   tip: svg('<path d="M3 17h13l3-7H6z"/><circle cx="7" cy="19.5" r="1.5"/><circle cx="14" cy="19.5" r="1.5"/><path d="M19 10l2-4"/><path d="M20 13.5h1.5M20.5 16h1"/>'),
   fill: svg('<path d="M4 4h16l-6 8v7l-4 2v-9z"/>'),
+  rope: svg('<path d="M3 15c3-6 6 6 9 0s6 6 9 0"/><circle cx="3" cy="15" r="1.6"/><circle cx="21" cy="15" r="1.6"/>'),
+  phone: svg('<path d="M6.5 3.5l3 3-2 2.5a12 12 0 0 0 7.5 7.5l2.5-2 3 3-2.5 3C10 20 4 14 3.5 6z"/>'),
   wheel: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 12h6M14.5 12h6M12 14.5v6"/>'),
 };
 
@@ -127,6 +130,8 @@ export class DriveUI {
   private bPipe = gbtn('', ICON.pipe, 'Unload');
   private bTip = gbtn('', ICON.tip, 'Tip');
   private bFill = gbtn('', ICON.fill, 'Fill');
+  private bTow = gbtn('', ICON.rope, 'Tow');
+  private bCall = gbtn('', ICON.phone, 'Neighbour');
   private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
   private speedo = h('div', 'speedo', gaugeSvg());
   private status = h('div', 'dstatus');
@@ -162,7 +167,7 @@ export class DriveUI {
     this.bHide.addEventListener('click', () => this.toggleHide());
     top.append(exit, this.status, this.bHide, cam);
     const tools = h('div', 'dtools');
-    tools.append(this.bAuto, this.bPipe, this.bTip, this.bFill, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
+    tools.append(this.bAuto, this.bTow, this.bCall, this.bPipe, this.bTip, this.bFill, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
     pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
     const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver · <kbd>U</kbd> unload / tip / fill<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
@@ -214,6 +219,13 @@ export class DriveUI {
     this.bSeed.addEventListener('click', () => this.doSeed());
     this.bLoad.addEventListener('click', () => this.doLoad());
     this.bPipe.addEventListener('click', () => this.doPipe());
+    this.bTow.addEventListener('click', () => { const v = this.v(); if (v && this.active) void this.cmd({ type: 'tow', by: this.me, vehicle: this.id, on: !v.tow }); });
+    this.bCall.addEventListener('click', () => {
+      if (!this.active) return;
+      if (!this.bCall.dataset.sure) { this.bCall.dataset.sure = '1'; this.label(this.bCall, `Sure? ${fmt(TOW_FEE)}`); setTimeout(() => { delete this.bCall.dataset.sure; this.lastHtml = ''; }, 4000); return; }
+      delete this.bCall.dataset.sure;
+      void this.cmd({ type: 'callTow', by: this.me, vehicle: this.id });
+    });
     this.bTip.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'tipTrailer', by: this.me, vehicle: this.id }); });
     this.bFill.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'refill', by: this.me, vehicle: this.id }); });
     this.bDeliver.addEventListener('click', () => { if (this.active) void this.cmd({ type: 'deliver', by: this.me, vehicle: this.id }); });
@@ -423,9 +435,17 @@ export class DriveUI {
     const hopCap = hop ? MACHINES[hop.model].hopper! : 0, hopL = hop ? (hop.tank?.litres ?? hopCap) : 0;
     const fert = hop && MACHINES[hop.model].tool === 'spreader';
     const canFill = !!hop && hopL < hopCap - 0.5 && (nearSilo(v) || nearSilo(hop));
+    // mud (sim/mud.ts): stuck for good till towed; or a stuck machine close enough to tie a rope to
+    const stuck = !!v.mud?.stuck;
+    const towTo = !stuck && !v.tow && (v.kind === 'tractor' || v.kind === 'harvester') ? towable(s, v) : undefined;
+    const towT = v.tow ? s.vehicles.find(x => x.id === v.tow!.to) : undefined;
+    const towOk = towT ? towStrongEnough(s, v, towT) : false;
     // hint: the next useful thing to do
     let hint = '';
-    if (pouring) hint = v.pipe!.to ? 'Unloading into the trailer… 🌾' : 'Unloading into the silo… 🌾';
+    if (stuck) hint = 'Stuck in the mud! 🪢 Bring another tractor and tow it out — or call a neighbour';
+    else if (towT && towT.mud) hint = !towOk ? `Too heavy for the ${m.name} — try Low gear, a bigger tractor, unhitching its trailer, or a friend at its wheel` : towT.mud.stuck ? 'Drive gently away — the rope lifts it out of the mud' : 'Towing it out of the mud… 🪢';
+    else if (towTo) hint = `Tap Tow to tie a rope to the stuck ${MACHINES[towTo.model].name}`;
+    else if (pouring) hint = v.pipe!.to ? 'Unloading into the trailer… 🌾' : 'Unloading into the silo… 🌾';
     else if (v.pipe && hasGrain) hint = 'Pipe out — pull up beside a trailer or drive to the silo';
     else if (tipping) hint = 'Tipping into the silo… 🌾';
     else if (hop && hopL <= 0) hint = `Out of ${fert ? 'fertiliser' : 'seed'} — drive to the silo in the yard and tap Fill`;
@@ -455,7 +475,7 @@ export class DriveUI {
       bar('tank', l, cap, `🛻 ${fmt(l)} / ${fmt(cap)} L${l > 0 ? ` · +${(l * 0.75 / 1000).toFixed(1)} t` : ''}`);
     }
     if (hop) bar(fert ? 'fert' : 'seed', hopL, hopCap, `${fert ? '🧪' : '🌱'} ${fmt(Math.round(hopL))} / ${fmt(hopCap)} L ${fert ? 'fertiliser' : 'seed'}`);
-    const html = `${status}|${hint}|${bars.join('')}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}|${!!f}|${!!pipeTo}|${!!v.pipe}|${canTip}|${canFill}`;
+    const html = `${status}|${hint}|${bars.join('')}|${t?.lowered}|${t?.on}|${!!near}|${!!impl}|${t?.seed}|${pct}|${canLoad}|${!!(load && atDrop)}|${!!f}|${!!pipeTo}|${!!v.pipe}|${canTip}|${canFill}|${stuck}|${!!towTo}|${!!v.tow}|${towOk}`;
     if (html === this.lastHtml) return;
     this.lastHtml = html;
     this.status.innerHTML = `<b>${status}</b>${job ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}${bars.join('')}`;
@@ -475,6 +495,12 @@ export class DriveUI {
     this.bPower.classList.toggle('on', !!t?.on);
     this.bAuto.style.display = t && td?.tool !== 'trailer' && (f || job) ? '' : 'none';
     this.bSeed.style.display = td?.tool === 'seeder' || td?.tool === 'planter' ? '' : 'none';
+    this.bTow.style.display = towTo || v.tow ? '' : 'none';
+    this.bTow.classList.toggle('ready', !!towTo);
+    this.bTow.classList.toggle('on', !!v.tow);
+    this.label(this.bTow, v.tow ? 'Untie' : 'Tow');
+    this.bCall.style.display = stuck ? '' : 'none';
+    if (!this.bCall.dataset.sure) this.label(this.bCall, `Call · ${fmt(TOW_FEE)}`);
     this.bPipe.style.display = hasGrain && (pipeTo || v.pipe) ? '' : 'none';
     this.bPipe.classList.toggle('on', !!v.pipe);
     this.bPipe.classList.toggle('ready', !!pipeTo && !v.pipe);

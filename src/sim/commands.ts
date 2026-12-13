@@ -10,6 +10,7 @@ import type { GoodId } from '../data/goods';
 import { claimChest, newDay } from './daily';
 import { deliver, loadTrailer } from './deliveries';
 import { refill, setPipe, tipTrailer } from './grain';
+import { callTow, towToggle } from './mud';
 import { buyField, buyMachine, loan, sellMachine } from './economy';
 import { setGoal, type Goal } from './goals';
 import { catchUp } from './catchup';
@@ -91,6 +92,8 @@ export type Command =
   | { type: 'pipe'; by: FarmerId; vehicle: number; on: boolean }
   | { type: 'tipTrailer'; by: FarmerId; vehicle: number }
   | { type: 'refill'; by: FarmerId; vehicle: number }
+  | { type: 'tow'; by: FarmerId; vehicle: number; on: boolean }
+  | { type: 'callTow'; by: FarmerId; vehicle: number }
   // presence (§17, M7)
   | { type: 'hello'; by: FarmerId; now: number; tz?: number }
   | { type: 'seen'; by: FarmerId; upTo: number }
@@ -200,6 +203,8 @@ export function apply(s: GameState, c: Command): string | null {
     case 'pipe': return setPipe(s, c.by, c.vehicle, !!c.on);
     case 'tipTrailer': return tipTrailer(s, c.by, c.vehicle);
     case 'refill': return refill(s, c.by, c.vehicle);
+    case 'tow': return towToggle(s, c.by, c.vehicle, !!c.on);
+    case 'callTow': return callTow(s, c.by, c.vehicle);
     case 'hello': return hello(s, c.by, c.now, c.tz);
     case 'seen': return seen(s, c.by, c.upTo);
     case 'thanks': return thanks(s, c.by, c.ref);

@@ -8,6 +8,7 @@ import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
 import { GOODS } from '../data/goods';
+import { TOW_FEE } from '../sim/mud';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { WEATHER, weatherOn } from '../sim/weather';
 
@@ -539,6 +540,7 @@ export class Hud {
         const what = m.hopper ? (m.tool === 'spreader' ? '🧪 Fertiliser' : '🌱 Seed') : m.kind === 'trailer' ? `🛻 Load${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}` : `🌾 Grain tank${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}`;
         return `<div class="jobprog"><p>${what} — ${fmt(Math.round(l))} / ${fmt(cap)} L</p><span class="bar"><span style="width:${Math.min(100, (l / cap) * 100)}%"></span></span></div>`;
       })()}
+      ${cab?.mud?.stuck ? `<p class="note">🪢 <b>Stuck in a mud hole.</b> It won’t come out on its own: bring another tractor and tow it out — or a neighbour will pull it out for ${fmt(TOW_FEE)} coins.</p><p class="sellrow"><button data-calltow="${cab.id}">📞 Call a neighbour · ${fmt(TOW_FEE)}</button></p>` : ''}
       <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${(job && job.phase !== 'manual') || v.errand ? 'Take it manual' : 'Drive'}</button>` : ''}${autoable ? `<button data-auto="${autoable}">🧑‍🌾 ${job?.phase === 'manual' ? 'Resume auto' : 'Auto-work this field'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}${v.errand ? `<button data-stoperr="${v.id}">✋ Stop</button>` : ''}</div>
       ${fetchHtml}
       ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;
@@ -552,6 +554,12 @@ export class Hud {
     this.card.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach(b => b.addEventListener('click', () => { this.act.follow(Number(b.dataset.follow)); this.act.closeCard(); }));
     this.card.querySelectorAll<HTMLButtonElement>('[data-cancel]').forEach(b => b.addEventListener('click', () => void this.cancel(Number(b.dataset.cancel))));
     this.card.querySelectorAll<HTMLButtonElement>('[data-drive]').forEach(b => b.addEventListener('click', () => this.act.drive(Number(b.dataset.drive))));
+    this.card.querySelector<HTMLButtonElement>('[data-calltow]')?.addEventListener('click', async e => {
+      const b = e.currentTarget as HTMLButtonElement;
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Sure? ${fmt(TOW_FEE)} coins`; return; }
+      const r = await this.act.command({ type: 'callTow', by: this.me, vehicle: Number(b.dataset.calltow) });
+      if (r) this.toast(r);
+    });
     this.card.querySelectorAll<HTMLButtonElement>('[data-auto]').forEach(b => b.addEventListener('click', async () => {
       const r = await this.act.command({ type: 'autoDrive', by: this.me, vehicle: Number(b.dataset.auto) });
       this.toast(r ?? '🧑‍🌾 A hired driver takes it from here');

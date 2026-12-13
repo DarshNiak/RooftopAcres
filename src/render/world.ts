@@ -16,6 +16,7 @@ import { House3D } from './house3d';
 import { Decor3D } from './decor3d';
 import { Animals3D } from './animals3d';
 import { Plants3D } from './plants3d';
+import { Mud3D } from './mud3d';
 import { Fx } from './fx';
 import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
@@ -100,6 +101,7 @@ export class WorldRenderer {
   private decor: Decor3D;
   private animals: Animals3D;
   private plants: Plants3D;
+  private mud: Mud3D;
   private vobjs = new Map<number, VehicleObj>();
   /** per machine: where its ground roughness was last looked up (refreshed every couple of metres) */
   private rough = new Map<number, { x: number; y: number; r: number }>();
@@ -170,6 +172,7 @@ export class WorldRenderer {
     this.decor = new Decor3D(this.scene);
     this.animals = new Animals3D(this.scene);
     this.plants = new Plants3D(this.scene);
+    this.mud = new Mud3D(this.scene);
     this.scene.add(this.ring);
     const fm = new MeshBasicMaterial({ color: '#FFF7E6', transparent: true, opacity: 0.95, depthWrite: false });
     for (let i = 0; i < 4; i++) this.fieldFrame.add(new Mesh(new BoxGeometry(1, 1, 1), fm));
@@ -348,6 +351,7 @@ export class WorldRenderer {
     this.decor.sync(s);
     this.animals.sync(s); this.animals.update(Date.now());
     this.plants.sync(s); this.plants.update(Date.now());
+    this.mud.sync(s);
 
     // vehicles
     const seen = new Set<number>();
@@ -380,6 +384,31 @@ export class WorldRenderer {
           const z = (1 - u) ** 2 * az + 2 * (1 - u) * u * cz + u * u * bz;
           const j = Math.sin(i * 7.3) * 0.18;
           extra.push({ x: x + j, y: y - j, z, size: 0.3 + (i % 3) * 0.07, color: i % 3 ? col : dark, alpha: 1 });
+        }
+      }
+      // stuck in the mud with the gas on: wet clods fly off the back of the wheels
+      if (o.spinning) {
+        const d = p.dir, back = o.spinning > 0 ? -1 : 1, L = MACHINES[v.model].length;
+        const mud = new Color('#4A3322'), wet = new Color('#6B4E33');
+        for (let i = 0; i < 46; i++) {
+          const u = ((i / 46) + t * 2.2 + (i % 2) * 0.37) % 1;
+          const side = (i % 2 ? 1 : -1) * (0.9 + (i % 5) * 0.12);
+          const ox = p.pos.x + d.x * back * L * 0.3 - d.y * side, oy = p.pos.y + d.y * back * L * 0.3 + d.x * side;
+          const reach = u * (3.5 + (i % 4) * 0.6) * Math.abs(o.spinning);
+          extra.push({ x: ox + d.x * back * reach, y: oy + d.y * back * reach, z: 0.3 + Math.sin(u * Math.PI) * (1.3 + (i % 3) * 0.3), size: 0.18 + (i % 3) * 0.06, color: i % 3 ? mud : wet, alpha: 1 - u * 0.6 });
+        }
+      }
+      // a tow rope: sagging while slack, a straight line when it's pulling
+      if (v.tow) {
+        const tg = s.vehicles.find(x => x.id === v.tow!.to);
+        if (tg) {
+          const q = this.pose(tg).pos, a = p.pos;
+          const dist = Math.hypot(q.x - a.x, q.y - a.y), sag = Math.min(0.85, Math.max(0.03, (v.tow.len - dist) * 0.35 + 0.03));
+          const rope = new Color('#3B2A1A');
+          for (let i = 0; i <= 30; i++) {
+            const u = i / 30;
+            extra.push({ x: a.x + (q.x - a.x) * u, y: a.y + (q.y - a.y) * u, z: 0.95 - Math.sin(u * Math.PI) * sag, size: 0.11, color: rope, alpha: 1 });
+          }
         }
       }
       // grain pouring from the silo into a trailer that is being loaded — or tipped from the trailer into the silo
@@ -517,6 +546,14 @@ export class WorldRenderer {
         ctx.fillStyle = def.hopper ? (f <= 0.1 ? '#F06B5A' : def.tool === 'spreader' ? '#4FA3D9' : '#6CC24A') : f >= 1 ? '#F06B5A' : '#E8C35A';
         ctx.beginPath(); ctx.roundRect(x - w / 2 + 1.5, yy - 2.5, (w - 3) * f, 5, 2.5); ctx.fill();
         yy -= 16;
+      }
+      // stuck in a mud hole: a red tag says so, from far away
+      if (v.mud?.stuck) {
+        const txt = '🪢 Stuck!', w = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = '#C0392B';
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 9, w, 18, 9); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(txt, x, yy + 0.5);
+        yy -= 20;
       }
       // a name only on a machine someone is using right now: driving it, or a hired job / fetch run they started
       const who = v.drive?.by ?? (v.user && (v.errand || s.jobs.some(j => (j.tractor === v.id || j.implement === v.id) && j.phase !== 'manual')) ? v.user : undefined);
