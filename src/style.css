@@ -77,6 +77,9 @@ i.coin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; ver
 .card ul.parts li small { margin-left: auto; color: var(--muted, #7a6a55); white-space: nowrap; }
 .card ul.parts .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
 .card .note.how { font-size: 12.5px; opacity: .85; }
+.card ul.parts li em.fert { font-style: normal; font-size: 12px; font-weight: 700; color: #3F7D3A; background: #E3F1DA; border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
+.card .note.fertnote { background: #E3F1DA; }
+.card .note.fertnote.off { background: #FFF3D6; }
 .card .note { margin: -4px 0 10px; font-size: 13px; opacity: 0.85; }
 .card .err { color: #C0392B; font-weight: 700; font-size: 13px; margin: 0 0 8px; }
 .card .actions button.muted { opacity: 0.55; }

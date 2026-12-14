@@ -516,7 +516,7 @@ function hiredWork(s: GameState, job: Job, f: Field, t: Vehicle, cells: number[]
     harvester: harvest ? t : undefined, cap: harvest && !noCap ? MACHINES[t.model].tank ?? Infinity : undefined,
     fee: job.contractor ? feeOf(job.crop ?? null) : 0,
   });
-  if (harvest) job.got = (job.got ?? 0) + r.litres;
+  if (harvest) { job.got = (job.got ?? 0) + r.litres; job.gotFert = (job.gotFert ?? 0) + r.fertL; }
   return r;
 }
 
@@ -533,7 +533,7 @@ function finishWork(s: GameState, job: Job, t: Vehicle, i: Vehicle, f: Field) {
     if (t.tank!.frac) { t.tank!.litres += Math.round(t.tank!.frac); t.tank!.frac = 0; }
     const net = Math.round(job.got ?? 0);
     const gross = job.contractor ? Math.round(net / (1 - feeOf(job.crop ?? null))) : net;
-    f.harvest = { crop: job.crop ?? (good as CropId), litres: net, by: job.startedBy, day: s.clock.day, perfect: false };
+    f.harvest = { crop: job.crop ?? (good as CropId), litres: net, by: job.startedBy, day: s.clock.day, perfect: false, fertL: Math.round(job.gotFert ?? 0) };
     emit({ k: 'harvested', fieldId: f.id, good, litres: net, fee: gross - net, perfect: false, by: job.startedBy });
   }
   if (fieldFinished(f, job.kind)) {

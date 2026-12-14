@@ -22,7 +22,7 @@ import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
 import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
-import { cellState, groundOf, PLANTED, plantOf } from '../sim/cells';
+import { cellState, fertOf, groundOf, PLANTED, plantOf } from '../sim/cells';
 import { Camera, CHASE_FAR } from './camera';
 import { PAL, shade } from './palette';
 import { Sky } from './sky';
@@ -51,6 +51,8 @@ export interface FieldView {
   looks: FieldLook[];
   /** which look each 1 m cell shows (none: all look 0) */
   cellLook?: Uint8Array;
+  /** per cell: 1 where fertiliser is spread (the soil darkens, the crop grows lusher) */
+  fert?: Uint8Array;
   /** changes whenever the cells do */
   rev: number;
   /** colour of the farmer who last worked it: the soil carries a faint trace of them (§17.2) */
@@ -65,13 +67,15 @@ function look(f: Field, s: GameState, state: Field['state'], cropId: Field['crop
   };
 }
 /** Looks per field, worked out again only when its cells change. */
-const viewCache = new Map<number, { rev: number; f: Field; looks: FieldLook[]; cellLook?: Uint8Array }>();
+/** a field without cells that is fertilised all over */
+const FERT_ALL = new Uint8Array(1).fill(1);
+const viewCache = new Map<number, { rev: number; f: Field; looks: FieldLook[]; cellLook?: Uint8Array; fert?: Uint8Array }>();
 export function fieldView(s: GameState, f: Field): FieldView {
   const tint = f.owned && f.lastWorkedBy ? colourFor(f.lastWorkedBy) : undefined;
-  if (!f.cells) return { num: f.num, rect: f.rect, owned: f.owned, looks: [look(f, s, f.state, f.crop)], rev: -2, tint };
+  if (!f.cells) return { num: f.num, rect: f.rect, owned: f.owned, looks: [look(f, s, f.state, f.crop)], rev: f.fertilised ? -3 : -2, tint, fert: f.fertilised ? FERT_ALL : undefined };
   const rev = f.rev ?? 0;
   const c = viewCache.get(f.num);
-  if (c && c.rev === rev && c.f === f) return { num: f.num, rect: f.rect, owned: f.owned, looks: c.looks, cellLook: c.cellLook, rev, tint };
+  if (c && c.rev === rev && c.f === f) return { num: f.num, rect: f.rect, owned: f.owned, looks: c.looks, cellLook: c.cellLook, fert: c.fert, rev, tint };
   // every cell's look (state + crop), the four most common become the field's looks
   const keyOf = new Map<number, string>(); // packed cell → look key (cells repeat a lot)
   const count = new Map<string, { n: number; state: Field['state']; crop: Field['crop'] }>();
@@ -95,9 +99,11 @@ export function fieldView(s: GameState, f: Field): FieldView {
   for (const [k, e] of count) if (!idx.has(k)) idx.set(k, Math.max(0, top.findIndex(([, t]) => t.state === e.state)));
   const cellLook = new Uint8Array(f.cells.length);
   for (let i = 0; i < keys.length; i++) cellLook[i] = idx.get(keys[i])!;
+  let fert: Uint8Array | undefined;
+  for (let i = 0; i < f.cells.length; i++) if (fertOf(f.cells[i])) (fert ??= new Uint8Array(f.cells.length))[i] = 1;
   const looks = top.map(([, e]) => look(f, s, e.state, e.crop));
-  viewCache.set(f.num, { rev, f, looks, cellLook });
-  return { num: f.num, rect: f.rect, owned: f.owned, looks, cellLook, rev, tint };
+  viewCache.set(f.num, { rev, f, looks, cellLook, fert });
+  return { num: f.num, rect: f.rect, owned: f.owned, looks, cellLook, fert, rev, tint };
 }
 
 const mobile = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;

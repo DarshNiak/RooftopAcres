@@ -31,7 +31,8 @@ export interface Field {
   /** hand work in progress (v0.44): which op, cells driven over (overlaps count again) since it began — for Perfect */
   sweep?: { kind: string; by: FarmerId; swept: number };
   /** last harvest, for the field card */
-  harvest?: { crop: CropId; litres: number; by: FarmerId; day: number; perfect: boolean };
+  /** fertL: litres of it the fertiliser added */
+  harvest?: { crop: CropId; litres: number; by: FarmerId; day: number; perfect: boolean; fertL?: number };
   /**
    * Worked patch by patch (v0.44, sim/cells.ts): one number per 1 × 1 m cell (ground, fertilised,
    * ploughed, planting), row by row. Fields we have never worked have none: they are all `state`.
@@ -116,6 +117,8 @@ export interface Job {
   contractor?: boolean;
   /** harvest: litres the whole field yields (after the contractor's share), litres credited so far */
   yieldL?: number; got?: number;
+  /** litres of `got` the fertiliser added */
+  gotFert?: number;
   /** harvest: work path index to resume at after unloading; whole field done */
   resume?: number; finished?: boolean;
   mask: number[]; covered: number; total: number; cost: number; startedTick: number;

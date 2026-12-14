@@ -232,3 +232,26 @@ export function uniform(f: Field, state: FieldStateName): boolean {
   for (const c of f.cells) if (cellState(f, c) !== state) return false;
   return true;
 }
+
+/**
+ * Fertiliser on a field, for the field card (reads only): the share of the field it is spread on,
+ * the grain it adds to what's growing now, the grain still to gain by spreading the rest (§5.2: +30 %),
+ * and how many m² could still take it.
+ */
+export function fertInfo(f: Field): { share: number; extraL: number; missedL: number; openM2: number } {
+  const area = f.rect.w * f.rect.h;
+  if (!f.cells) {
+    const l = f.crop && f.state !== 'STUBBLE' && f.state !== 'CULTIVATED' && f.state !== 'PLOUGHED' && isGood(f.crop)
+      ? area * CROPS[f.crop].yield * (1 + f.soil) * (f.ploughed ? 1.05 : 1) * (f.inSeason ? 1.15 : 1) * (f.perfect ? 1.1 : 1) : 0;
+    return { share: f.fertilised ? 1 : 0, extraL: f.fertilised ? l * 0.3 : 0, missedL: f.fertilised ? 0 : l * 0.3, openM2: f.fertilised ? 0 : area };
+  }
+  const cellA = area / f.cells.length;
+  let n = 0, extra = 0, missed = 0, open = 0;
+  for (const c of f.cells) {
+    if (fertOf(c)) { n++; extra += cellLitres(f, c) * (0.3 / 1.3); continue; }
+    if (!cellAllows(f, c, 'fertilise')) continue;
+    open++;
+    if (groundOf(c) === PLANTED) missed += cellLitres(f, c) * 0.3;
+  }
+  return { share: n / f.cells.length, extraL: extra, missedL: missed, openM2: open * cellA };
+}
