@@ -117,11 +117,20 @@ export class WorldRenderer {
   dpr = 1;
   dirty = true;
   selectedField: number | null = null;
+  /** who is playing on this screen: fill gauges float only over the rig they drive */
+  me = '';
   selectedVehicle: number | null = null;
   readonly fx = new Fx();
   follow: number | null = null;
   /** walk mode: where the farmer on foot is, for the camera to follow (null = not following) */
   followPoint: (() => { x: number; y: number } | null) | null = null;
+  /** Is this machine, or the one it is hitched to, driven by the player on this screen? */
+  private mine(s: GameState, v: Vehicle): boolean {
+    let r: Vehicle | undefined = v;
+    for (let k = 0; k < 4 && r && r.attachedTo !== undefined; k++) r = s.vehicles.find(x => x.id === r!.attachedTo);
+    return !!this.me && !!r?.drive && r.drive.by === this.me;
+  }
+
   /** farmers on foot (src/walk): a name tag (not for yourself) and their emotes above the head */
   walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
   /** vehicle being hand-driven: chase camera behind it (§1a.2) */
@@ -574,10 +583,10 @@ export class WorldRenderer {
       const [x, y] = cam.toScreen(pos.x, pos.y, top);
       if (x < -50 || y < -30 || x > cam.W + 50 || y > cam.H + 30) continue;
       let yy = y - 10;
-      // fill gauges: grain tanks and trailers with something in them, hoppers running low
+      // fill gauges: only over the machine you drive and what it tows (the rest show them on their card)
       const cap = def.tank ?? def.capacity ?? def.hopper ?? 0;
       const lit = v.tank?.litres ?? 0;
-      if (cap > 0 && cap < 1e8 && v.tank && (def.hopper ? lit < cap * 0.999 : lit > 0)) {
+      if (cap > 0 && cap < 1e8 && v.tank && (def.hopper ? lit < cap * 0.999 : lit > 0) && this.mine(s, v)) {
         const w = 34, f = Math.min(1, lit / cap);
         ctx.fillStyle = '#FFF7E6'; ctx.strokeStyle = '#8A6A45'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect(x - w / 2, yy - 4, w, 8, 4); ctx.fill(); ctx.stroke();

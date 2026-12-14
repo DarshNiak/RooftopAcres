@@ -522,6 +522,8 @@ Not mud everywhere: each farm has **12 fixed mud holes** (radius 4.5–7 m) on t
 
 > **Built — fertiliser you can see (2026-12-14, game v0.45.0):** fertilised cells render darker with pale pellet specks on bare soil; a fertilised crop is ~28 % taller and denser, deep green while growing and a richer gold once ripening (a second per-cell texture beside the look mask). The field card tags each part "🧪 fertilised" / "🧪 N % fertilised", says the share fertilised and the litres it adds (with their market value), what spreading the rest would add and cost (pointing to the Shop when the farm has no spreader), and the last harvest records the litres that came from fertiliser (`harvest.fertL`). The effect itself is unchanged: ×1.3 grain per fertilised cell (§5.2) — on wheat about 0.42 coins of grain per m² for 0.08 coins of fertiliser.
 
+> **Changed (v0.45.1):** the floating fill gauges (grain tanks, trailers, hoppers) show only over the machine the player on this screen drives and whatever is hitched to it; any machine's fill is on its card when tapped, and in the cab HUD.
+
 ### 7.6 Jobs (persistent, survive closing the browser)
 A job = `{id, kind, fieldId, vehicleIds, driver: farmerId|workerId, progress, startedBy, startedAtTick}`.
 - If the browser closes mid-job, the job is saved. On the next load the **catch-up** (§4.4) finishes it if enough offline time has passed (remaining time × 1.0), else pro-rates coverage.

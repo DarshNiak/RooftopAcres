@@ -328,6 +328,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   canvas.className = 'world';
   app.append(canvas);
   const world = new WorldRenderer(canvas, getState);
+  world.me = me;
   const narrow = Math.min(window.innerWidth, window.innerHeight) < 600;
   // home view: the two starter fields (narrow phones) or farmyard + fields
   const HOME = narrow ? { x: 392, y: 772, zoom: 0.5 } : { x: 470, y: 745, zoom: 0.7 };
