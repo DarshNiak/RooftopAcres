@@ -6,6 +6,7 @@ import { FIREBASE_CONFIG } from './firebase-config';
 import { hashPin } from '../account/profiles';
 import { decodeFarm, encodeFarm } from '../save/session';
 import type { SaveBlob } from '../save/store';
+import { MACHINES } from '../data/machines';
 
 export const EMAIL_DOMAIN = 'rooftop-acres.farm';
 const KEY = 'ra.cloud';
@@ -15,6 +16,11 @@ export const MAX_DATA = 900_000;
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 export type SignIn = 'ok' | 'wrong' | 'offline';
+
+/** A farmer as the admin page sees them (users/<name>, written at each online sign-in). */
+export interface CloudUser { name: string; firstSeen: number; lastSeen: number; build: string; signIns: number }
+/** A farm as the admin page lists it: the meta plus a few numbers saved beside the save. */
+export interface AdminFarm extends CloudMeta { money?: number; fields?: number; machines?: number; build?: string; code?: string }
 
 /** What the cloud knows about a farm without downloading the save. */
 export interface CloudMeta { farmId: string; name: string; owner: string; members: string[]; day: number; rev: number; revBy: string; lineage: [number, string][]; savedAt: number }
@@ -69,14 +75,14 @@ export class Cloud {
   /** The Firebase password for a farmer: derived from the PIN, so the PIN itself never leaves the phone. */
   static async password(id: string, pin: string): Promise<string> { return (await hashPin(id, pin)).slice(0, 40); }
 
-  /** Sign in; the first time a username is seen online, this creates its account. */
-  async signIn(id: string, pin: string): Promise<SignIn> {
+  /** Sign in; the first time a username is seen online, this creates its account (unless `create` is false). */
+  async signIn(id: string, pin: string, create = true): Promise<SignIn> {
     const email = `${id}@${EMAIL_DOMAIN}`, password = await Cloud.password(id, pin);
     const k = `?key=${this.cfg.apiKey}`, u = 'https://identitytoolkit.googleapis.com/v1/accounts:';
     try {
       let r = await this.post(`${u}signInWithPassword${k}`, { email, password, returnSecureToken: true });
       // Firebase answers an unknown name and a wrong PIN alike, so try to create the account: "exists" means a wrong PIN
-      if (!r.ok && /EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(r.json?.error?.message ?? '')) r = await this.post(`${u}signUp${k}`, { email, password, returnSecureToken: true });
+      if (create && !r.ok && /EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(r.json?.error?.message ?? '')) r = await this.post(`${u}signUp${k}`, { email, password, returnSecureToken: true });
       if (r.ok) { this.take(r.json, id); return 'ok'; }
       const m = r.json?.error?.message ?? '';
       return /INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_EXISTS|TOO_MANY_ATTEMPTS/.test(m) ? 'wrong' : 'offline';
@@ -117,13 +123,64 @@ export class Cloud {
   async putFarm(blob: SaveBlob): Promise<void> {
     const data = toBase64(await encodeFarm(blob));
     if (data.length > MAX_DATA) throw new CloudError('This farm is too big to keep online yet');
-    const m = blob.meta;
+    const m = blob.meta, st = blob.state;
     const members = [...new Set([m.owner, ...m.members])];
     await this.api(`farms/${blob.farmId}`, { method: 'PATCH', body: { fields: {
       farmId: S(blob.farmId), name: S(m.name), owner: S(m.owner), members: A(members), day: N(m.day), rev: N(blob.rev), revBy: S(blob.revBy),
       lineage: S(JSON.stringify(blob.lineage)), savedAt: N(blob.wallClockSavedAt), data: S(data),
+      // a few numbers for the admin page, so it can list farms without downloading every save
+      money: N(st.money ?? 0), fields: N((st.fields ?? []).filter(f => f.owned).length),
+      machines: N((st.vehicles ?? []).filter(v => !MACHINES[v.model]?.npc).length), build: S(this.build), code: S(st.netCode ?? ''),
     } } });
   }
+  /** This game's version, saved beside the farm and on the farmer's sign-in record. */
+  build = '';
+  /** Note this farmer's sign-in (users/<name>: first / last seen, build, how many sign-ins). Never throws. */
+  async seen(): Promise<void> {
+    if (!this.user) return;
+    const now = N(this.now()), path = `users/${this.user}`;
+    try {
+      const d = await this.api(path);
+      const n = d ? num(d.fields?.signIns) + 1 : 1;
+      const first = d ? d.fields?.firstSeen ?? now : now;
+      await this.api(path, { method: 'PATCH', body: { fields: { name: S(this.user), firstSeen: first, lastSeen: now, build: S(this.build), signIns: N(n) } } });
+    } catch { /* only for the admin page */ }
+  }
+
+  // ---- the admin page (admin.html): every farm and farmer; the rules let only names in admins/ read them
+  /** Is the signed-in farmer an admin (has a document in admins/)? */
+  async isAdmin(): Promise<boolean> {
+    if (!this.user) return false;
+    try { return !!(await this.api(`admins/${this.user}`)); } catch { return false; }
+  }
+  private async listAll(collection: string, fields?: string[]): Promise<any[]> {
+    const out: any[] = [];
+    let page = '';
+    for (let k = 0; k < 50; k++) {
+      const mask = fields ? fields.map(f => `&mask.fieldPaths=${f}`).join('') : '';
+      const j = await this.api(`${collection}?pageSize=300${mask}${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`);
+      out.push(...(j?.documents ?? []));
+      page = j?.nextPageToken ?? '';
+      if (!page) break;
+    }
+    return out;
+  }
+  async allUsers(): Promise<CloudUser[]> {
+    return (await this.listAll('users')).map(d => {
+      const f = d.fields ?? {};
+      return { name: str(f.name) || String(d.name).split('/').pop()!, firstSeen: num(f.firstSeen), lastSeen: num(f.lastSeen), build: str(f.build), signIns: num(f.signIns) };
+    });
+  }
+  /** Every farm, without its save. */
+  async allFarms(): Promise<AdminFarm[]> {
+    const meta = ['farmId', 'name', 'owner', 'members', 'day', 'rev', 'revBy', 'lineage', 'savedAt', 'money', 'fields', 'machines', 'build', 'code'];
+    return (await this.listAll('farms', meta)).map(d => {
+      const f = d.fields ?? {}, has = (k: string) => f[k] !== undefined;
+      return { ...this.metaFrom(d), money: has('money') ? num(f.money) : undefined, fields: has('fields') ? num(f.fields) : undefined,
+        machines: has('machines') ? num(f.machines) : undefined, build: str(f.build) || undefined, code: str(f.code) || undefined };
+    });
+  }
+
   /** Delete this farmer's online login (used by the live test to clean up after itself). */
   async deleteAccount(): Promise<void> {
     const t = await this.token();
@@ -139,6 +196,12 @@ export class Cloud {
       select: { fields: ['farmId', 'name', 'owner', 'members', 'day', 'rev', 'revBy', 'lineage', 'savedAt'].map(fieldPath => ({ fieldPath })) },
     } } });
     return (Array.isArray(j) ? j : []).filter(x => x.document).map(x => this.metaFrom(x.document));
+  }
+  /** The whole farm document's save size in bytes (base64) and the save itself (admin detail view). */
+  async farmData(farmId: string): Promise<{ blob: SaveBlob; bytes: number } | null> {
+    const d = await this.api(`farms/${farmId}`);
+    const data = d && str(d.fields?.data);
+    return data ? { blob: await decodeFarm(fromBase64(data)), bytes: data.length } : null;
   }
   async getFarm(farmId: string): Promise<SaveBlob | null> {
     const d = await this.api(`farms/${farmId}`);

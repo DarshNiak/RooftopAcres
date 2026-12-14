@@ -130,6 +130,13 @@ function fakeFirebase() {
       if (u.searchParams.get('currentDocument.exists') === 'false' && docs.has(path)) return json({ error: { message: 'exists' } }, 409);
       docs.set(path, { fields: body.fields }); return json({ name: path, fields: body.fields });
     }
+    // a collection list (admin page): pageSize, a mask of fields, two pages to test paging
+    if (!path.includes('/')) {
+      const mask = u.searchParams.getAll('mask.fieldPaths'), all = [...docs].filter(([k]) => k.startsWith(path + '/'));
+      const start = Number(u.searchParams.get('pageToken') ?? 0), page = all.slice(start, start + 1);
+      const pick = (fl: any) => mask.length ? Object.fromEntries(Object.entries(fl).filter(([k]) => mask.includes(k))) : fl;
+      return json({ documents: page.map(([k, d]) => ({ name: 'projects/p/databases/(default)/documents/' + k, fields: pick(d.fields) })), nextPageToken: start + 1 < all.length ? String(start + 1) : undefined });
+    }
     return docs.has(path) ? json({ name: path, ...docs.get(path) }) : json({ error: { message: 'not found' } }, 404);
   };
   return { f, docs, log, users };
@@ -174,6 +181,35 @@ describe('Cloud client (Firebase over REST)', () => {
     const bytes = new Uint8Array(70_000).map((_, i) => (i * 31) & 255);
     expect([...fromBase64(toBase64(bytes))]).toEqual([...bytes]);
     expect(metaOf(blobOf('a', 'y', 1).state, 'y', 0).farmId).toBe('a');
+  });
+});
+
+describe('admin page reads (v0.46)', () => {
+  const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }; };
+  it('records sign-ins, lists every farm (without its save) and farmer, and checks admins', async () => {
+    const fb = fakeFirebase();
+    const y = new Cloud(FIREBASE_CONFIG, fb.f, mem()); y.build = '9.9.9';
+    await y.signIn('yumpri', '1234'); await y.seen(); await y.seen();
+    const v = new Cloud(FIREBASE_CONFIG, fb.f, mem()); await v.signIn('vortex', '1111'); await v.seen();
+    const b = blobOf('a', 'yumpri', 7); b.state.money = 4321; await y.putFarm(b);
+    await v.putFarm(blobOf('b', 'vortex', 2));
+    // an admin page login never creates an account
+    expect(await new Cloud(FIREBASE_CONFIG, fb.f, mem()).signIn('nobody', '1234', false)).toBe('wrong');
+    expect(fb.users.has('nobody@rooftop-acres.farm')).toBe(false);
+    expect(await y.isAdmin()).toBe(false);
+    fb.docs.set('admins/yumpri', { fields: {} });
+    expect(await y.isAdmin()).toBe(true);
+    const users = await y.allUsers();
+    expect(users.map(u => [u.name, u.signIns, u.build]).sort()).toEqual([['vortex', 1, ''], ['yumpri', 2, '9.9.9']]);
+    expect(users.find(u => u.name === 'yumpri')!.firstSeen).toBeGreaterThan(0);
+    const farms = await y.allFarms();
+    expect(farms.map(f => [f.farmId, f.owner, f.day, f.money]).sort()).toEqual([['a', 'yumpri', 7, 4321], ['b', 'vortex', 2, blobOf('b', 'vortex', 2).state.money]]);
+    expect(farms[0].fields).toBeGreaterThan(0);
+    expect(farms[0].machines).toBeGreaterThan(0);
+    expect(fb.log.filter(l => l.endsWith('/documents/farms')).length).toBe(2);   // two pages
+    const d = await y.farmData('a');
+    expect(d!.blob.state.money).toBe(4321);
+    expect(d!.bytes).toBeGreaterThan(1000);
   });
 });
 
