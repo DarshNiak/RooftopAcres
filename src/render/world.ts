@@ -33,6 +33,7 @@ import { Weather3D } from './weather3d';
 import { applyLook, lookOf } from './seasonlook';
 import { Particles3D, type ExtraPoint } from './particles3d';
 import { ROUGH, VehicleObj, selectionRing } from './vehicles3d';
+import { crewOf, farmerCrew } from './crew';
 import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
 import { TEST_MODE, TICK_MS } from '../config';
@@ -408,7 +409,7 @@ export class WorldRenderer {
       seen.add(v.id);
       let o = this.vobjs.get(v.id);
       if (!o || o.model !== v.model) {
-        if (o) this.scene.remove(o.root);
+        if (o) { this.scene.remove(o.root); o.dispose(); }
         o = new VehicleObj(v.model); this.vobjs.set(v.id, o); this.scene.add(o.root);
         const vid = v.id; o.onClonk = st => { const p = this.pose(v).pos; this.onVehicleClonk?.(vid, p.x, p.y, st); };
       }
@@ -416,6 +417,7 @@ export class WorldRenderer {
       // the pipe points at what it pours into: a trailer alongside, else the silo
       const into = v.pipe?.to ? s.vehicles.find(x => x.id === v.pipe!.to) : undefined;
       const aim = into ? { ...this.pose(into).pos, z: 1.8 } : SILO_TOP;
+      o.crew(crewOf(s, v), v.rider ? farmerCrew(v.rider) : null);
       o.update(v, p.pos, p.dir, dt, day.night, aim, this.roughAt(s, v.id, p.pos.x, p.pos.y));
       o.near(cam.three.position);
       // grain stream from the pipe into the silo (§23 Unload)
@@ -476,7 +478,7 @@ export class WorldRenderer {
         }
       }
     }
-    for (const [id, o] of this.vobjs) if (!seen.has(id)) { this.scene.remove(o.root); this.vobjs.delete(id); }
+    for (const [id, o] of this.vobjs) if (!seen.has(id)) { this.scene.remove(o.root); o.dispose(); this.vobjs.delete(id); }
 
     // selection
     const sel = this.selectedVehicle != null ? s.vehicles.find(v => v.id === this.selectedVehicle) : null;

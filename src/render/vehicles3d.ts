@@ -7,7 +7,9 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { modelOf, partsOf, trailerBed, type Box, type Cyl, type Ext } from './models';
+import { modelOf, partsOf, seatOf, trailerBed, type Box, type Cyl, type Ext, type Seat } from './models';
+import { Farmer3D } from '../walk/farmer3d';
+import type { Crew } from './crew';
 import { GOODS } from '../data/goods';
 import { MACHINES } from '../data/machines';
 import { colored } from './props3d';
@@ -261,6 +263,11 @@ function stripUv(g: BufferGeometry) {
   return n;
 }
 
+/** A figure in a seat: climbing in (dir 1) or out (dir -1) over `hop` 0..1, or sitting (hop 1, dir 1). */
+interface Seated { key: string; f: Farmer3D; worker: boolean; hop: number; t0: number; dir: 1 | -1; at: Vector3; from: Vector3; pose: 'drive' | 'ride' | 'stand' }
+/** how long climbing in or out takes (s) */
+const HOP_S = 0.45;
+
 export class VehicleObj {
   readonly root = new Group();
   private wheels: { o: Object3D; piv: Object3D; r: number; x: number; z: number; h: number }[] = [];
@@ -300,8 +307,13 @@ export class VehicleObj {
   /** the engine out on the grass (sim/engine.ts): where it sits whole (under the bonnet), how it moves */
   private engine: { o: Group; rest: Vector3; v: Vector3; w: Vector3; t: number; back: number; from?: Vector3; fromR?: [number, number, number] } | null = null;
   private engineKey = '';
+  /** the driver's seat (null: nobody drives this) and who is in it / alongside / climbing out */
+  private seat: Seat | null;
+  private seated: [Seated | null, Seated | null] = [null, null];
+  private leaving: Seated[] = [];
 
   constructor(readonly model: string) {
+    this.seat = seatOf(model);
     const t = this.t = template(model);
     const add = (g: BufferGeometry | null, m: MeshStandardMaterial, parent: Object3D = this.root) => {
       if (!g) return;
@@ -366,10 +378,78 @@ export class VehicleObj {
     }
   }
 
+  /** Who is in the machine: the driver (you or a friend at the wheel, or a hired hand on a job) and a farmer
+   *  riding along. A new face climbs in from the door side; a hired hand climbs out when the job is done
+   *  (a farmer getting out walks off as themselves, so their seated figure simply goes). */
+  crew(driver: Crew | null, rider: Crew | null) {
+    if (!this.seat) return;
+    const want = [driver, rider];
+    for (let i = 0; i < 2; i++) {
+      const cur = this.seated[i], c = want[i];
+      if ((cur?.key ?? '') === (c?.key ?? '')) continue;
+      if (cur) {
+        if (cur.worker && this.seen) { cur.dir = -1; cur.hop = 0; cur.t0 = -1; this.leaving.push(cur); }
+        else cur.f.dispose();
+      }
+      this.seated[i] = c ? this.sitDown(c, i === 1) : null;
+    }
+  }
+
+  private sitDown(c: Crew, ride: boolean): Seated {
+    const st = this.seat!, f = new Farmer3D(c.colour, c.worker ? 'worker' : 'farmer');
+    const stand = ride && this.model === 't_rusty';
+    const sc = (ride ? 0.8 : 0.85) * Math.min(1.2, st.s);
+    f.root.scale.setScalar(sc);
+    f.shadows(false);
+    // model frame (x forward, y sideways, z up) → three (x, y up, z sideways); the hips go on the cushion
+    const p = ride ? st.ride : st;
+    const at = new Vector3(p.x, p.z - (stand ? 0 : 0.42 * sc), p.y);
+    // climb in from the door: the left (+y) side, the ladder side (right) on a combine
+    const side = this.model.startsWith('h_') ? -1 : 1;
+    const from = new Vector3(p.x + 0.3, 0.05, side * (this.t.width / 2 + 0.5));
+    f.root.position.copy(this.seen ? from : at);
+    this.body.add(f.root);
+    return { key: c.key, f, worker: c.worker, hop: this.seen ? 0 : 1, t0: -1, dir: 1, at, from, pose: ride ? (stand ? 'stand' : 'ride') : 'drive' };
+  }
+
+  /** Animate the people in the seats for this frame. */
+  private crewStep(dt: number) {
+    const show = !this.wreckG && !this.crewFar;
+    const one = (m: Seated) => {
+      m.f.root.visible = show;
+      if (m.hop < 1 || m.dir < 0) {
+        // by the clock, not the frame time: a slow phone still sees a quick hop, not a slow-motion climb
+        if (m.t0 < 0) m.t0 = performance.now();
+        m.hop = Math.min(1, (performance.now() - m.t0) / (HOP_S * 1000));
+        const u = m.dir > 0 ? m.hop : 1 - m.hop, k = u * u * (3 - 2 * u);
+        m.f.root.position.lerpVectors(m.from, m.at, k);
+        m.f.root.position.y += Math.sin(u * Math.PI) * 0.7;
+        if (m.dir < 0 && m.hop >= 1) { m.f.dispose(); return false; }
+        m.f.sit(dt, this.steerShown / 0.6, this.yawRate, m.hop < 1 ? 'hop' : m.pose);
+        return true;
+      }
+      m.f.root.position.copy(m.at);
+      m.f.sit(dt, this.steerShown / 0.6, this.yawRate, m.pose);
+      return true;
+    };
+    for (const m of this.seated) if (m) one(m);
+    this.leaving = this.leaving.filter(one);
+  }
+
   /** Place for this frame. */
   /** Draw the fine detail only within `far` metres of the camera. */
   near(cam: Vector3, far = 150) {
-    if (this.fine && !this.wreckG) this.fine.visible = this.root.position.distanceToSquared(cam) < far * far;
+    const d2 = this.root.position.distanceToSquared(cam);
+    if (this.fine && !this.wreckG) this.fine.visible = d2 < far * far;
+    // the people inside: too small to see from far off
+    this.crewFar = d2 > 80 * 80;
+  }
+  private crewFar = false;
+
+  /** Leaving the scene: free the seated figures. */
+  dispose() {
+    for (const m of [...this.seated, ...this.leaving]) m?.f.dispose();
+    this.seated = [null, null]; this.leaving = [];
   }
 
   update(v: Vehicle, pos: { x: number; y: number }, dir: { x: number; y: number }, dt: number, night: number, silo: { x: number; y: number }, rough = 0) {
@@ -439,6 +519,7 @@ export class VehicleObj {
     const want = v.drive ? (v.steerA ?? 0) * -0.6 : cl(est, 0.6);
     this.steerShown += (want - this.steerShown) * Math.min(1, dt * 10);
     for (const p of this.steerers) p.rotation.y = this.model.startsWith('h_') ? -this.steerShown : this.steerShown;
+    this.crewStep(dt);
     // tools sink into the soil when lowered
     const target = v.lowered ? -0.32 : 0;
     this.toolY += (target - this.toolY) * Math.min(1, dt * 5);

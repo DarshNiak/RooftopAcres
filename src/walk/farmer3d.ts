@@ -42,6 +42,8 @@ const easeBack = (u: number) => { const c = 1.9; return 1 + (c + 1) * Math.pow(u
 interface Piece { o: Object3D; parent: Object3D; pos: Vector3; quat: Quaternion; scale: Vector3; v: Vector3; w: Vector3; r: number; from?: { pos: Vector3; quat: Quaternion } }
 
 const SKIN = '#F2C9A0', DENIM = '#3F6EA8', BOOT = '#5A3B26', EYE = '#2A2320';
+const WORK_OVERALLS = '#66704F', WORK_SHIRT = '#E6DCC4', WORK_CAP = '#B59A62';
+const clampN = (x: number, m: number) => Math.max(-m, Math.min(m, x));
 
 export class Farmer3D {
   readonly root = new Group();
@@ -67,11 +69,13 @@ export class Farmer3D {
   private pieces: Piece[] = [];
   private brokeT = -1; private face = 0;
 
-  constructor(colour: string) {
+  /** A farmer in their colour, or (look 'worker') a hired hand: plain olive overalls, a cream shirt, a khaki cap. */
+  constructor(colour: string, look: 'farmer' | 'worker' = 'farmer') {
     const col = new Color(colour), hsl = { h: 0, s: 0, l: 0 }; col.getHSL(hsl);
     // dungarees: denim, unless your colour is blue too — then brown cord
-    const pantsCol = hsl.h > 0.5 && hsl.h < 0.72 && hsl.s > 0.25 ? '#7A5A3C' : DENIM;
-    const shirt = '#' + col.clone().lerp(new Color('#ffffff'), 0.25).getHexString(), cap = '#' + col.getHexString();
+    const worker = look === 'worker';
+    const pantsCol = worker ? WORK_OVERALLS : hsl.h > 0.5 && hsl.h < 0.72 && hsl.s > 0.25 ? '#7A5A3C' : DENIM;
+    const shirt = worker ? WORK_SHIRT : '#' + col.clone().lerp(new Color('#ffffff'), 0.25).getHexString(), cap = worker ? WORK_CAP : '#' + col.getHexString();
     this.root.add(this.bob); this.bob.add(this.torso);
     // body: a bean — shirt on top, dungarees below
     const body = part(new SphereGeometry(0.34, 18, 14), shirt, 0, 0.78, 0); body.scale.set(1, 1.18, 0.92);
@@ -240,5 +244,48 @@ export class Farmer3D {
     this.head.rotation.z = moving ? -0.08 * s + Math.sin(this.phase * 2) * 0.04 * s : 0;   // nods with the steps
   }
 
+  /** Sitting in a machine (the root is placed by the caller, in the machine's frame): knees up, hands on the wheel
+   *  turning with it, swaying with the turns and looking into them, now and then a glance round. `pose` 'ride' is a
+   *  second farmer along for the ride (hands on the knees), 'stand' one standing on an open platform holding on,
+   *  'hop' climbing in or out (legs tucked, arms reaching). steer -1..1 (positive turns left), yaw rate in rad/s. */
+  sit(dt: number, steer: number, yawRate: number, pose: 'drive' | 'ride' | 'stand' | 'hop' = 'drive') {
+    dt = Math.min(dt, 0.05);
+    this.t += dt;
+    this.bob.position.set(0, Math.sin(this.t * 2.2) * 0.006, 0);
+    this.bob.scale.set(1, 1, 1);
+    const stand = pose === 'stand', hop = pose === 'hop';
+    // lean in to the wheel; the body sways out of a turn (and back), loose on its spring
+    this.torso.rotation.z = -this.lean.to(pose === 'drive' ? 0.14 : hop ? 0.3 : 0.04, dt);
+    this.torso.rotation.x = this.roll.to(clampN(yawRate * 0.22, 0.2), dt);
+    // legs: forward over the pedals sitting, straight standing, tucked hopping
+    const legs = stand ? 0 : hop ? 0.9 : 1.45;
+    this.legL.rotation.set(stand ? 0 : 0.07, 0, legs); this.legR.rotation.set(stand ? 0 : -0.07, 0, hop ? 0.4 : legs);
+    // arms: on the wheel, left and right moving opposite as it turns
+    let al: number, ar: number, inward: number;
+    if (pose === 'drive') { al = 1.3 - steer * 0.35; ar = 1.3 + steer * 0.35; inward = 0.24; }
+    else if (pose === 'ride') { al = ar = 0.75; inward = 0.12; }
+    else if (stand) { al = 2.7; ar = 0.25; inward = -0.05; }                  // one hand up holding on
+    else { al = ar = 2.2; inward = -0.2; }
+    this.armL.rotation.z = this.aL.to(al, dt); this.armR.rotation.z = this.aR.to(ar, dt);
+    this.armL.rotation.x = inward; this.armR.rotation.x = -inward;
+    // look where you're going, into the turn; now and then a glance to the side
+    this.idleFor += dt;
+    if (this.idleFor > this.nextLook) {
+      this.lookAt = this.lookAt ? 0 : (Math.random() - 0.5) * 1.4;
+      this.nextLook = this.idleFor + (this.lookAt ? 0.8 + Math.random() : 3 + Math.random() * 5);
+    }
+    this.head.rotation.y = this.headYaw.to(clampN(yawRate * 0.9, 0.6) + this.lookAt, dt);
+    this.head.rotation.z = 0;
+  }
+
   setVisible(v: boolean) { this.root.visible = v; }
+
+  /** Done with this figure (a seated driver getting out): free its geometry. The materials are shared. */
+  dispose() {
+    this.root.removeFromParent();
+    this.root.traverse(o => { if ((o as Mesh).isMesh) (o as Mesh).geometry.dispose(); });
+  }
+
+  /** Cast shadows or not (a figure inside a machine sits in the machine's own shadow). */
+  shadows(on: boolean) { this.root.traverse(o => { o.castShadow = on; }); }
 }
