@@ -86,6 +86,7 @@ const saves: SaveProvider = typeof indexedDB !== 'undefined' ? new IndexedDbProv
 // Off for tests and for ?local / ?nocloud. Any failure just means "play from this phone" — never a blocker.
 const CLOUD_ON = !TEST_MODE && !['local', 'nocloud'].some(k => new URLSearchParams(location.search).has(k));
 const cloud = new Cloud();
+cloud.build = VERSION;
 const within = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => undefined), new Promise<undefined>(r => setTimeout(() => r(undefined), ms))]);
 /** Bring this phone and the cloud level: download farms we lack or that moved on, upload ours that did. */
 async function cloudSync(me: string) {
@@ -102,7 +103,7 @@ async function cloudSync(me: string) {
     try {
       const st = await within(cloud.signIn(id, pin), 8000);
       if (st === 'wrong' && r.created) { accounts.forget(id); return { ok: false, error: `The name ${name.trim()} is taken online — pick another, or use its PIN` }; }
-      if (st === 'ok') { ld.say('Fetching your farms from the cloud…'); await within(cloudSync(id), 8000); }
+      if (st === 'ok') { void cloud.seen(); ld.say('Fetching your farms from the cloud…'); await within(cloudSync(id), 8000); }
     } finally { ld.remove(); }
     return r;
   };
@@ -291,6 +292,7 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
 async function boot() {
   const s = accounts.session();
   if (s && CLOUD_ON && cloud.signedIn && cloud.user === s.profileId) {
+    void cloud.seen();
     const ld = showLoading(app, '☁️ Your farms', 'Fetching your farms from the cloud…');
     ld.skip('Continue without waiting', 3500, () => ld.remove());
     await within(cloudSync(s.profileId), 4000);

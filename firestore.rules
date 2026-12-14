@@ -1,14 +1,16 @@
-// Rooftop Acres — Firestore rules (M8.5). Paste into Firebase console → Firestore Database → Rules → Publish.
+// Rooftop Acres — Firestore rules (M8.5; users/ and admins/ for the admin page, v0.46). Paste into Firebase console → Firestore Database → Rules → Publish.
 // A farmer's account is "<username>@rooftop-acres.farm" (see src/net/cloud.ts); `me()` is the username.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null && request.auth.token.email != null; }
     function me() { return request.auth.token.email.split('@')[0]; }
+    // admins: a document admins/<username> (made by hand in the Firebase console) makes that farmer an admin
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
 
     // One document per farm: only its farmers can read it; only they can save over it.
     match /farms/{farmId} {
-      allow read: if signedIn() && me() in resource.data.members;
+      allow read: if signedIn() && (me() in resource.data.members || isAdmin());
       allow create: if signedIn() && me() == request.resource.data.owner
                     && me() in request.resource.data.members;
       // the owner may change who the farmers are; everyone else just saves the farm
@@ -25,6 +27,19 @@ service cloud.firestore {
       allow create: if signedIn() && me() == request.resource.data.owner;
       allow update: if false;
       allow delete: if signedIn() && me() == resource.data.owner;
+    }
+
+    // Each farmer's sign-in record (first / last seen, build): only they write it; admins read them all.
+    match /users/{name} {
+      allow read: if signedIn() && (me() == name || isAdmin());
+      allow create, update: if signedIn() && me() == name && request.resource.data.name == name;
+      allow delete: if false;
+    }
+
+    // Who is an admin: set by hand in the console only. A farmer may check their own entry.
+    match /admins/{name} {
+      allow read: if signedIn() && me() == name;
+      allow write: if false;
     }
   }
 }

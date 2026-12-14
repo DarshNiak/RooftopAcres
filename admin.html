@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rooftop Acres — Admin</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<!--
+  Admin page: every farmer and every farm in the cloud (Firestore). Separate from the game: it has its
+  own login (stored apart from the game's), and only farmers listed in admins/ can read anything here —
+  the Firestore rules decide, not this page.
+-->
+<style>
+  :root {
+    --bg: #F4ECDA; --panel: #FFF9EC; --line: #E3D3B4; --outline: #8A6A45; --text: #3E2F22; --muted: #7A6650;
+    --green: #4E9A3C; --green-soft: #E4F1DC; --amber: #C98A12; --amber-soft: #FBEFCF; --blue: #3E7FB8; --blue-soft: #E1EDF7;
+    --grey-soft: #EFE7D8; --red: #B9472F; --red-soft: #F8E0D8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 30px 0 10px; display: flex; align-items: baseline; gap: 10px; }
+  h2 small { color: var(--muted); font-weight: 500; font-size: 14px; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .links a, .links button, button.btn { display: inline-block; margin-left: 8px; padding: 7px 12px; border: 1.5px solid var(--outline); border-radius: 10px; background: var(--panel); text-decoration: none; color: var(--text); font: 600 14px inherit; font-family: inherit; cursor: pointer; }
+  button.primary { background: var(--green); border-color: #3B7A2D; color: #fff; }
+  .panel { background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; }
+  .login { max-width: 380px; margin: 60px auto; padding: 24px; }
+  .login h2 { margin-top: 0; }
+  .login label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
+  .login input { width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }
+  .login button { width: 100%; margin: 18px 0 0; padding: 11px; }
+  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--amber-soft); font-size: 14px; }
+  .msg.err { background: var(--red-soft); }
+  .msg code { background: #fff8; padding: 0 4px; border-radius: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile b { display: block; font-size: 26px; letter-spacing: -0.01em; }
+  .tile span { color: var(--muted); font-size: 13px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 22px 0 0; }
+  .bar input { flex: 1; min-width: 200px; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }
+  .bar .when { color: var(--muted); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel); }
+  th.sorted::after { content: ' ▾'; } th.sorted.up::after { content: ' ▴'; }
+  tbody tr:hover { background: #FBF3E2; }
+  tr.click { cursor: pointer; }
+  tr.open { background: var(--green-soft) !important; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  th.num { text-align: right; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #CDBFA5; }
+  .dot.live { background: var(--green); } .dot.recent { background: var(--amber); }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 9px; background: var(--grey-soft); font-size: 12px; margin-right: 4px; }
+  .chip.own { background: var(--blue-soft); }
+  .muted { color: var(--muted); }
+  .detail td { white-space: normal; background: #FFFDF6; padding: 16px; }
+  .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .dgrid .panel { padding: 12px 14px; }
+  .dgrid h3 { margin: 0 0 8px; font-size: 14px; }
+  .dgrid ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .empty { padding: 18px; color: var(--muted); text-align: center; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="admin"></div>
+<script type="module" src="/src/admin/main.ts"></script>
+</body>
+</html>
