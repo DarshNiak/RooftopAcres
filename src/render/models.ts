@@ -480,6 +480,11 @@ function harvester(body: string, trim: string, header: number, len: number): Pri
     ...reel,
     // unloading pipe folded along the left side
     box(-L * 0.05, 1.2, 3.1, L * 0.6, 0.28, 0.28, DARK, { pipe: true }),
+    // inside the cab: seat, steering column and wheel
+    ...fine([
+      box(L * 0.3 - 0.25, 0, 2.86, 0.45, 0.46, 0.14, '#3A3430'), box(L * 0.3 - 0.45, 0, 2.95, 0.08, 0.46, 0.5, '#3A3430'),
+      rod(L * 0.3 + 0.3, 0, 3.05, 0.035, 0.4, BLACK), rod(L * 0.3 + 0.28, 0, 3.25, 0.19, 0.03, BLACK, 'z', { seg: 12 }),
+    ]),
   ];
 }
 
@@ -744,6 +749,33 @@ const HAND: Record<string, Prim[]> = {
   h_root: harvester('#8A5A2E', '#E8E0D0', 4, 7.0),
   h_gold: harvester('#D9A21B', '#2E2A26', 8, 7.6),
 };
+
+/** Where the driver sits, in the model's frame (x forward, y sideways, z up): the middle of the seat cushion's top,
+ *  the steering wheel's x, the model scale (people sit a little smaller in a bigger machine's scale), and the spot
+ *  for a second farmer riding along. Must follow the seat boxes in the builders above. */
+export interface Seat { x: number; y: number; z: number; wheel: number; s: number; ride: { x: number; y: number; z: number } }
+const seatOpen = (L: number, s: number): Seat => {
+  const cx = -L * 0.18;
+  return { x: cx - 0.02 * s, y: 0, z: 1.34 * s, wheel: cx + 0.32 * s, s, ride: { x: cx + 0.25 * s, y: 0.4 * s, z: 0.88 * s } };
+};
+const seatCab = (L: number, s: number): Seat => {
+  const xr = -L * 0.26, cb = xr - 0.5 * s, cf = xr + 1.05 * s, floor = 1.18 * s;
+  return { x: cb + 0.58 * s, y: 0, z: floor + 0.22 * s, wheel: cf - 0.32 * s, s, ride: { x: cb + 0.5 * s, y: 0.36 * s, z: floor + 0.2 * s } };
+};
+const seatArt = (L: number, s: number): Seat => {
+  const cx = L * 0.02;
+  return { x: cx - 0.1 * s, y: 0, z: 2.04 * s, wheel: cx + 0.28 * s, s, ride: { x: cx - 0.05 * s, y: 0.45 * s, z: 2.0 * s } };
+};
+const seatComb = (L: number): Seat => ({ x: L * 0.3 - 0.12, y: 0, z: 3.0, wheel: L * 0.3 + 0.28, s: 1, ride: { x: L * 0.3 - 0.05, y: 0.45, z: 2.98 } });
+const SEATS: Record<string, Seat> = {
+  t_rusty: seatOpen(3.8, 1), t_small: seatCab(4.0, 1), t_mid: seatCab(4.6, 1.12), t_big: seatCab(5.2, 1.25), t_gold: seatCab(5.0, 1.2),
+  t_huge: seatArt(6.6, 1.35),
+  h_small: seatComb(6.4), h_starter: seatComb(6.0), h_mid: seatComb(7.4), h_big: seatComb(8.4), h_contract: seatComb(7.4),
+  h_pickers: seatComb(6.4), h_root: seatComb(7.0), h_gold: seatComb(7.6),
+  npc_truck: { x: 2.85, y: 0.45, z: 1.82, wheel: 3.25, s: 1, ride: { x: 2.85, y: -0.45, z: 1.82 } },
+};
+/** The driver's seat of a machine someone drives, or null (implements, trailers). */
+export function seatOf(id: string): Seat | null { return SEATS[id] ?? null; }
 
 const cache = new Map<string, Prim[]>();
 /** The parts of a machine model. */
