@@ -94,6 +94,14 @@ const STEPS: Record<number, (s: any) => void> = {
 };
 
 export function migrate(state: any): GameState {
+  // a save from v0.44 (format 15, fields worked patch by patch) opened after a rollback: keep each
+  // field's one-word summary and drop the per-cell detail. Hired jobs carry on (their mask still
+  // marks what is done).
+  if (state.formatVersion === 15) {
+    for (const f of state.fields ?? []) { delete f.cells; delete f.plants; delete f.rev; delete f.sweep; }
+    delete state.carry;
+    state.formatVersion = 14;
+  }
   let v = state.formatVersion ?? 1;
   while (v < FORMAT_VERSION) {
     const fn = STEPS[v];
