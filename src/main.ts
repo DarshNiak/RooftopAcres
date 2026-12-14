@@ -6,7 +6,8 @@ import { Accounts, colourFor, userId } from './account/profiles';
 import { IndexedDbProvider, MemoryProvider, canAccess, makeBlob, type BackupRec, type SaveBlob, type SaveProvider } from './save/store';
 import { Saver, encodeFarm, farmFileName, lineageOf, openFarm, readState, relation, restoreBackup } from './save/session';
 import { Predictor } from './net/predict';
-import { inRect } from './data/map';
+import { POIS, inRect } from './data/map';
+import { BUILDINGS } from './data/scenery';
 import { penRect } from './data/animals';
 import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
@@ -790,6 +791,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (state.animals?.pens.some(p => inRect(x, y, penRect(p.animal)))) { hud.openPanel('animals'); return; }
       // a built plant: tap it to see what it is making
       if (state.production?.plants.some(p => inRect(x, y, PLANT_SPOTS[PLANTS[p.id].spot]))) { hud.openPanel('production'); return; }
+      // the farmyard silo: tap it to see what grain we have
+      if (BUILDINGS.some(b => b.kind === 'silo' && inRect(x, y, b.rect, 6) && inRect(b.rect.x, b.rect.y, POIS[0].rect))) { select(null); hud.openPanel('silo'); return; }
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
     },

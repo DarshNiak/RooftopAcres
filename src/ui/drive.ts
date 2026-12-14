@@ -259,6 +259,7 @@ export class DriveUI {
   close() {
     this.id = -1;
     this.root.classList.remove('open');
+    this.closePicker();
     document.body.classList.remove('driving', 'drive-noctl');
   }
 
@@ -328,25 +329,36 @@ export class DriveUI {
     void this.cmd({ type: 'pickSeed', by: this.me, vehicle: this.id, crop: list[(i + 1) % list.length].id as CropId });
   }
 
-  /** Load the trailer: the good an order wants (if we have it), else whatever we have most of. */
-  private loadGood(): GoodId | undefined {
-    const s = this.state();
-    const want = (s.orders ?? []).map(o => o.good).find(g => (s.storage[g] ?? 0) > 0);
-    if (want) return want;
-    let best: GoodId | undefined, n = 0;
-    for (const g of GOOD_IDS) if ((s.storage[g] ?? 0) > n) { n = s.storage[g]!; best = g; }
-    return best;
+  /** What the trailer could take from the silo: what's already in it, else every good we have (most first). */
+  private loadGoods(): GoodId[] {
+    const s = this.state(), v = this.v();
+    const tr = v && trailerOf(s, v);
+    const inIt = tr?.tank?.litres ? tr.tank.good : undefined;
+    if (inIt) return (s.storage[inIt] ?? 0) > 0 ? [inIt] : [];
+    return GOOD_IDS.filter(g => (s.storage[g] ?? 0) >= 1).sort((a, b) => s.storage[b]! - s.storage[a]!);
   }
+  private loadGood(): GoodId | undefined { return this.loadGoods()[0]; }
+  /** The "which grain?" picker shown above the Load button when the silo holds more than one. */
+  private picker = h('div', 'loadpick');
   /** Swing the combine's pipe out (or fold it back). */
   private doPipe() {
     const v = this.v(); if (!v || !this.active) return;
     void this.cmd({ type: 'pipe', by: this.me, vehicle: this.id, on: !v.pipe });
   }
   private doLoad() {
-    const g = this.loadGood();
-    if (!g) { this.act.toast('The silo is empty — harvest something first 🌾'); return; }
-    void this.cmd({ type: 'loadTrailer', by: this.me, vehicle: this.id, good: g });
+    const goods = this.loadGoods();
+    if (!goods.length) { this.act.toast('The silo is empty — harvest something first 🌾'); return; }
+    if (goods.length === 1) { this.load(goods[0]); return; }
+    if (this.picker.isConnected) { this.closePicker(); return; }
+    const s = this.state();
+    const want = new Set((s.orders ?? []).map(o => o.good));
+    this.picker.innerHTML = `<p>Which to load?</p>${goods.map(g => `<button type="button" data-g="${g}"><span class="dot" style="background:${GOODS[g].colour}"></span><b>${GOODS[g].name}</b><small>${fmt(s.storage[g] ?? 0)} L${want.has(g) ? ' · 📋 order' : ''}</small></button>`).join('')}<button type="button" class="cancel">Cancel</button>`;
+    this.picker.querySelectorAll<HTMLButtonElement>('[data-g]').forEach(b => b.addEventListener('click', () => { this.closePicker(); this.load(b.dataset.g as GoodId); }));
+    this.picker.querySelector('.cancel')!.addEventListener('click', () => this.closePicker());
+    this.root.append(this.picker);
   }
+  private closePicker() { this.picker.remove(); }
+  private load(g: GoodId) { void this.cmd({ type: 'loadTrailer', by: this.me, vehicle: this.id, good: g }); }
 
   private keydown = (e: KeyboardEvent) => {
     if (!this.active || (e.target as HTMLElement)?.closest?.('input, textarea')) return;
@@ -511,6 +523,7 @@ export class DriveUI {
     this.bFill.style.display = canFill ? '' : 'none';
     this.bFill.classList.toggle('ready', canFill && hopL <= 0);
     this.bLoad.style.display = canLoad ? '' : 'none';
+    if (!canLoad && this.picker.isConnected) this.closePicker();
     this.bLoad.classList.toggle('ready', canLoad);
     this.bDeliver.style.display = load && atDrop ? '' : 'none';
     this.bDeliver.classList.toggle('ready', !!(load && atDrop));
