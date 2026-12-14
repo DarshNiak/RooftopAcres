@@ -168,6 +168,26 @@ describe('hand driving (§1a.2)', () => {
     expect(s.jobs).toHaveLength(0);
   }, 20000);
 
+  it('unhitching mid-field and coming back: the same tractor can hitch its plough again', () => {
+    const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+    backUpTo(t, p);
+    step(s, [{ type: 'hitch', by: ME, vehicle: t.id }]);
+    const plan = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), { x: f.rect.x - 6, y: f.rect.y - 6 });
+    t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
+    const d = driver(s, t, plan.path);
+    for (let i = 0; i < 300; i++) step(s, d.cmds());
+    expect(s.jobs[0].phase).toBe('manual');
+    for (let i = 0; i < 30; i++) step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 0 }]);
+    expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])).toEqual([null]); // unhitch, still driving
+    expect(t.implement).toBeUndefined();
+    t.pos = { x: t.pos.x + 30, y: t.pos.y + 20 }; // off somewhere (e.g. towed out of a mud hole)
+    step(s);
+    backUpTo(t, p);
+    expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])[0]).toBe(null);
+    expect(t.implement).toBe(p.id);
+  }, 20000);
+
   it('leaving the cab mid-field pauses the job; a hired driver can carry it on', () => {
     const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
     step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);

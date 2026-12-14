@@ -79,7 +79,8 @@ export function hitchable(s: GameState, t: Vehicle): Vehicle | undefined {
   let best: Vehicle | undefined, bd = 3.2 * 3.2;
   for (const i of s.vehicles) {
     if ((i.kind !== 'implement' && i.kind !== 'trailer') || i.attachedTo !== undefined) continue;
-    if (s.jobs.some(j => j.implement === i.id && !pausedManual(s, j))) continue;
+    // busy on a hired job, or on another driver's hand job (our own hand job: it's ours to hitch back on)
+    if (s.jobs.some(j => j.implement === i.id && !pausedManual(s, j) && !(j.phase === 'manual' && j.tractor === t.id))) continue;
     const il = MACHINES[i.model].length;
     const front = { x: i.pos.x + i.dir.x * (il / 2 + 0.4), y: i.pos.y + i.dir.y * (il / 2 + 0.4) };
     const dx = front.x - rear.x, dy = front.y - rear.y, d2 = dx * dx + dy * dy;
