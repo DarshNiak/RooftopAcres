@@ -441,8 +441,8 @@ export class VehicleObj {
   near(cam: Vector3, far = 150) {
     const d2 = this.root.position.distanceToSquared(cam);
     if (this.fine && !this.wreckG) this.fine.visible = d2 < far * far;
-    // the people inside: too small to see from far off
-    this.crewFar = d2 > 80 * 80;
+    // the people inside: shown at every normal zoom (the default view is ~210 m away), hidden only zoomed right out
+    this.crewFar = d2 > 450 * 450;
   }
   private crewFar = false;
 
