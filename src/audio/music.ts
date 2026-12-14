@@ -7,6 +7,7 @@
 // each new season. Rests (ambience only) between pieces are shorter while you work.
 import { bus, ctx, midi, noise } from './core';
 import type { Weather } from '../sim/weather';
+import { isDark, SUNRISE, SUNSET } from '../data/daylight';
 
 type Layer = 'pad' | 'bass' | 'pluck' | 'keys' | 'lead' | 'counter' | 'perc' | 'bell';
 type Inst = 'pluck' | 'pad' | 'glock' | 'bass' | 'keys' | 'flute' | 'kick' | 'shaker' | 'bell';
@@ -174,7 +175,8 @@ type Phase = 'dawn' | 'day' | 'golden' | 'night';
 interface Mood { season: number; phase: Phase; rain: boolean; snow: boolean; fog: boolean; working: boolean; driving: boolean; friends: number }
 const mood: Mood = { season: 0, phase: 'day', rain: false, snow: false, fog: false, working: false, driving: false, friends: 1 };
 
-const phaseOf = (minute: number): Phase => (minute < 330 || minute >= 1230 ? 'night' : minute < 450 ? 'dawn' : minute >= 1080 ? 'golden' : 'day');
+// long days, short nights (src/data/daylight.ts): dawn for 1.5 h after sunrise, golden for the last 3 h before sunset
+const phaseOf = (minute: number): Phase => (isDark(minute) ? 'night' : minute < SUNRISE + 90 ? 'dawn' : minute >= SUNSET - 180 ? 'golden' : 'day');
 
 /** How loud each layer should be in this mood (0..1). */
 function mixTarget(l: Layer): number {

@@ -2,6 +2,7 @@
 import {
   BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3, type Scene,
 } from 'three';
+import { SUNRISE, SUNSET, sunElevation } from '../data/daylight';
 
 interface Look { sun: string; sunI: number; sky: string; gnd: string; hemiI: number; top: string; hor: string; fog: string; exp: number }
 const DAY: Look = { sun: '#FFF3DE', sunI: 2.7, sky: '#D6ECFF', gnd: '#86A45C', hemiI: 1.25, top: '#4FA6EA', hor: '#D3ECFA', fog: '#CFE5F3', exp: 1.0 };
@@ -22,12 +23,11 @@ export interface DayState {
 
 /** Light and colours for a minute of the day. */
 export function dayState(minute: number): DayState {
-  // sun up 05:30 → 20:00, highest at 12:45
-  const f = (minute - 330) / 870;
-  const elev = Math.sin(Math.PI * Math.min(1, Math.max(0, f))) * 58 - (f < 0 || f > 1 ? 10 : 0);
-  const e = f < 0 || f > 1 ? -12 : elev; // degrees
+  // long days, short nights (src/data/daylight.ts): the sun rises and sets smoothly, so dusk fades over about an hour
+  const f = (minute - SUNRISE) / (SUNSET - SUNRISE);
+  const e = sunElevation(minute); // degrees
   const az = (-105 + 210 * Math.min(1, Math.max(0, f))) * Math.PI / 180; // east → south → west
-  const dayT = smooth(6, 24, e), duskT = smooth(-7, 4, e);
+  const dayT = smooth(6, 24, e), duskT = smooth(-12, 5, e);
   const pick = (k: keyof Look, out: Color) => {
     mixHex(NIGHT[k] as string, GOLD[k] as string, duskT, out);
     return out.lerp(ca.set(DAY[k] as string), dayT);
@@ -42,7 +42,7 @@ export function dayState(minute: number): DayState {
   return {
     sunDir: sunDir.normalize(), sun: pick('sun', new Color()), sunI: num('sunI'), sky: pick('sky', new Color()), gnd: pick('gnd', new Color()),
     hemiI: num('hemiI'), top: pick('top', new Color()), hor: pick('hor', new Color()), fog: pick('fog', new Color()),
-    night: 1 - smooth(-5, 5, e), exposure: num('exp'),
+    night: 1 - smooth(-10, 4, e), exposure: num('exp'),
     grade: new Color('#FFFFFF').lerp(ca.set('#FFC796'), (1 - dayT) * duskT * 0.55).lerp(cb.set('#8394CC'), 1 - duskT),
   };
 }

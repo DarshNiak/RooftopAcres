@@ -2,6 +2,7 @@
 // rain on rainy days (M14), with fewer birds.
 import { bus, ctx, noiseLoop, out, tone } from './core';
 import { sfx } from './sfx';
+import { isDark } from '../data/daylight';
 
 let wind: GainNode | null = null, crickets: GainNode | null = null, rainG: GainNode | null = null;
 let nextBird = 0, nextOwl = 0, nextCow = 0;
@@ -43,7 +44,7 @@ export function updateAmbience(minute: number, active: boolean, rain = 0) {
   if (!ctx) return;
   if (!wind) start();
   const t = ctx.currentTime;
-  const night = minute < 330 || minute > 1200;
+  const night = isDark(minute);
   const day = minute > 360 && minute < 1140;
   wind!.gain.setTargetAtTime(active ? (night ? 0.5 : 0.8) : 0.0001, t, 1.5);
   crickets!.gain.setTargetAtTime(active && night && rain < 0.3 ? 1 : 0.0001, t, 2);
