@@ -21,7 +21,7 @@ import { expectedYield, pausedManual, planJob } from '../sim/jobs';
 import { daysToReady, GROWTH_PACES, paceOf } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
-import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet } from './sheets';
+import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet, siloSheet } from './sheets';
 import { animalsSheet } from './animals';
 import { productionSheet } from './production';
 import { crewSheet } from './crew';
@@ -299,7 +299,8 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market', arg?: string) {
+    if (which === 'market') { this.panel?.close(); this.openMarket(arg); return; }
     this.act.closeCard();
     this.panel?.close();
     const a = this.sheetActions(), done = () => { this.panel = null; };
@@ -308,6 +309,7 @@ export class Hud {
       : which === 'finance' ? financeSheet(this.state, this.me, a, done)
       : which === 'farm' ? farmSheet(this.state, this.me, a, done)
       : which === 'orders' ? ordersSheet(this.state, a, done)
+      : which === 'silo' ? siloSheet(this.state, a, done)
       : which === 'animals' ? animalsSheet(this.state, this.me, a, done)
       : which === 'album' ? albumSheet(this.state, this.me, a, this.act.album, done)
       : which === 'book' ? bookSheet(this.state, this.me, a, done)

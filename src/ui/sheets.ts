@@ -17,7 +17,8 @@ import { fmt } from '../render/world';
 import { ShopPreview } from '../render/preview3d';
 import { TASK_TEXT, chestReward } from '../sim/daily';
 import { daysToReady } from '../sim/growth';
-import { GOODS } from '../data/goods';
+import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
+import { used } from '../sim/market';
 import { POIS } from '../data/map';
 import { DROP_NAME, SELF_DELIVERY } from '../sim/deliveries';
 
@@ -30,7 +31,7 @@ export interface SheetActions {
   showField(num: number): void;
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
-  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album', arg?: string): void;
+  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market', arg?: string): void;
   sound(name: 'kaching' | 'error' | 'coin'): void;
 }
 
@@ -41,7 +42,9 @@ export class Panel {
   private key = '';
   constructor(private html: () => string, private wire: (el: HTMLElement) => void, private onClose: () => void) {
     this.root.append(this.sheet);
-    this.root.addEventListener('click', e => { if (e.target === this.root) this.close(); });
+    // the click of the tap that opened this sheet lands on its backdrop a moment later: don't let it close it
+    const born = performance.now();
+    this.root.addEventListener('click', e => { if (e.target === this.root && performance.now() - born > 350) this.close(); });
     this.root.addEventListener('pointerdown', e => e.stopPropagation());
     this.refresh(true);
   }
@@ -396,6 +399,30 @@ export function ordersSheet(state: () => GameState, act: SheetActions, onClose =
       panel.close(); act.showPlace(p.rect.x + p.rect.w / 2, p.rect.y + p.rect.h / 2);
     }));
     el.querySelector('[data-shop]')?.addEventListener('click', () => act.open('shop', 'trailer'));
+  }, onClose);
+  return panel;
+}
+
+/** Tap the farmyard silo: every grain we have in it right now, in litres (and what is still in the machines). */
+export function siloSheet(state: () => GameState, act: SheetActions, onClose = () => {}): Panel {
+  const panel: Panel = new Panel(() => {
+    const s = state();
+    const full = used(s, 'silo'), cap = s.capacity.silo;
+    const pct = Math.min(100, cap ? full / cap * 100 : 0);
+    const row = (g: GoodId, l: number, sub: string) => `<button class="good shopitem" data-good="${g}"><span class="dot" style="background:${GOODS[g].colour}"></span>
+      <span class="name">${GOODS[g].name}<small>${sub}</small></span><span></span><span class="price"><b>${fmt(l)} L</b></span></button>`;
+    const inSilo = GOOD_IDS.filter(g => GOODS[g].store === 'silo' && (s.storage[g] ?? 0) >= 1).sort((a, b) => s.storage[b]! - s.storage[a]!);
+    const inBarn = GOOD_IDS.filter(g => GOODS[g].store === 'root' && (s.storage[g] ?? 0) >= 1);
+    const onBoard: Partial<Record<GoodId, number>> = {};
+    for (const v of s.vehicles) if (v.tank?.good && v.tank.litres >= 1 && v.tank.good in GOODS) onBoard[v.tank.good as GoodId] = (onBoard[v.tank.good as GoodId] ?? 0) + v.tank.litres;
+    const moving = (Object.keys(onBoard) as GoodId[]).sort((a, b) => onBoard[b]! - onBoard[a]!);
+    return `${head('🏚️ Farm silo', `${fmt(full)} of ${fmt(cap)} L full · tap a grain to sell it`)}
+      <div class="silo"><span>🏚️ Silo</span><span class="bar"><span style="width:${pct}%"></span></span><b>${fmt(full)} / ${fmt(cap)} L</b></div>
+      <div class="goods">${inSilo.length ? inSilo.map(g => row(g, s.storage[g]!, `${Math.round(s.storage[g]! / (full || 1) * 100)}% of the silo`)).join('') : '<p class="note">The silo is empty — harvest a field, or unload a combine or trailer here 🌾</p>'}</div>
+      ${inBarn.length ? `<h3>🥔 In the barn</h3><div class="goods">${inBarn.map(g => row(g, s.storage[g]!, 'root store')).join('')}</div>` : ''}
+      ${moving.length ? `<h3>🚜 Still in machines</h3><div class="goods">${moving.map(g => row(g, onBoard[g]!, 'in combine tanks and trailers')).join('')}</div>` : ''}`;
+  }, el => {
+    el.querySelectorAll<HTMLElement>('[data-good]').forEach(b => b.addEventListener('click', () => { panel.close(); act.open('market', b.dataset.good); }));
   }, onClose);
   return panel;
 }

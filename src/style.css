@@ -840,3 +840,10 @@ body:not(.portrait) .wgetin { bottom: calc(92px + var(--safe-b)); }
 body:has(.card.open) .walkui, body:has(.panel) .walkui { opacity: 0; pointer-events: none; }
 body:has(.card.open) .walkui *, body:has(.panel) .walkui * { pointer-events: none; }
 body:not(.touch) .wstick, body:not(.touch) .wjump { display: none; }
+/* Load: "which grain?" picker above the drive tools */
+.drive .loadpick { position: absolute; right: calc(80px + var(--safe-r, 0px)); bottom: calc(230px + var(--safe-b, 0px)); z-index: 6; pointer-events: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; min-width: 190px; background: rgba(26,22,19,.92); border: 1px solid var(--glass-line); backdrop-filter: blur(8px); color: var(--ink); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.drive .loadpick p { margin: 0 2px 2px; font-weight: 700; font-size: 14px; }
+.drive .loadpick button { display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border: none; border-radius: 12px; background: rgba(255,244,222,.1); color: var(--ink); font: inherit; touch-action: manipulation; }
+.drive .loadpick button small { grid-column: 2; opacity: .75; font-size: 12px; }
+.drive .loadpick .dot { width: 12px; height: 12px; border-radius: 50%; grid-row: span 2; }
+.drive .loadpick .cancel { display: block; text-align: center; background: none; opacity: .7; }
