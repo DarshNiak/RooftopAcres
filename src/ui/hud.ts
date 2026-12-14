@@ -17,7 +17,8 @@ import { fmt } from '../render/world';
 import { avatar } from './menu';
 import type { Command } from '../sim/commands';
 import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
-import { expectedYield, pausedManual, planJob } from '../sim/jobs';
+import { expectedYield, planJob } from '../sim/jobs';
+import { breakdown, ripeCrop } from '../sim/cells';
 import { daysToReady, GROWTH_PACES, paceOf } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
@@ -123,6 +124,9 @@ const STATE_TEXT: Record<Field['state'], string> = {
   SOWN: 'Sown', GROW1: 'Sprouting', GROW2: 'Growing (leafy)', GROW3: 'Growing (ripening)', READY: 'Ready to harvest ✨',
   GRASS_SHORT: 'Grass (short)', GRASS_MID: 'Grass (growing)', GRASS_READY: 'Grass ready to mow',
 };
+
+/** colour chips for the field card's parts */
+const SWATCH: Partial<Record<Field['state'], string>> = { STUBBLE: '#CDB77E', CULTIVATED: '#8A6A45', PLOUGHED: '#6B4A2E', SOWN: '#8A6A45' };
 
 const esc = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const h = (tag: string, cls = '', html = '') => {
@@ -346,55 +350,24 @@ export class Hud {
     const crop = f.crop && f.crop !== 'grass' ? CROPS[f.crop].name : null;
     const soil = f.soil === 0 ? 'Average soil' : `Soil ${f.soil > 0 ? '+' : ''}${Math.round(f.soil * 100)}%`;
     const job = s.jobs.find(j => j.fieldId === f.id);
-    // a stopped job keeps its progress: carry on by hand or let a hired driver finish the rest
-    const paused = job && pausedManual(s, job) ? job : undefined;
     let actions = '', extra = '';
-    if (job && !paused) {
-      extra = this.jobHtml(job);
-      actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
-    } else if (f.owned || isParcel(s, f)) {
-      let primaryDone = false;
-      const ops: OpKind[] = (['harvest', 'plough', 'cultivate', 'sow', 'fertilise'] as OpKind[]).filter(k => opAllowed(f, k));
-      if (ops[0] === 'harvest') {
+    if (f.owned || isParcel(s, f)) {
+      // the field is worked from the machines (v0.44): the card only says how it is, patch by patch
+      extra = this.fieldStatus(f);
+      if (job) {
+        extra = this.jobHtml(job) + extra;
+        actions = `<button data-follow="${job.tractor}">🎥 Follow</button><button data-cancel="${job.id}">✋ Stop</button>`;
+      } else if (planJob(s, 'harvest', f.id, undefined, undefined, true).ok) {
         // Bill is always there to hire; he is the first choice only while we have no harvester that can do it (§7.5)
         const own = planJob(s, 'harvest', f.id).ok;
-        actions += `<button class="${own ? '' : 'primary'}" data-hire>${f.crop === 'strawberry' ? '🍓 Send the pickers' : '🤝 Hire Bill'}</button>`;
-        primaryDone = !own;
-      }
-      if (paused) {
-        const t = s.vehicles.find(v => v.id === paused.tractor);
-        if (t && !t.drive && !MACHINES[t.model].npc) { actions += `<button class="primary" data-drive="${t.id}">🎮 Hop in</button>`; primaryDone = true; }
-        ops.sort((a, b) => (b === paused.kind ? 1 : 0) - (a === paused.kind ? 1 : 0));
-      }
-      for (const k of ops) {
-        const crop = k === 'sow' ? (paused?.kind === 'sow' ? paused.crop ?? 'wheat' : 'wheat') : undefined;
-        const p = planJob(s, k, f.id, crop);
-        // no machine for it: explain on tap; money problems show in the confirm sheet
-        const why = !p.ok && !p.tractor ? p.error ?? '' : '';
-        const finish = paused && p.resume;
-        actions += `<button class="${!why && !primaryDone ? (primaryDone = true, 'primary') : why ? 'muted' : ''}" data-op="${k}" ${crop ? `data-crop="${crop}"` : ''} ${why ? `data-why="${why}"` : ''}>${finish ? `🧑‍🌾 Auto-finish ${OP_NAME[k].toLowerCase()}` : `${OP_ICON[k]} ${OP_NAME[k]}`}${why ? ' <small>🔒</small>' : ''}</button>`;
-      }
-      if (f.crop && f.state !== 'READY' && !f.state.startsWith('GRASS_READY') && (f.state === 'SOWN' || f.state.startsWith('GROW') || f.state.startsWith('GRASS'))) {
-        const d = daysToReady(s, f), mins = Math.ceil(d * 12 / s.settings.timeSpeed);
-        const who = f.sownBy ? ` · sown by ${f.sownBy === this.me ? 'you' : f.sownBy}, Day ${f.sownDay}` : '';
-        const crop = f.crop !== 'grass' && !f.state.startsWith('GRASS') ? ` · ≈ ${fmt(Math.round(expectedYield(f)))} L to harvest${f.fertilised ? ' (🧪 fertilised +30%)' : ''}` : '';
-        extra = `<div class="jobprog grow"><p>🌱 ${Math.floor(f.growth * 100)}% grown · ready in ~${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'}${crop}${who}${f.perfect ? ' · ✨' : ''}</p><span class="bar"><span style="width:${Math.floor(f.growth * 100)}%"></span></span></div>`;
-      } else if (f.state === 'READY') {
-        const y = Math.round(expectedYield(f));
-        extra = `<p class="note">✨ Ripe! About ${fmt(y)} L of ${CROPS[f.crop ?? 'wheat'].name.toLowerCase()}${f.perfect ? ' · Perfect Yield +10%' : ''}.</p>`;
-      } else if (f.state === 'STUBBLE' && f.harvest) {
-        const hv = f.harvest;
-        extra = `<p class="note">🌾 Last harvest: ${fmt(hv.litres)} L ${CROPS[hv.crop].name.toLowerCase()} on Day ${hv.day}${hv.perfect ? ' · ✨ Perfect' : ''}</p>`;
-      } else if (f.lastWorkedBy && (f.state === 'PLOUGHED' || f.state === 'CULTIVATED')) {
-        extra = `<p class="note">${f.state === 'PLOUGHED' ? 'Ploughed' : 'Cultivated'} by ${f.lastWorkedBy === this.me ? 'you' : f.lastWorkedBy}${f.perfect ? ' · ✨ Perfect' : ''}</p>`;
+        const berry = (f.cells ? ripeCrop(f).crop : f.crop) === 'strawberry';
+        actions += `<button class="${own ? '' : 'primary'}" data-hire>${berry ? '🍓 Send the pickers' : '🤝 Hire Bill'}</button>`;
       }
       if (isParcel(s, f) && s.team) {
         const t = s.team, live = teamLive(s);
         extra = `<p class="note teamnote">🤝 Lent by the neighbours for <b>${TEAM_NAME[t.kind].name}</b> — the co-op pays fuel and seed. ${t.prep.length ? `${t.prep.map(k => OP_NAME[k]).join(', ')} any time (prep counts for you); ` : ''}${t.finale ? `${OP_NAME[t.finale].toLowerCase()} ${live ? '<b>now — the team is here!</b>' : `together Thu–Sun with ${quorum(s)} farmers online`}` : ''}.</p>` + extra;
         actions += `<button data-team>🏆 Team job</button>`;
       }
-      if (paused) extra = this.jobHtml(paused) + `<p class="note">The work so far is kept. Hop in to carry on, or send a hired driver for the rest — you only pay the driver.</p>`;
-      if (!actions) actions = `<button disabled>Nothing to do here yet</button>`;
     } else {
       actions = `<button class="primary" data-buyfield="${f.id}">Buy for <i class="coin"></i>${fmt(f.price)}</button>`;
     }
@@ -404,7 +377,7 @@ export class Hud {
         <div><h2>Field ${f.num}</h2><p class="sub">${f.rect.w} × ${f.rect.h} m · ${ha.toFixed(2)} ha · ${soil}</p></div>
         <button class="icon-btn close" aria-label="Close">✕</button>
       </div>
-      <p class="state">${f.owned ? '🏡 Ours' : '🧑‍🌾 Neighbour’s field'} · ${STATE_TEXT[f.state]}${crop ? ' · ' + crop : ''}</p>
+      <p class="state">${f.owned ? '🏡 Ours' : '🧑‍🌾 Neighbour’s field'} · ${f.cells && breakdown(f).length > 1 ? 'Worked in parts' : STATE_TEXT[f.state] + (crop ? ' · ' + crop : '')}</p>
       ${extra}
       ${(s.presence?.notes ?? []).filter(n => !n.done && n.field === f.num).map(n => `<p class="note fieldnote">📌 ${who(n.by, this.me, true)}: “${esc(n.text)}”${n.claimedBy ? ` <small>· ${who(n.claimedBy, this.me)} is on it</small>` : ''}</p>`).join('')}
       <div class="actions">${actions}${f.owned ? '<button data-fnote>📌 Note</button>' : ''}</div>`;
@@ -427,6 +400,34 @@ export class Hud {
       this.showField(this.state().fields.find(x => x.id === f.id) ?? null);
     });
     this.card.classList.add('open');
+  }
+
+  /** What the field is like now, patch by patch: each part's state and share, what grows and when it's ready, the grain to come. */
+  private fieldStatus(f: Field): string {
+    const s = this.state();
+    const area = f.rect.w * f.rect.h;
+    const NAME: Partial<Record<Field['state'], string>> = { STUBBLE: '🌾 Stubble', CULTIVATED: '🟫 Cultivated', PLOUGHED: '🟤 Ploughed' };
+    const parts = breakdown(f);
+    const rows = parts.map(b => {
+      const m2 = Math.round(b.share * area);
+      const name = NAME[b.state] ?? `${b.state === 'READY' ? '✨' : b.state.startsWith('GRASS') ? '🌿' : '🌱'} ${b.crop && b.crop !== 'grass' ? CROPS[b.crop].name : 'Grass'} · ${STATE_TEXT[b.state].split(' — ')[0].replace(' ✨', '').toLowerCase()}`;
+      return `<li><span class="sw" style="background:${SWATCH[b.state] ?? (b.crop ? CROPS[b.crop].colour : '#8FCB62')}"></span><b>${name}</b><small>${Math.round(b.share * 100)}% · ${fmt(m2)} m²${b.fert >= 0.5 ? ' · 🧪' : ''}</small></li>`;
+    }).join('');
+    // each crop sown: how far along, when it's ready
+    const plants = (f.cells ? (f.plants ?? []).filter((p): p is NonNullable<typeof p> => !!p && p.n > 0) : f.crop && f.state !== 'STUBBLE' && f.state !== 'CULTIVATED' && f.state !== 'PLOUGHED'
+      ? [{ crop: f.crop, growth: f.growth, day: f.sownDay ?? 0, by: f.sownBy, inSeason: f.inSeason, n: 1 }] : []);
+    const grow = plants.map(p => {
+      const pct = Math.floor(p.growth * 100), name = p.crop === 'grass' ? 'Grass' : CROPS[p.crop].name;
+      if (p.growth >= 1) return `<p class="note">✨ ${name} is ripe${p.crop === 'grass' ? '' : ' — drive a harvester over it'}.</p>`;
+      const d = daysToReady(s, { ...f, crop: p.crop, growth: p.growth }), mins = Math.ceil(d * 12 / s.settings.timeSpeed);
+      const who = p.by ? ` · sown by ${p.by === this.me ? 'you' : p.by}, Day ${p.day}` : '';
+      return `<div class="jobprog grow"><p>🌱 ${name} ${pct}% grown · ready in ~${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'}${who}</p><span class="bar"><span style="width:${pct}%"></span></span></div>`;
+    }).join('');
+    const litres = Math.round(expectedYield(f));
+    const grain = litres > 0 ? `<p class="note">🌾 About ${fmt(litres)} L of grain to come${f.perfect ? ' · ✨ Perfect +10%' : ''}.</p>` : '';
+    const last = f.harvest && (!f.crop || f.state === 'STUBBLE') ? `<p class="note">🌾 Last harvest: ${fmt(f.harvest.litres)} L ${CROPS[f.harvest.crop].name.toLowerCase()} on Day ${f.harvest.day}${f.harvest.perfect ? ' · ✨ Perfect' : ''}</p>` : '';
+    const how = `<p class="note how">🚜 Hitch a tool, drive onto the field and lower it — it works the ground under it, patch by patch. In the cab, 🧑‍🌾 Auto hands the rest to a hired driver.</p>`;
+    return `<ul class="parts">${rows}</ul>${grow}${grain}${last}${how}`;
   }
 
   /** Job confirm sheet (§7.3): machines, ETA, cost, result, Go. */
@@ -509,11 +510,11 @@ export class Hud {
     const cab = v.kind === 'tractor' || v.kind === 'harvester' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
     const rideable = cab && cab.drive && cab.drive.by !== this.me && !cab.rider && (s.online ?? []).includes(this.me) ? cab.id : 0;
     const drivable = cab && !MACHINES[cab.model].npc && (!cab.drive || cab.drive.by === this.me) ? cab.id : 0;
-    // hand it to a hired driver: a parked machine with a field tool on a field, or a paused hand job (M8.7)
+    // hand it to a hired driver: a parked machine with a field tool on a field does the rest of it (M8.7, v0.44)
     const cabJob = cab ? s.jobs.find(j => j.tractor === cab.id) : undefined;
     const cabTool = cab && !MACHINES[cab.model].npc ? toolOf(s, cab) : undefined;
     const onField = !!cabTool && s.fields.some(f => inRect(cabTool.pos.x, cabTool.pos.y, f.rect) || inRect(cab!.pos.x, cab!.pos.y, f.rect));
-    const autoable = cab && !cab.drive && !cab.errand && cabTool && MACHINES[cabTool.model].tool !== 'trailer' && ((cabJob && cabJob.phase === 'manual') || (!cabJob && onField)) ? cab.id : 0;
+    const autoable = cab && !cab.drive && !cab.errand && cabTool && MACHINES[cabTool.model].tool !== 'trailer' && !cabJob && onField ? cab.id : 0;
     // fetch a tool (M8.7): a free implement asks the nearest free tractor to come and hitch it; a tractor lists the free tools
     let fetchHtml = '';
     if (!m.npc && !v.drive && !v.errand && !job) {
@@ -543,7 +544,7 @@ export class Hud {
         return `<div class="jobprog"><p>${what} — ${fmt(Math.round(l))} / ${fmt(cap)} L</p><span class="bar"><span style="width:${Math.min(100, (l / cap) * 100)}%"></span></span></div>`;
       })()}
       ${cab?.mud?.stuck ? `<p class="note">🪢 <b>Stuck in a mud hole.</b> It won’t come out on its own: bring another tractor and tow it out — or a neighbour will pull it out for ${fmt(TOW_FEE)} coins.</p><p class="sellrow"><button data-calltow="${cab.id}">📞 Call a neighbour · ${fmt(TOW_FEE)}</button></p>` : ''}
-      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${(job && job.phase !== 'manual') || v.errand ? 'Take it manual' : 'Drive'}</button>` : ''}${autoable ? `<button data-auto="${autoable}">🧑‍🌾 ${job?.phase === 'manual' ? 'Resume auto' : 'Auto-work this field'}</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job && job.phase !== 'manual' ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}${v.errand ? `<button data-stoperr="${v.id}">✋ Stop</button>` : ''}</div>
+      <div class="actions">${drivable ? `<button class="primary" data-drive="${drivable}">🎮 ${job || v.errand ? 'Take it manual' : 'Drive'}</button>` : ''}${autoable ? `<button data-auto="${autoable}">🧑‍🌾 Auto-work this field</button>` : ''}${rideable ? `<button class="primary" data-ride="${rideable}">🧑‍🤝‍🧑 Ride along</button>` : ''}<button class="${drivable ? '' : 'primary'}" data-follow="${job ? job.tractor : v.attachedTo ?? v.id}">🎥 Follow</button>${job ? `<button data-cancel="${job.id}">✋ Stop</button>` : ''}${v.errand ? `<button data-stoperr="${v.id}">✋ Stop</button>` : ''}</div>
       ${fetchHtml}
       ${!m.npc && !job && !v.drive ? `<p class="sellrow"><button class="linkish" data-sellm="${v.id}">Sell to the dealer for <i class="coin"></i>${fmt(resale(v.model))}</button></p>` : ''}`;
     this.wireCard();

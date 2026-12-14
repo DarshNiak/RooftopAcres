@@ -10,7 +10,7 @@ const ME = 'yumpri';
 function setup(hitched = true) {
   const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
   const f = s.fields.find(f => f.num === 1)!;
-  Object.assign(f, { state: 'STUBBLE', crop: null, growth: 0 });
+  Object.assign(f, { cells: undefined, state: 'STUBBLE', crop: null, growth: 0 });
   const t = s.vehicles.find(v => v.model === 't_rusty')!, p = s.vehicles.find(v => v.model === 'p_small')!;
   step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
   // in the middle of Field 1, facing along it

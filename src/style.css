@@ -72,6 +72,11 @@ i.coin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; ver
 .jobchip .bar, .jobprog .bar { grid-column: 1 / 3; height: 5px; border-radius: 3px; background: #E6D6B8; overflow: hidden; display: block; }
 .jobchip .bar span, .jobprog .bar span { display: block; height: 100%; background: var(--green); border-radius: 3px; transition: width 300ms; }
 .jobprog { margin: 6px 0 10px; } .jobprog p { margin: 0 0 6px; font-weight: 700; font-size: 14px; } .jobprog .bar { height: 8px; }
+.card ul.parts { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; }
+.card ul.parts li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.card ul.parts li small { margin-left: auto; color: var(--muted, #7a6a55); white-space: nowrap; }
+.card ul.parts .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.card .note.how { font-size: 12.5px; opacity: .85; }
 .card .note { margin: -4px 0 10px; font-size: 13px; opacity: 0.85; }
 .card .err { color: #C0392B; font-weight: 700; font-size: 13px; margin: 0 0 8px; }
 .card .actions button.muted { opacity: 0.55; }

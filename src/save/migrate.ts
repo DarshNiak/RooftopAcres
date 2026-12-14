@@ -6,6 +6,8 @@ import { refillOrders } from '../sim/deliveries';
 import { MILESTONES, emptyStats } from '../data/milestones';
 import { MACHINES, newTank } from '../data/machines';
 import { freeSpot } from '../sim/economy';
+import { ensureCells, summarize, workCell } from '../sim/cells';
+import type { Field, Job } from '../sim/state';
 
 const STEPS: Record<number, (s: any) => void> = {
   // v1 (M0 + careers) → v2 (M1/M2): vehicles & jobs, per-field flags already present
@@ -81,6 +83,7 @@ const STEPS: Record<number, (s: any) => void> = {
     s.market.history.strawberry ??= Array.from({ length: 24 }, () => 3200);
   },
   // v13 → v14: grain volume — seed / fertiliser hoppers start full, and every farm owns a combine
+  14: cellsStep,
   13: s => {
     for (const v of s.vehicles) if (!v.tank && MACHINES[v.model]?.hopper) v.tank = newTank(v.model);
     if (!s.vehicles.some((v: any) => v.kind === 'harvester' && !MACHINES[v.model]?.npc)) {
@@ -92,6 +95,34 @@ const STEPS: Record<number, (s: any) => void> = {
     }
   },
 };
+
+/** v14 → v15: fields are worked patch by patch (sim/cells.ts). Our fields get their cells from their
+ *  state; what a job had already covered takes that job's result; hand jobs (no longer a thing) end. */
+function cellsStep(s: any) {
+  const RESULT: Record<string, string> = { plough: 'PLOUGHED', cultivate: 'CULTIVATED', harvest: 'STUBBLE' };
+  for (const f of s.fields as Field[]) {
+    if (!f.owned && !(s.jobs ?? []).some((j: Job) => j.fieldId === f.id)) continue;
+    ensureCells(f);
+    const job = (s.jobs ?? []).find((j: Job) => j.fieldId === f.id) as Job | undefined;
+    if (!job || job.covered <= 0 || job.mask.length !== f.cells!.length) continue;
+    // the covered part already looks done (and a harvest's grain is already in the tank): make it so
+    const covered: number[] = [];
+    for (let i = 0; i < job.mask.length; i++) if (job.mask[i]) covered.push(i);
+    const cells = f.cells!;
+    if (job.kind === 'sow') { for (const i of covered) workCell(s, f, i, 'sow', job.crop ?? 'wheat', job.startedBy); }
+    else if (job.kind === 'fertilise') { for (const i of covered) workCell(s, f, i, 'fertilise', undefined); }
+    else if (RESULT[job.kind]) {
+      for (const i of covered) {
+        const c = cells[i], p = (c >> 4) - 1;
+        if (p >= 0 && f.plants?.[p]) f.plants[p]!.n--;
+        cells[i] = job.kind === 'plough' ? 2 | 8 : job.kind === 'cultivate' ? 1 : 0;
+      }
+    }
+    summarize(f);
+  }
+  // hand jobs left paused: their work is in the cells now; hired jobs carry on, skipping what's done
+  s.jobs = (s.jobs ?? []).filter((j: Job) => j.phase !== 'manual');
+}
 
 export function migrate(state: any): GameState {
   let v = state.formatVersion ?? 1;

@@ -50,14 +50,14 @@ describe('hired hands (M11)', () => {
     const s = farm(); const f = owned(s);
     run(s, { type: 'hireWorker' });
     run(s, { type: 'addRoutine', worker: crewOf(s)[0].id, rule: { kind: 'field', field: f.id, crop: 'wheat' } });
-    f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
+    f.cells = undefined; f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
     expect(tickWorkers(s)).toBe(1);
     expect(s.jobs.some(j => j.fieldId === f.id && j.kind === 'harvest')).toBe(true);
     expect(tickWorkers(s)).toBe(0);                          // busy on that job
     for (let i = 0; i < 20000 && f.state !== 'STUBBLE'; i++) step(s);
     expect(f.state).toBe('STUBBLE');
-    for (let i = 0; i < 20000 && f.state !== 'SOWN'; i++) step(s);
-    expect(f.state).toBe('SOWN');                            // plough/cultivate, then sow, no one touched anything
+    for (let i = 0; i < 20000 && !/^(SOWN|GROW1)$/.test(f.state); i++) step(s);
+    expect(f.state).toMatch(/^(SOWN|GROW1)$/);                            // plough/cultivate, then sow, no one touched anything
     expect(s.crew!.done).toBeGreaterThanOrEqual(3);
     expect(s.milestones!.some(m => m.id === 'first_routine')).toBe(true);
   });
@@ -89,7 +89,7 @@ describe('hired hands (M11)', () => {
   it('hands keep working while the farm is closed, and wages are charged', () => {
     const s = farm(); const f = owned(s); run(s, { type: 'hireWorker' });
     run(s, { type: 'addRoutine', worker: crewOf(s)[0].id, rule: { kind: 'field', field: f.id, crop: 'wheat' } });
-    f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
+    f.cells = undefined; f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
     const m0 = s.money;
     expect(catchUp(s, ME, 3_600_000)).toBeNull();
     expect(f.state === 'SOWN' || f.state.startsWith('GROW')).toBe(true);
@@ -100,7 +100,7 @@ describe('hired hands (M11)', () => {
     const mk = () => {
       const s = farm(); const f = owned(s); run(s, { type: 'hireWorker' });
       run(s, { type: 'addRoutine', worker: crewOf(s)[0].id, rule: { kind: 'field', field: f.id, crop: 'wheat' } });
-      f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
+      f.cells = undefined; f.state = 'READY'; f.crop = 'wheat'; f.growth = 1;
       for (let i = 0; i < 3000; i++) step(s);
       return hashState(s);
     };

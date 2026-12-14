@@ -4,28 +4,28 @@
 // that swing on the hitch and stop at the drawbar — plus field work done by hand.
 // Deterministic: + - * / sqrt only (rotSmall for turning).
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
-import { MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, pivotOffset, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
+import { MACHINES, OFFROAD_FACTOR, pivotOffset, sowTool, turnRadius, type OpKind, type ToolType } from '../data/machines';
 import { CELL, inRect, onRoad } from '../data/map';
-import { isGood } from '../data/goods';
+import { type GoodId } from '../data/goods';
 import { emit } from './events';
-import { book } from './economy';
 import { dailyProgress } from './daily';
-import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
+import { rectCells, workStrip } from './fields';
+import { cellAllows, cellState, ensureCells, plantOf } from './cells';
+import { fieldFinished, workCells } from './fieldwork';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
 import { GEARS, LOW_LOADED, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
 import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
-import { credit, expectedYield, park, pausedManual, planJob, startJob, stopErrand } from './jobs';
+import { park, planJob, startJob, stopErrand } from './jobs';
 import { pipeFlow, useHopper } from './grain';
 import { mudDrag, mudStep, towLimit, towStep } from './mud';
 import { store } from './market';
 import { isParcel, parcelRule, workable } from './team';
 import { addXp, fieldOpXp } from './progression';
 import { noteStat } from './milestones';
-import { rand } from './rng';
 import { attach, byId, detach, pullImplement } from './vehicles';
-import type { Field, FarmerId, GameState, Gear, Job, Vehicle } from './state';
+import type { Field, FarmerId, GameState, Gear, Vehicle } from './state';
 
 const sq = (n: number) => n * n;
 
@@ -39,7 +39,7 @@ export const HAND_PERFECT_SWEEP = 1.35;
 const HAND_WORK_SPEED = 1.2;
 const REVERSE_MAX = 3.2;
 
-const TOOL_OP: Partial<Record<ToolType, OpKind>> = { plough: 'plough', cultivator: 'cultivate', seeder: 'sow', spreader: 'fertilise', harvester: 'harvest' };
+export const TOOL_OP: Partial<Record<ToolType, OpKind>> = { plough: 'plough', cultivator: 'cultivate', seeder: 'sow', planter: 'sow', spreader: 'fertilise', harvester: 'harvest' };
 /** Tools that need power (PTO / header drive) switched on to work. */
 export function needsPower(tool: ToolType | undefined): boolean {
   return tool === 'seeder' || tool === 'harvester' || tool === 'spreader' || tool === 'mower' || tool === 'baler' || tool === 'forage' || tool === 'planter';
@@ -79,8 +79,7 @@ export function hitchable(s: GameState, t: Vehicle): Vehicle | undefined {
   let best: Vehicle | undefined, bd = 3.2 * 3.2;
   for (const i of s.vehicles) {
     if ((i.kind !== 'implement' && i.kind !== 'trailer') || i.attachedTo !== undefined) continue;
-    // busy on a hired job, or on another driver's hand job (our own hand job: it's ours to hitch back on)
-    if (s.jobs.some(j => j.implement === i.id && !pausedManual(s, j) && !(j.phase === 'manual' && j.tractor === t.id))) continue;
+    if (s.jobs.some(j => j.implement === i.id)) continue; // a hired driver has it
     const il = MACHINES[i.model].length;
     const front = { x: i.pos.x + i.dir.x * (il / 2 + 0.4), y: i.pos.y + i.dir.y * (il / 2 + 0.4) };
     const dx = front.x - rear.x, dy = front.y - rear.y, d2 = dx * dx + dy * dy;
@@ -101,19 +100,14 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   if (v.wreck) return 'It’s in bits — walk up to it and repair it 🔧';
   if (v.engineOut) return 'Its engine is lying in the grass — walk up to it and fix it 🔧';
   for (const o of s.vehicles) { if (o !== v && o.drive?.by === by) leaveCab(s, o); if (o.rider === by) o.rider = undefined; }
-  // taking over from the hired driver: work in progress becomes yours, the rest is called off
-  const job = s.jobs.find(j => (j.tractor === v.id || j.implement === v.id) && !pausedManual(s, j));
+  // taking over from the hired driver: what they did stays done (it's in the field's cells); you carry on
+  const job = s.jobs.find(j => j.tractor === v.id || j.implement === v.id);
   if (job) {
-    if (!job.contractor && (job.phase === 'work' || (job.covered > 0 && !job.finished && job.phase !== 'exit'))) {
-      job.phase = 'manual'; job.swept = job.covered; job.by = by; job.work = []; job.resume = undefined;
-      const t = toolOf(s, v);
-      if (t) t.on = true;
-    } else {
-      // never lose grain on board (cancelJob stores it)
-      const t = byId(s, job.tractor);
-      if (t?.tank?.good && t.tank.litres > 0 && job.phase !== 'work') { store(s, t.tank.good, t.tank.litres, job.startedBy); t.tank.litres = 0; }
-      s.jobs.splice(s.jobs.indexOf(job), 1);
-    }
+    const t = byId(s, job.tractor);
+    // grain on board stays with you while you're cutting; otherwise it goes to the silo (never lost)
+    if (t?.tank?.good && t.tank.litres > 0 && job.phase !== 'work') { store(s, t.tank.good, t.tank.litres, job.startedBy); t.tank.litres = 0; }
+    if (job.phase === 'work') { const tool = toolOf(s, v); if (tool) tool.on = true; }
+    s.jobs.splice(s.jobs.indexOf(job), 1);
   }
   if (v.errand) stopErrand(s, v.id);
   v.path = []; v.pathIdx = 0;
@@ -131,8 +125,8 @@ export function emptyCabs(s: GameState) {
   for (const v of s.vehicles) if (v.drive) leaveCab(s, v);
   for (const v of s.vehicles) {
     v.rider = undefined;
-    // a hired driver's job keeps the name of who started it; a hand job left half done (paused) does not
-    if (v.user && !v.errand && !s.jobs.some(j => (j.tractor === v.id || j.implement === v.id) && j.phase !== 'manual')) { v.lastDriver = v.user; v.user = undefined; }
+    // a hired driver's job keeps the name of who started it
+    if (v.user && !v.errand && !s.jobs.some(j => j.tractor === v.id || j.implement === v.id)) { v.lastDriver = v.user; v.user = undefined; }
   }
 }
 function leaveCab(s: GameState, v: Vehicle) {
@@ -167,17 +161,15 @@ export function autoDrive(s: GameState, by: FarmerId, id: number): string | null
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
   if (v.errand) return 'It’s fetching a tool';
   if (v.mud?.stuck) return 'It’s stuck in the mud — tow it out first';
-  const running = s.jobs.find(j => j.tractor === v.id && j.phase !== 'manual');
-  if (running) return 'A hired driver already has it';
+  if (s.jobs.some(j => j.tractor === v.id)) return 'A hired driver already has it';
   const t = toolOf(s, v);
   if (!t) return v.implement !== undefined ? 'Trailers have no field work' : 'Hitch a tool first';
   const tool = MACHINES[t.model].tool;
-  const own = s.jobs.find(j => j.phase === 'manual' && j.tractor === v.id);
-  const f = own ? s.fields.find(f => f.id === own.fieldId) : s.fields.find(f => inRect(t.pos.x, t.pos.y, f.rect) || inRect(v.pos.x, v.pos.y, f.rect));
+  const f = s.fields.find(f => inRect(t.pos.x, t.pos.y, f.rect) || inRect(v.pos.x, v.pos.y, f.rect));
   if (!f) return 'Drive onto a field first';
-  const kind = own?.kind ?? (tool ? TOOL_OP[tool] ?? (tool === 'planter' ? 'sow' : undefined) : undefined);
+  const kind = tool ? TOOL_OP[tool] ?? (tool === 'planter' ? 'sow' : undefined) : undefined;
   if (!kind) return 'This tool has no field work';
-  const crop = kind === 'sow' ? own?.crop ?? t.seed ?? 'wheat' : undefined;
+  const crop = kind === 'sow' ? t.seed ?? (tool === 'planter' ? 'potato' : 'wheat') : undefined;
   // check first with the cab empty (a hand-driven tractor counts as busy for the planner)
   const d = v.drive;
   v.drive = undefined;
@@ -254,8 +246,6 @@ export function hitchToggle(s: GameState, by: FarmerId, id: number): string | nu
   const i = hitchable(s, v);
   if (!i) return 'Back up to an implement to hitch it';
   if ((MACHINES[v.model].hp ?? 0) < (MACHINES[i.model].hpNeeded ?? 0)) return `Needs ${MACHINES[i.model].hpNeeded} hp`;
-  // a hand job left paused on this implement moves to this tractor
-  for (const j of s.jobs) if (j.implement === i.id && pausedManual(s, j)) j.tractor = v.id;
   attach(s, v, i);
   i.lowered = false;
   emit({ k: 'hitch', tractor: v.id, implement: i.id });
@@ -494,25 +484,16 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
   const by = v.drive!.by;
   const hint = (text: string) => { if (hinted.get(v.id) !== f.id) { hinted.set(v.id, f.id); emit({ k: 'error', by, text }); } };
   if (!powered) { hint(`Switch the ${def.tool === 'harvester' ? 'header' : def.tool} on ⚙`); return; }
-  let job = s.jobs.find(j => j.fieldId === f.id);
-  if (job && !(job.phase === 'manual' && job.kind === kind && (job.tractor === v.id || pausedManual(s, job)) && (kind !== 'sow' || job.crop === (t.seed ?? 'wheat')))) {
-    if (!pausedManual(s, job)) { hint('Someone is already working this field'); return; }
-    s.jobs.splice(s.jobs.indexOf(job), 1); // a paused job of another kind is dropped
-    job = undefined;
-  }
-  if (!job) {
-    const made = startHandJob(s, v, t, f, kind, by);
-    if (typeof made === 'string') { hint(made); return; }
-    job = made;
-  }
-  job.tractor = v.id; job.implement = t.id;
-  // the last strip brings in the rest of the field at once: it has to fit in the tank too
-  const rest = kind === 'harvest' && job.covered >= job.total * HAND_DONE ? job.yieldL! - job.got! : 0;
-  if (kind === 'harvest' && t.tank && t.tank.litres + (rest > 0 ? rest : 1) > (def.tank ?? Infinity)) {
-    if (!job.full) { job.full = true; emit({ k: 'full', vehicle: v.id }); }
+  if (!workable(s, f)) { hint('We don’t own this field yet'); return; }
+  const team = parcelRule(s, f, kind, false);
+  if (team) { hint(team); return; }
+  const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? (def.tool === 'planter' ? 'potato' : 'wheat')) : undefined;
+  if (kind === 'harvest' && f.cells === undefined && isBerry(f.crop)) { hint('Strawberries are picked by the crew — send them from the field card'); return; }
+  ensureCells(f);
+  if (kind === 'harvest' && t.tank && t.tank.litres + 1 > (def.tank ?? Infinity)) {
+    if (!fullShown.has(t.id)) { fullShown.add(t.id); emit({ k: 'full', vehicle: v.id }); }
     return;
   }
-  job.full = false;
   if (!useHopper(t, 0)) {
     if (hintedEmpty.get(t.id) !== s.tick - 1) emitEmpty(s, v, t, by);
     hintedEmpty.set(t.id, s.tick);
@@ -520,72 +501,63 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
   }
   const width = def.width! * 1.1;
   const strip = workStrip(t, def, v.speed, dt);
-  const cells = markRect(f, job, strip.c, t.dir, width, strip.depth);
-  // area driven with the tool down, in cells (overlaps count again): clean lines → Perfect
-  job.swept = (job.swept ?? 0) + (width / 1.1) * (v.speed < 0 ? -v.speed : v.speed) * dt / (CELL * CELL);
-  if (cells.length) {
-    useHopper(t, cells.length);
-    emit({ k: 'cells', fieldId: f.id, cells });
-    // grain comes in as the field is cut, but never more than the tank holds (the rest waits in the field)
-    if (kind === 'harvest') credit(job, t, Math.min(Math.floor((job.yieldL! * job.covered) / job.total) - job.got!, Math.floor((def.tank ?? Infinity) - t.tank!.litres)));
+  const idxs = rectCells(f, strip.c, t.dir, width, strip.depth);
+  // area driven with the tool down (overlaps count again): clean lines → Perfect
+  if (!f.sweep || f.sweep.kind !== kind) f.sweep = { kind, by, swept: 0 };
+  f.sweep.swept += (width / 1.1) * (v.speed < 0 ? -v.speed : v.speed) * dt / (CELL * CELL);
+  const root = !!def.roots;
+  const r = workCells(s, f, kind === 'harvest' ? idxs.filter(i => rootOk(f, i, root)) : idxs, kind, {
+    by, pay: !isParcel(s, f), xp: HAND_XP, crop, harvester: kind === 'harvest' ? t : undefined, cap: kind === 'harvest' ? def.tank ?? Infinity : undefined,
+  });
+  if (r.full && !fullShown.has(t.id)) { fullShown.add(t.id); emit({ k: 'full', vehicle: v.id }); }
+  if (!r.full && kind === 'harvest' && t.tank && t.tank.litres + 1 <= (def.tank ?? Infinity)) fullShown.delete(t.id);
+  if (r.n) {
+    useHopper(t, r.n);
+    emit({ k: 'cells', fieldId: f.id, cells: r.worked });
+    if (kind === 'harvest') {
+      const h = f.harvest && f.harvest.day === s.clock.day && f.harvest.crop === t.tank?.good ? f.harvest : undefined;
+      if (h) h.litres += r.litres;
+      else if (t.tank?.good) f.harvest = { crop: t.tank.good as CropId, litres: r.litres, by, day: s.clock.day, perfect: false };
+    }
+    if (fieldFinished(f, kind)) finishHand(s, kind, v, t, f, by);
+  } else if (!idxs.some(i => cellAllows(f, f.cells![i], kind, kind === 'sow' ? crop : undefined))) {
+    // nothing here for this tool: say why once per field
+    const st = f.cells![idxs[0] ?? 0];
+    if (st !== undefined) hint(kind === 'harvest' && !r.full ? 'Nothing ripe to cut here' : `Can’t ${kind} ${cellState(f, st).toLowerCase().replace('_', ' ')} ground`);
   }
-  if (job.covered >= job.total * HAND_DONE) finishHand(s, job, v, t, f);
 }
 
-function startHandJob(s: GameState, v: Vehicle, t: Vehicle, f: Field, kind: OpKind, by: FarmerId): Job | string {
-  if (!workable(s, f)) return 'We don’t own this field yet';
-  if (!opAllowed(f, kind)) return `Can’t ${kind} a field that is ${f.state.toLowerCase().replace('_', ' ')}`;
-  const team = parcelRule(s, f, kind, false);
-  if (team) return team;
-  const crop: CropId | undefined = kind === 'sow' ? (t.seed ?? (MACHINES[t.model].tool === 'planter' ? 'potato' : 'wheat')) : undefined;
-  const area = f.rect.w * f.rect.h;
-  // the co-op pays fuel and seed on its own fields (team jobs)
-  const cost = isParcel(s, f) ? 0 : Math.round(area * OP_RUN_COST[kind]) + (crop ? Math.round(area * CROPS[crop].seedCost) : 0);
-  if (s.money < cost) return `Needs ${cost} coins`;
-  if ((kind === 'sow' ? sowTool(crop) : OP_TOOL[kind]) !== MACHINES[t.model].tool) return 'Wrong tool';
-  if (kind === 'harvest' && isBerry(f.crop)) return 'Strawberries are picked by the crew — send them from the field card';
-  if (kind === 'harvest' && !!MACHINES[t.model].roots !== isRoot(f.crop)) return isRoot(f.crop) ? 'Roots need a root harvester' : 'A root harvester only lifts potatoes and beet';
-  const { cols, rows } = gridSize(f);
-  const job: Job = {
-    id: s.nextId++, kind, fieldId: f.id, crop, tractor: v.id, implement: t.id, by, startedBy: by,
-    phase: 'manual', mask: new Array(cols * rows).fill(0), covered: 0, total: cols * rows,
-    cost, startedTick: s.tick, work: [], swept: 0,
-  };
-  if (kind === 'harvest') {
-    job.yieldL = Math.round(expectedYield(f) * (0.95 + rand(s) * 0.1));
-    job.got = 0;
-    t.tank = { good: isGood(f.crop) ? f.crop : undefined, litres: t.tank?.litres ?? 0 };
-    if (t.tank.litres > 0 && t.tank.good !== f.crop) return 'Empty the tank at the silo first';
-  }
-  s.money -= cost;
-  book(s, 'work', -cost);
-  s.jobs.push(job);
-  emit({ k: 'jobStart', jobId: job.id, fieldId: f.id, tractor: v.id });
-  return job;
+/** A root harvester lifts only roots, a combine only the rest. */
+function rootOk(f: Field, i: number, root: boolean): boolean {
+  const p = f.plants?.[plantOf(f.cells![i])];
+  return !p || isRoot(p.crop) === root;
 }
+/** Tank-full notice shown (until there's room again). */
+const fullShown = new Set<number>();
 
-function finishHand(s: GameState, job: Job, v: Vehicle, t: Vehicle, f: Field) {
-  const perfect = (job.swept ?? 0) <= job.total * HAND_PERFECT_SWEEP;
+/** The whole field is done by hand: XP and the Perfect check, the day's tasks, the farm's history. */
+function finishHand(s: GameState, kind: OpKind, v: Vehicle, t: Vehicle, f: Field, by: FarmerId) {
   const area = f.rect.w * f.rect.h;
-  if (job.kind === 'harvest') {
-    credit(job, t, job.yieldL! - job.got!); // sweep-fill: the whole field's grain
-    f.harvest = { crop: f.crop!, litres: job.yieldL!, by: job.startedBy, day: s.clock.day, perfect: f.perfect };
-    emit({ k: 'harvested', fieldId: f.id, good: t.tank!.good!, litres: job.yieldL!, fee: 0, perfect: f.perfect, by: job.startedBy });
+  const perfect = !!f.sweep && f.sweep.kind === kind && f.sweep.swept <= area / (CELL * CELL) * HAND_PERFECT_SWEEP;
+  f.sweep = undefined;
+  f.perfect = kind === 'plough' || kind === 'cultivate' ? perfect : kind === 'sow' ? f.perfect && perfect : f.perfect;
+  if (kind === 'harvest' && f.harvest) {
+    f.harvest.perfect = perfect;
+    f.harvest.litres = Math.round(f.harvest.litres);
+    emit({ k: 'harvested', fieldId: f.id, good: f.harvest.crop as GoodId, litres: f.harvest.litres, fee: 0, perfect, by });
+    if (f.harvest.crop === 'potato') noteStat(s, by, 'potatoes');
+    if (f.harvest.crop === 'sugarbeet') noteStat(s, by, 'beets');
+    if (f.harvest.crop === 'strawberry') noteStat(s, by, 'berries');
   }
-  const rest: number[] = [];
-  for (let i = 0; i < job.mask.length; i++) if (!job.mask[i]) { job.mask[i] = 1; rest.push(i); }
-  if (rest.length) emit({ k: 'cells', fieldId: f.id, cells: rest });
-  job.covered = job.total;
-  completeOp(s, f, job, perfect);
+  // the hand bonus for a whole field arrives cell by cell (fieldwork.ts); Perfect adds its 20% now
   const xp = Math.floor(fieldOpXp(area, perfect) * HAND_XP);
-  addXp(s, xp);
-  s.jobs.splice(s.jobs.indexOf(job), 1);
+  if (perfect) addXp(s, xp - Math.floor(fieldOpXp(area, false) * HAND_XP));
   t.lowered = false;
-  const who = v.drive?.by ?? job.by;
-  emit({ k: 'fieldDone', fieldId: f.id, kind: job.kind, perfect, by: job.startedBy, hand: true, xp, fin: who });
-  noteStat(s, who, 'handJobs');
-  if (perfect) noteStat(s, who, 'perfects');
-  dailyProgress(s, who, job.kind === 'sow' ? 'handSow' : job.kind === 'harvest' ? 'handHarvest' : 'handTill');
-  if (perfect) dailyProgress(s, who, 'perfect');
+  emit({ k: 'fieldDone', fieldId: f.id, kind, perfect, by, hand: true, xp, fin: by });
+  if (kind !== 'fertilise') noteStat(s, by, kind === 'harvest' ? 'harvests' : kind === 'sow' ? 'sown' : 'tilled');
+  noteStat(s, by, 'handJobs');
+  if (perfect) noteStat(s, by, 'perfects');
+  dailyProgress(s, by, kind === 'sow' ? 'handSow' : kind === 'harvest' ? 'handHarvest' : 'handTill');
+  if (perfect) dailyProgress(s, by, 'perfect');
   void v;
 }

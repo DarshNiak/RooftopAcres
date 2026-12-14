@@ -22,12 +22,12 @@ import { MACHINES } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
 import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
-import { resultState } from '../sim/fields';
+import { cellState, groundOf, PLANTED, plantOf } from '../sim/cells';
 import { Camera, CHASE_FAR } from './camera';
 import { PAL, shade } from './palette';
 import { Sky } from './sky';
 import { Terrain } from './terrain';
-import { Fields3D } from './fields3d';
+import { Fields3D, LOOKS } from './fields3d';
 import { Props3D } from './props3d';
 import { Weather3D } from './weather3d';
 import { applyLook, lookOf } from './seasonlook';
@@ -40,32 +40,64 @@ import { TEST_MODE, TICK_MS } from '../config';
 /** one sim tick in seconds */
 const TICK_S = TICK_MS / 1000;
 
-export interface FieldView {
+/** One look a field shows (its state, and the crop's colours). */
+export interface FieldLook {
   num: number; rect: Rect; owned: boolean; state: Field['state'];
   farmColour: string; cropGreen: string; cropRipe: string; cropRipeDark: string;
-  /** while a job works the field: what covered cells look like, and which are covered */
-  pending?: FieldView; mask?: number[];
+}
+export interface FieldView {
+  num: number; rect: Rect; owned: boolean;
+  /** up to four looks (worked patch by patch, v0.44: e.g. stubble, ploughed, sown, growing) */
+  looks: FieldLook[];
+  /** which look each 1 m cell shows (none: all look 0) */
+  cellLook?: Uint8Array;
+  /** changes whenever the cells do */
+  rev: number;
   /** colour of the farmer who last worked it: the soil carries a faint trace of them (§17.2) */
   tint?: string;
 }
 
-function view(f: Field, s: GameState, state: Field['state'], cropId: Field['crop']): FieldView {
+function look(f: Field, s: GameState, state: Field['state'], cropId: Field['crop']): FieldLook {
   const crop = cropId ? CROPS[cropId] : null;
   return {
     num: f.num, rect: f.rect, owned: f.owned, state, farmColour: s.flag.colour,
     cropGreen: crop?.green ?? '#7DB84A', cropRipe: crop?.colour ?? '#E8C35A', cropRipeDark: shade(crop?.colour ?? '#E8C35A', -0.15),
   };
 }
+/** Looks per field, worked out again only when its cells change. */
+const viewCache = new Map<number, { rev: number; f: Field; looks: FieldLook[]; cellLook?: Uint8Array }>();
 export function fieldView(s: GameState, f: Field): FieldView {
-  const v = view(f, s, f.state, f.crop);
-  if (f.owned && f.lastWorkedBy) v.tint = colourFor(f.lastWorkedBy);
-  // covered cells show the result while the job is on the field (incl. a harvester's silo trips)
-  const job = s.jobs.find(j => j.fieldId === f.id && !j.finished && (j.phase === 'work' || j.phase === 'manual' || (j.covered > 0 && (j.phase === 'toSilo' || j.phase === 'unload' || j.phase === 'return'))));
-  if (job) {
-    v.pending = view(f, s, resultState(job.kind, job.crop), job.kind === 'sow' ? job.crop ?? null : null);
-    v.mask = job.mask;
+  const tint = f.owned && f.lastWorkedBy ? colourFor(f.lastWorkedBy) : undefined;
+  if (!f.cells) return { num: f.num, rect: f.rect, owned: f.owned, looks: [look(f, s, f.state, f.crop)], rev: -2, tint };
+  const rev = f.rev ?? 0;
+  const c = viewCache.get(f.num);
+  if (c && c.rev === rev && c.f === f) return { num: f.num, rect: f.rect, owned: f.owned, looks: c.looks, cellLook: c.cellLook, rev, tint };
+  // every cell's look (state + crop), the four most common become the field's looks
+  const keyOf = new Map<number, string>(); // packed cell → look key (cells repeat a lot)
+  const count = new Map<string, { n: number; state: Field['state']; crop: Field['crop'] }>();
+  const keys: string[] = new Array(f.cells.length);
+  for (let i = 0; i < f.cells.length; i++) {
+    const cv = f.cells[i];
+    let k = keyOf.get(cv);
+    if (k === undefined) {
+      const st = cellState(f, cv);
+      const p = groundOf(cv) === PLANTED ? f.plants?.[plantOf(cv)] : undefined;
+      k = st + '|' + (p?.crop ?? '');
+      keyOf.set(cv, k);
+      if (!count.has(k)) count.set(k, { n: 0, state: st, crop: p?.crop ?? null });
+    }
+    keys[i] = k;
+    count.get(k)!.n++;
   }
-  return v;
+  const top = [...count.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, LOOKS);
+  const idx = new Map<string, number>(top.map(([k], i) => [k, i]));
+  // a rare fifth look shows as one with the same state, else the most common
+  for (const [k, e] of count) if (!idx.has(k)) idx.set(k, Math.max(0, top.findIndex(([, t]) => t.state === e.state)));
+  const cellLook = new Uint8Array(f.cells.length);
+  for (let i = 0; i < keys.length; i++) cellLook[i] = idx.get(keys[i])!;
+  const looks = top.map(([, e]) => look(f, s, e.state, e.crop));
+  viewCache.set(f.num, { rev, f, looks, cellLook });
+  return { num: f.num, rect: f.rect, owned: f.owned, looks, cellLook, rev, tint };
 }
 
 const mobile = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;

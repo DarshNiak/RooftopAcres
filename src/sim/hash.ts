@@ -20,7 +20,16 @@ export function hashState(s: GameState): number {
     add(v.mud ? v.mud.depth * 100 + (v.mud.stuck ? 1000 : 0) : -1); add(v.tow?.to ?? -1);
   }
   add((s.online ?? []).join(','));
-  for (const f of s.fields) { add(f.id); add(f.state); add(f.crop ?? '-'); add(f.growth * 1000); }
+  for (const f of s.fields) {
+    add(f.id); add(f.state); add(f.crop ?? '-'); add(f.growth * 1000);
+    // worked patch by patch: every cell, and every planting's growth
+    if (f.cells) {
+      let c = 0;
+      for (let i = 0; i < f.cells.length; i++) c = (Math.imul(c, 31) + f.cells[i] + i) | 0;
+      add(c);
+      for (const p of f.plants ?? []) add(p ? p.growth * 1000 + p.n : -1);
+    }
+  }
   for (const j of s.jobs) { add(j.id); add(j.phase); add(j.covered); }
   return h >>> 0;
 }

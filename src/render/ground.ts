@@ -2,7 +2,7 @@
 // texture under the 3D crop shells and as the distant view of every field.
 import { hash2 } from '../sim/rng';
 import { PAL } from './palette';
-import type { FieldView } from './world';
+import type { FieldLook } from './world';
 import type { Rect } from '../data/map';
 
 function speckle(g: CanvasRenderingContext2D, r: Rect, seed: number, col: string, density: number) {
@@ -13,7 +13,7 @@ function speckle(g: CanvasRenderingContext2D, r: Rect, seed: number, col: string
 }
 
 /** Field texture by state (§22.6). Rows run along the field's long axis. */
-export function paintField(g: CanvasRenderingContext2D, f: FieldView, res: number) {
+export function paintField(g: CanvasRenderingContext2D, f: FieldLook, res: number) {
   const { x, y, w, h } = f.rect;
   const alongX = w >= h;
   const st = f.state;

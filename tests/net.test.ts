@@ -177,24 +177,24 @@ describe('lockstep co-op (§18.1)', () => {
     const sent: Command[] = [];
     const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
     pred.setInput(0, 60);
+    const ploughed = (f: { cells?: number[] }) => (f.cells ?? []).filter(c => (c & 3) === 2).length;
     let ahead = 0;
     for (let i = 0; i < 40; i++) {
       pred.update(s, 100);
       // the farm hears about each move five steps late
       step(s, sent.length > 5 ? [sent.shift()!] : []);
       drainEvents();
-      const job = s.jobs.find(j => j.fieldId === f1.id);
-      const vj = pred.view(s).jobs.find(j => j.fieldId === f1.id);
-      if (job && vj) ahead = Math.max(ahead, vj.mask.filter(Boolean).length - job.covered);
+      const vf = pred.view(s).fields.find(f => f.num === 1)!;
+      ahead = Math.max(ahead, ploughed(vf) - ploughed(f1));
     }
     pred.setInput(0, 0);
     expect(ahead).toBeGreaterThan(5);
     while (sent.length) { step(s, [sent.shift()!]); drainEvents(); }
-    const job = s.jobs.find(j => j.fieldId === f1.id)!;
-    expect(job.covered).toBeGreaterThan(30);
+    expect(ploughed(f1)).toBeGreaterThan(30);
     // nothing painted that the farm didn't work
-    const vj = pred.view(s).jobs.find(j => j.id === job.id)!;
-    expect(vj.mask.join('')).toBe(job.mask.join(''));
+    pred.update(s, 100);
+    const vf = pred.view(s).fields.find(f => f.num === 1)!;
+    expect(vf.cells!.join('')).toBe(f1.cells!.join(''));
   });
 
   it('a crash the friend drives into shows on their phone at once, and the farm breaks the same machine the same way', () => {

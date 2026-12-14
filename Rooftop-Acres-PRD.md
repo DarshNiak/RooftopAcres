@@ -507,6 +507,19 @@ Not mud everywhere: each farm has **12 fixed mud holes** (radius 4.5–7 m) on t
 - **Neighbour tow:** so nobody is ever stuck for good, **📞 Call · 2 500** (drive screen or machine card, with a "Sure?" confirm) has a neighbour drag it out at once. It is charged even if money goes negative.
 - Hired drivers and auto-drive never get stuck, and a stuck machine can't be hired out until it is free. Co-op: the side that drives the machine works out sinking and towing, as for other driving effects. Mud state and ropes are part of the save and the sync hash.
 
+### 7.5b Fields worked patch by patch (amendment v0.44.0)
+
+> **Built — independent fields and machines (2026-12-14, game v0.44.0).** A field is no longer worked as one job. Every 1 m × 1 m cell keeps its own ground (stubble, cultivated, ploughed, planted), fertiliser, plough bonus and planting. A machine with its tool lowered works exactly the cells under it, the way FS19 does: plough a strip, sow that strip, and only that strip grows. Crops sown at different times are separate plantings, growing on their own clocks, and a combine cuts only ripe cells. Yield is worked out per cell.
+>
+> - **Field card is status only.** The Plough / Cultivate / Sow / Fertilise / Harvest buttons are gone. The card lists the field's parts (e.g. "Stubble 55 % · Wheat growing 45 %"), each crop's growth and time to ripe, who sowed it, and the grain to come. It keeps **🤝 Hire Bill** / **🍓 Send the pickers** when something is ripe, the team-job button, notes, and Follow / Stop while a hired driver is on the field.
+> - **Hired drivers** are started from the cab's **🧑‍🌾 Auto** button or the vehicle card's **Auto-work this field**. They do only the cells that still need that op and charge only for those. Taking over a hired driver ("Take it manual") ends their job and keeps what they did.
+> - **Hand work** pays fuel and seed per m² as you go, and gives XP per m². "Perfect" (little overlap) still gives +10 % grain. A field counts as done (`fieldDone`, daily tasks, milestones) when every cell is done for that op.
+> - Ploughing only works stubble, cultivated or grass cells: a ploughed cell is not ploughed again, and a growing crop is left alone.
+> - The cab shows how much of the field is done for the tool you have lowered.
+> - **Saves:** format 15. Migration 14→15 gives every owned field cells from its old state; a hired job's covered strips become real cells and the driver carries on with the rest; paused hand jobs are dropped (their work is already in the cells). The old one-word field state is still kept as a summary.
+> - The first-steps guide's plough and sow steps also finish once a fifth of Field 1 is done, so working part of a field never leaves it stuck.
+> - **Rollback:** the job-based version (v0.43.1) is kept on branch `claude/backup-job-fields-v0.43.1`, with one extra step there that opens format-15 saves (each field keeps its summary state, the per-cell detail is dropped; hired jobs carry on). Plain v0.43.1 would treat a v0.44 save as damaged and fall back to an older backup, so roll back to that branch, not to the v0.43.1 commit.
+
 ### 7.6 Jobs (persistent, survive closing the browser)
 A job = `{id, kind, fieldId, vehicleIds, driver: farmerId|workerId, progress, startedBy, startedAtTick}`.
 - If the browser closes mid-job, the job is saved. On the next load the **catch-up** (§4.4) finishes it if enough offline time has passed (remaining time × 1.0), else pro-rates coverage.

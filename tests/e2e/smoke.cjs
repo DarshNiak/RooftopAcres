@@ -77,17 +77,19 @@ async function run(browser, r) {
     check(await page.evaluate(() => Object.values(window.ra.state.daily)[0]?.tasks.length) === 3, 'daily tasks');
     await shot('farm');
 
-    // ---- field card → plough → confirm sheet: Drive it / Auto / Back
+    // ---- field card: status only (v0.44) — the field is worked from the machines
     await tapWorld(404, 776);
     await page.waitForSelector('.card.open h2');
     check(await page.textContent('.card.open h2') === 'Field 1', 'field card');
-    await page.click('.card [data-op=plough]');
-    await page.waitForSelector('.card [data-go]');
-    check((await page.textContent('.card .plan')).includes('Old Rusty'), 'confirm sheet lists the machines');
-    check(await page.$('.card [data-selfdrive]') !== null && await page.$('.card [data-back]') !== null, 'confirm sheet: Drive it + Back');
-    check(await page.$eval('.card [data-go]', b => !b.disabled), 'hired driver available on a new farm');
-    await shot('confirm');
-    await page.$eval('.card [data-go]', b => b.click()); // the card re-renders as the ETA ticks
+    check(await page.$('.card ul.parts li') !== null, 'field card shows the field\'s parts');
+    check(await page.$('.card [data-op]') === null, 'no plough/sow buttons on the field card');
+    await shot('fieldcard');
+    // a hired driver from the cab's Auto: Old Rusty + plough, parked on Field 1
+    await page.evaluate(() => {
+      const s = window.ra.state, f = s.fields.find(f => f.num === 1);
+      const t = s.vehicles.find(v => v.model === 't_rusty'), p = s.vehicles.find(v => v.kind === 'implement' && v.model.includes('plough'));
+      window.ra.command({ type: 'startJob', by: window.ra.me, kind: 'plough', fieldId: f.id, tractor: t.id, implement: p?.id });
+    });
     await page.waitForFunction(() => window.ra.state.jobs.length === 1);
     await page.waitForSelector('.jobchip');
     // fast-forward the hired driver to the end of the job

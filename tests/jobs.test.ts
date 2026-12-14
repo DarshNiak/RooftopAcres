@@ -63,7 +63,7 @@ describe('field jobs', () => {
     expect(plan.wage).toBe(driverWage(plan.eta));
     expect(plan.eta).toBeGreaterThan(120);
     expect(plan.eta).toBeLessThan(330);
-    expect(planJob(s, 'sow', f1(s).id, 'wheat').error).toMatch(/Can.t sow/);
+    expect(planJob(s, 'sow', f1(s).id, 'wheat').error).toMatch(/Nothing to sow|Can.t sow/);
     expect(planJob(s, 'cultivate', f1(s).id).error).toMatch(/cultivator/);
   });
 
@@ -88,7 +88,7 @@ describe('field jobs', () => {
 
     expect(step(s, [{ type: 'startJob', by: ME, kind: 'sow', fieldId: f1(s).id, crop: 'wheat' }])).toEqual([null]);
     runUntilIdle(s, 6000);
-    expect(f1(s).state).toBe('SOWN');
+    expect(f1(s).state).toMatch(/^(SOWN|GROW1)$/);
     expect(f1(s).crop).toBe('wheat');
     expect(f1(s).sownBy).toBe(ME);
     // the plough went home and the seeder is attached now

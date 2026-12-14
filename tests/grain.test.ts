@@ -1,5 +1,6 @@
 // Grain volume: tanks, trailers and hoppers hold so much; the combine's pipe; tipping; seed &
 // fertiliser hoppers; fertilising; the farm's own old combine; heavy loads drag on the tractor.
+import { breakdown } from '../src/sim/cells';
 import { describe, expect, it } from 'vitest';
 import { createFarm, FORMAT_VERSION, type GameState, type Vehicle } from '../src/sim/state';
 import { step } from '../src/sim/tick';
@@ -34,7 +35,7 @@ describe('grain volume', () => {
     expect(MACHINES.h_starter.price).toBe(0);
     expect(byModel(s, 's_small').tank!.litres).toBe(MACHINES.s_small.hopper);
     const f2 = field(s, 2);
-    Object.assign(f2, { state: 'READY', growth: 1 });
+    Object.assign(f2, { cells: undefined, state: 'READY', growth: 1 });
     expect(step(s, [{ type: 'hireContractor', by: ME, fieldId: f2.id }])).toEqual([null]);
   });
 
@@ -54,18 +55,19 @@ describe('grain volume', () => {
 
   it('a full combine stops cutting until grain comes out', () => {
     const s = farm(), h = byModel(s, 'h_starter'), f2 = field(s, 2);
-    Object.assign(f2, { state: 'READY', growth: 1 });
+    Object.assign(f2, { cells: undefined, state: 'READY', growth: 1 });
     h.pos = { x: f2.rect.x + 6, y: f2.rect.y + 6 }; h.dir = { x: 1, y: 0 };
     ok(s, { type: 'enterDrive', by: ME, vehicle: h.id });
     ok(s, { type: 'lowerTool', by: ME, vehicle: h.id, down: true });
     ok(s, { type: 'toolPower', by: ME, vehicle: h.id, on: true });
     h.tank = { good: 'wheat', litres: MACHINES.h_starter.tank! - 20 };
+    drainEvents();
     run(s, 60, () => [{ type: 'drive', by: ME, vehicle: h.id, steer: 0, throttle: 60 }]);
-    const job = s.jobs.find(j => j.fieldId === f2.id)!;
-    expect(job.full).toBe(true);
-    const covered = job.covered;
+    expect(drainEvents().some(e => e.k === 'full')).toBe(true);
+    const cut = breakdown(f2).find(b => b.state === 'STUBBLE')?.n ?? 0;
+    expect(cut).toBeGreaterThan(0);
     run(s, 30, () => [{ type: 'drive', by: ME, vehicle: h.id, steer: 0, throttle: 60 }]);
-    expect(job.covered).toBe(covered);
+    expect(breakdown(f2).find(b => b.state === 'STUBBLE')?.n ?? 0).toBe(cut);
     expect(h.tank.litres).toBeLessThanOrEqual(MACHINES.h_starter.tank!);
     drainEvents();
   });
@@ -124,7 +126,7 @@ describe('grain volume', () => {
 
   it('sowing uses the seed hopper; empty, it stops; filling at the silo is free', () => {
     const s = farm(), t = byModel(s, 't_rusty'), sd = byModel(s, 's_small'), f1 = field(s, 1);
-    Object.assign(f1, { state: 'CULTIVATED', crop: null });
+    Object.assign(f1, { cells: undefined, state: 'CULTIVATED', crop: null });
     sd.pos = { x: f1.rect.x + 4, y: f1.rect.y + 8 }; sd.dir = { x: 1, y: 0 };
     hitch(s, t, sd);
     t.pos = { x: t.pos.x, y: t.pos.y }; // the tractor is in front, on the field
@@ -133,16 +135,16 @@ describe('grain volume', () => {
     ok(s, { type: 'toolPower', by: ME, vehicle: t.id, on: true });
     const full = MACHINES.s_small.hopper!;
     run(s, 25, () => [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 50 }]);
-    const job = s.jobs.find(j => j.fieldId === f1.id)!;
-    expect(job.kind).toBe('sow');
+    const sown = () => (f1.cells ?? []).filter(c => (c & 3) === 3).length;
+    expect(sown()).toBeGreaterThan(0);
     expect(sd.tank!.litres).toBeLessThan(full);
-    expect(full - sd.tank!.litres).toBeCloseTo(job.covered * 0.02, 5);
+    expect(full - sd.tank!.litres).toBeCloseTo(sown() * 0.02, 5);
     // run dry: no more cells, and a hint to fill up
     sd.tank!.litres = 0;
     drainEvents();
-    const covered = job.covered;
+    const covered = sown();
     run(s, 15, () => [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 50 }]);
-    expect(job.covered).toBe(covered);
+    expect(sown()).toBe(covered);
     expect(drainEvents().some(e => e.k === 'error' && /out of seed/.test(e.text))).toBe(true);
     // in the yard: fill up, no charge
     expect(step(s, [{ type: 'refill', by: ME, vehicle: t.id }])[0]).toMatch(/silo/);
@@ -171,7 +173,7 @@ describe('grain volume', () => {
     expect(m0 - s.money).toBe((MACHINES.f_small.hopper! - 40) * FERT_PRICE);
     ok(s, { type: 'exitDrive', by: ME, vehicle: t.id });
     // a hired hand spreads it on a sown field
-    Object.assign(f1, { state: 'SOWN', crop: 'wheat', growth: 0, fertilised: false });
+    Object.assign(f1, { cells: undefined, state: 'SOWN', crop: 'wheat', growth: 0, fertilised: false });
     const before = expectedYield(f1);
     expect(startJob(s, ME, 'fertilise', f1.id)).toBeNull();
     let n = 0;
