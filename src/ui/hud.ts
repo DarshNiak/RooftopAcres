@@ -7,7 +7,7 @@ import { inRect } from '../data/map';
 import { isParcel, quorum, teamLive, TEAM_NAME } from '../sim/team';
 import { GAME_NAME, STUDIO, VERSION } from '../config';
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS } from '../data/crops';
-import { GOODS } from '../data/goods';
+import { GOODS, isGood, type GoodId } from '../data/goods';
 import { TOW_FEE } from '../sim/mud';
 import { SEASONS, seasonOf, type Field, type GameState } from '../sim/state';
 import { WEATHER, weatherOn } from '../sim/weather';
@@ -16,9 +16,10 @@ const SEASON_HELLO = ['🌸 Spring is here — the snow melts and the flowers co
 import { fmt } from '../render/world';
 import { avatar } from './menu';
 import type { Command } from '../sim/commands';
-import { MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
+import { FERT_PRICE, HOPPER_RATE, MACHINES, OP_NAME, OP_VERB, type OpKind } from '../data/machines';
 import { expectedYield, planJob } from '../sim/jobs';
-import { breakdown, ripeCrop } from '../sim/cells';
+import { breakdown, fertInfo, ripeCrop } from '../sim/cells';
+import { price } from '../sim/market';
 import { daysToReady, GROWTH_PACES, paceOf } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
@@ -411,7 +412,7 @@ export class Hud {
     const rows = parts.map(b => {
       const m2 = Math.round(b.share * area);
       const name = NAME[b.state] ?? `${b.state === 'READY' ? '✨' : b.state.startsWith('GRASS') ? '🌿' : '🌱'} ${b.crop && b.crop !== 'grass' ? CROPS[b.crop].name : 'Grass'} · ${STATE_TEXT[b.state].split(' — ')[0].replace(' ✨', '').toLowerCase()}`;
-      return `<li><span class="sw" style="background:${SWATCH[b.state] ?? (b.crop ? CROPS[b.crop].colour : '#8FCB62')}"></span><b>${name}</b><small>${Math.round(b.share * 100)}% · ${fmt(m2)} m²${b.fert >= 0.5 ? ' · 🧪' : ''}</small></li>`;
+      return `<li><span class="sw" style="background:${SWATCH[b.state] ?? (b.crop ? CROPS[b.crop].colour : '#8FCB62')}"></span><b>${name}</b><small>${Math.round(b.share * 100)}% · ${fmt(m2)} m²</small>${b.fert > 0 ? `<em class="fert">🧪 ${b.fert >= 0.98 ? 'fertilised' : Math.round(b.fert * 100) + '% fertilised'}</em>` : ''}</li>`;
     }).join('');
     // each crop sown: how far along, when it's ready
     const plants = (f.cells ? (f.plants ?? []).filter((p): p is NonNullable<typeof p> => !!p && p.n > 0) : f.crop && f.state !== 'STUBBLE' && f.state !== 'CULTIVATED' && f.state !== 'PLOUGHED'
@@ -425,9 +426,17 @@ export class Hud {
     }).join('');
     const litres = Math.round(expectedYield(f));
     const grain = litres > 0 ? `<p class="note">🌾 About ${fmt(litres)} L of grain to come${f.perfect ? ' · ✨ Perfect +10%' : ''}.</p>` : '';
-    const last = f.harvest && (!f.crop || f.state === 'STUBBLE') ? `<p class="note">🌾 Last harvest: ${fmt(f.harvest.litres)} L ${CROPS[f.harvest.crop].name.toLowerCase()} on Day ${f.harvest.day}${f.harvest.perfect ? ' · ✨ Perfect' : ''}</p>` : '';
+    // fertiliser (§5.2): where it is, what it adds, what spreading the rest would add
+    const fi = fertInfo(f), main = plants.find(p => p.crop !== 'grass' && isGood(p.crop))?.crop;
+    const worth = (l: number) => main ? ` (≈ <i class="coin"></i>${fmt(Math.round(l / 1000 * price(s, main as GoodId)))})` : '';
+    const fcost = Math.round(fi.openM2 * HOPPER_RATE.spreader! * FERT_PRICE);
+    const shop = s.vehicles.some(v => MACHINES[v.model].tool === 'spreader') ? '' : ' (buy a spreader in the 🛒 Shop)';
+    const fert = (fi.share > 0 ? `<p class="note fertnote">🧪 Fertilised on <b>${Math.round(fi.share * 100)}%</b> of the field${fi.extraL >= 1 ? ` — <b>+${fmt(Math.round(fi.extraL))} L</b> of grain from it${worth(fi.extraL)}` : ' — +30% grain on what grows there'}.</p>` : '')
+      + (fi.missedL >= 1 ? `<p class="note fertnote off">🧪 ${fi.share > 0 ? 'The rest isn’t' : 'Not'} fertilised — a spreader over the growing crop adds <b>+${fmt(Math.round(fi.missedL))} L</b>${worth(fi.missedL)} for about <i class="coin"></i>${fmt(fcost)} of fertiliser${shop}.</p>`
+        : fi.share === 0 && fi.openM2 > 0 ? `<p class="note fertnote off">🧪 No fertiliser yet — spread it on the worked ground or the young crop for <b>+30% grain</b> (about <i class="coin"></i>${fmt(fcost)} here)${shop}.</p>` : '');
+    const last = f.harvest && (!f.crop || f.state === 'STUBBLE') ? `<p class="note">🌾 Last harvest: ${fmt(f.harvest.litres)} L ${CROPS[f.harvest.crop].name.toLowerCase()} on Day ${f.harvest.day}${f.harvest.perfect ? ' · ✨ Perfect' : ''}${(f.harvest.fertL ?? 0) >= 1 ? ` · 🧪 ${fmt(f.harvest.fertL!)} L of it from fertiliser` : ''}</p>` : '';
     const how = `<p class="note how">🚜 Hitch a tool, drive onto the field and lower it — it works the ground under it, patch by patch. In the cab, 🧑‍🌾 Auto hands the rest to a hired driver.</p>`;
-    return `<ul class="parts">${rows}</ul>${grow}${grain}${last}${how}`;
+    return `<ul class="parts">${rows}</ul>${grow}${grain}${fert}${last}${how}`;
   }
 
   /** Job confirm sheet (§7.3): machines, ETA, cost, result, Go. */

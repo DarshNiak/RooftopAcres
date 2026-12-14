@@ -520,6 +520,8 @@ Not mud everywhere: each farm has **12 fixed mud holes** (radius 4.5–7 m) on t
 > - The first-steps guide's plough and sow steps also finish once a fifth of Field 1 is done, so working part of a field never leaves it stuck.
 > - **Rollback:** the job-based version (v0.43.1) is kept on branch `claude/backup-job-fields-v0.43.1`, with one extra step there that opens format-15 saves (each field keeps its summary state, the per-cell detail is dropped; hired jobs carry on). Plain v0.43.1 would treat a v0.44 save as damaged and fall back to an older backup, so roll back to that branch, not to the v0.43.1 commit.
 
+> **Built — fertiliser you can see (2026-12-14, game v0.45.0):** fertilised cells render darker with pale pellet specks on bare soil; a fertilised crop is ~28 % taller and denser, deep green while growing and a richer gold once ripening (a second per-cell texture beside the look mask). The field card tags each part "🧪 fertilised" / "🧪 N % fertilised", says the share fertilised and the litres it adds (with their market value), what spreading the rest would add and cost (pointing to the Shop when the farm has no spreader), and the last harvest records the litres that came from fertiliser (`harvest.fertL`). The effect itself is unchanged: ×1.3 grain per fertilised cell (§5.2) — on wheat about 0.42 coins of grain per m² for 0.08 coins of fertiliser.
+
 ### 7.6 Jobs (persistent, survive closing the browser)
 A job = `{id, kind, fieldId, vehicleIds, driver: farmerId|workerId, progress, startedBy, startedAtTick}`.
 - If the browser closes mid-job, the job is saved. On the next load the **catch-up** (§4.4) finishes it if enough offline time has passed (remaining time × 1.0), else pro-rates coverage.

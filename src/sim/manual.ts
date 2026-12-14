@@ -516,8 +516,8 @@ function handWork(s: GameState, v: Vehicle, dt: number) {
     emit({ k: 'cells', fieldId: f.id, cells: r.worked });
     if (kind === 'harvest') {
       const h = f.harvest && f.harvest.day === s.clock.day && f.harvest.crop === t.tank?.good ? f.harvest : undefined;
-      if (h) h.litres += r.litres;
-      else if (t.tank?.good) f.harvest = { crop: t.tank.good as CropId, litres: r.litres, by, day: s.clock.day, perfect: false };
+      if (h) { h.litres += r.litres; h.fertL = (h.fertL ?? 0) + r.fertL; }
+      else if (t.tank?.good) f.harvest = { crop: t.tank.good as CropId, litres: r.litres, by, day: s.clock.day, perfect: false, fertL: r.fertL };
     }
     if (fieldFinished(f, kind)) finishHand(s, kind, v, t, f, by);
   } else if (!idxs.some(i => cellAllows(f, f.cells![i], kind, kind === 'sow' ? crop : undefined))) {
@@ -544,6 +544,7 @@ function finishHand(s: GameState, kind: OpKind, v: Vehicle, t: Vehicle, f: Field
   if (kind === 'harvest' && f.harvest) {
     f.harvest.perfect = perfect;
     f.harvest.litres = Math.round(f.harvest.litres);
+    f.harvest.fertL = Math.round(f.harvest.fertL ?? 0);
     emit({ k: 'harvested', fieldId: f.id, good: f.harvest.crop as GoodId, litres: f.harvest.litres, fee: 0, perfect, by });
     if (f.harvest.crop === 'potato') noteStat(s, by, 'potatoes');
     if (f.harvest.crop === 'sugarbeet') noteStat(s, by, 'beets');

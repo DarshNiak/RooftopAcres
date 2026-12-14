@@ -27,11 +27,12 @@ export interface WorkOpts {
   fee?: number;
 }
 
-export interface WorkResult { n: number; litres: number; full: boolean; worked: number[] }
+/** fertL: the part of `litres` the fertiliser added (§5.2: ×1.3 on fertilised cells) */
+export interface WorkResult { n: number; litres: number; fertL: number; full: boolean; worked: number[] }
 
 /** Do `kind` to the cells `idxs` of field `f`. */
 export function workCells(s: GameState, f: Field, idxs: number[], kind: OpKind, o: WorkOpts): WorkResult {
-  const res: WorkResult = { n: 0, litres: 0, full: false, worked: [] };
+  const res: WorkResult = { n: 0, litres: 0, fertL: 0, full: false, worked: [] };
   const cells = f.cells;
   if (!cells || !idxs.length) return res;
   const area = (f.rect.w * f.rect.h) / cellCount(f);
@@ -47,6 +48,7 @@ export function workCells(s: GameState, f: Field, idxs: number[], kind: OpKind, 
       const crop = f.plants![plantOf(c)]!.crop;
       if (workCell(s, f, i, 'harvest', want) < 0) continue;
       res.litres += lit;
+      if (fertOf(c)) res.fertL += lit * (0.3 / 1.3);
       if (h) {
         h.tank ??= { litres: 0 };
         if (!h.tank.litres) h.tank.good = isGood(crop) ? crop : undefined;

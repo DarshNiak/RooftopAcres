@@ -7,7 +7,7 @@ import { planLanes } from '../src/sim/lanes';
 import { drainEvents, type SimEvent } from '../src/sim/events';
 import { trailOf } from '../src/sim/vehicles';
 import { emptyCabs, HAND_XP, topSpeed } from '../src/sim/manual';
-import { breakdown, ensureCells, ripeCrop, uniform } from '../src/sim/cells';
+import { breakdown, ensureCells, fertInfo, ripeCrop, uniform } from '../src/sim/cells';
 import { workCells } from '../src/sim/fieldwork';
 import { fieldOpXp } from '../src/sim/progression';
 import { MACHINES, turnRadius } from '../src/data/machines';
@@ -254,6 +254,31 @@ describe('hand driving (§1a.2)', () => {
     expect(uniform(f, 'STUBBLE')).toBe(true);
     const fee = 0.25;
     expect(Math.abs((s.storage.wheat ?? 0) - ripe.litres * (1 - fee))).toBeLessThan(2);
+  }, 30000);
+
+  it('fertiliser on half the field: that half gives 30% more grain, the card numbers add up', () => {
+    const s = farm(), f = f1(s);
+    ensureCells(f);
+    const all = f.cells!.map((_, i) => i), cols = f.rect.w;
+    const west = all.filter(i => i % cols < cols / 2), east = all.filter(i => i % cols >= cols / 2);
+    workCells(s, f, all, 'plough', { by: ME, pay: false, xp: 0 });
+    workCells(s, f, all, 'sow', { by: ME, pay: false, xp: 0, crop: 'wheat' });
+    expect(fertInfo(f).share).toBe(0);
+    const before = fertInfo(f).missedL;
+    expect(before).toBeGreaterThan(0);
+    workCells(s, f, west, 'fertilise', { by: ME, pay: false, xp: 0 });
+    const fi = fertInfo(f);
+    expect(fi.share).toBe(0.5);
+    expect(Math.abs(fi.extraL + fi.missedL - before)).toBeLessThan(0.01);
+    expect(breakdown(f).map(b => b.fert)).toEqual([0.5]); // one wheat part, half of it fertilised
+    for (let i = 0; i < 6 * 7200 && !uniform(f, 'READY'); i++) step(s);
+    expect(uniform(f, 'READY')).toBe(true);
+    const h = s.vehicles.find(v => v.model === 'h_starter')!;
+    const w = workCells(s, f, west, 'harvest', { by: ME, pay: false, xp: 0, harvester: h });
+    const e = workCells(s, f, east, 'harvest', { by: ME, pay: false, xp: 0, harvester: h });
+    expect(w.litres / e.litres).toBeCloseTo(1.3, 5);
+    expect(w.fertL).toBeCloseTo(w.litres - e.litres, 5);
+    expect(e.fertL).toBe(0);
   }, 30000);
 
   it('Stop on a hired job keeps what it did; the next driver is priced for the rest', () => {
