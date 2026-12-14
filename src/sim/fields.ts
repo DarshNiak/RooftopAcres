@@ -11,10 +11,10 @@ export function gridSize(f: Field): { cols: number; rows: number } {
 }
 
 /**
- * Mark every cell whose centre lies inside the working rectangle centred at `c`,
- * oriented along `dir`, `width` wide and `depth` deep. Returns newly covered cell indices.
+ * Every cell whose centre lies inside the working rectangle centred at `c`, oriented along `dir`,
+ * `width` wide and `depth` deep.
  */
-export function markRect(f: Field, job: Job, c: Vec, dir: Vec, width: number, depth: number): number[] {
+export function rectCells(f: Field, c: Vec, dir: Vec, width: number, depth: number): number[] {
   const { cols, rows } = gridSize(f);
   const hw = width / 2, hd = depth / 2;
   const reach = Math.sqrt(hw * hw + hd * hd);
@@ -23,16 +23,22 @@ export function markRect(f: Field, job: Job, c: Vec, dir: Vec, width: number, de
   const out: number[] = [];
   for (let r = r0; r <= r1; r++) {
     for (let k = c0; k <= c1; k++) {
-      const idx = r * cols + k;
-      if (job.mask[idx]) continue;
       const dx = f.rect.x + (k + 0.5) * CELL - c.x, dy = f.rect.y + (r + 0.5) * CELL - c.y;
       const along = dx * dir.x + dy * dir.y, side = dx * -dir.y + dy * dir.x;
-      if (along >= -hd && along <= hd && side >= -hw && side <= hw) {
-        job.mask[idx] = 1;
-        job.covered++;
-        out.push(idx);
-      }
+      if (along >= -hd && along <= hd && side >= -hw && side <= hw) out.push(r * cols + k);
     }
+  }
+  return out;
+}
+
+/** As rectCells, but only cells the job hasn't covered yet; marks them covered. Returns them. */
+export function markRect(f: Field, job: Job, c: Vec, dir: Vec, width: number, depth: number): number[] {
+  const out: number[] = [];
+  for (const idx of rectCells(f, c, dir, width, depth)) {
+    if (job.mask[idx]) continue;
+    job.mask[idx] = 1;
+    job.covered++;
+    out.push(idx);
   }
   return out;
 }

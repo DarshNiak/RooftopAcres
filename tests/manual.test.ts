@@ -7,6 +7,8 @@ import { planLanes } from '../src/sim/lanes';
 import { drainEvents, type SimEvent } from '../src/sim/events';
 import { trailOf } from '../src/sim/vehicles';
 import { emptyCabs, HAND_XP, topSpeed } from '../src/sim/manual';
+import { breakdown, ensureCells, ripeCrop, uniform } from '../src/sim/cells';
+import { workCells } from '../src/sim/fieldwork';
 import { fieldOpXp } from '../src/sim/progression';
 import { MACHINES, turnRadius } from '../src/data/machines';
 import { planJob } from '../src/sim/jobs';
@@ -152,9 +154,10 @@ describe('hand driving (§1a.2)', () => {
     const d = driver(s, t, plan.path);
     const events: SimEvent[] = [];
     let ticks = 0;
-    while (f.state === 'STUBBLE' && ticks < 6000) { step(s, d.cmds()); events.push(...drainEvents()); ticks++; }
+    while (!events.some(e => e.k === 'fieldDone') && ticks < 6000) { step(s, d.cmds()); events.push(...drainEvents()); ticks++; }
 
     expect(f.state).toBe('PLOUGHED');
+    expect(uniform(f, 'PLOUGHED')).toBe(true);
     const secs = ticks / 10;
     expect(secs).toBeGreaterThan(60);
     expect(secs).toBeLessThan(180);
@@ -164,8 +167,9 @@ describe('hand driving (§1a.2)', () => {
     const area = f.rect.w * f.rect.h;
     expect(done.k === 'fieldDone' && done.xp).toBe(Math.floor(fieldOpXp(area, true) * HAND_XP));
     expect(s.progression.xp + 0).toBeGreaterThan(xp0);
-    expect(net(s)).toBe(money0 - Math.round(area * 0.02));
-    expect(s.jobs).toHaveLength(0);
+    // fuel is paid square metre by square metre (a part of a coin may still be owed)
+    expect(Math.abs(net(s) - (money0 - area * 0.02))).toBeLessThan(1);
+    expect(s.jobs).toHaveLength(0); // hand work is no job: just the field and the machine
   }, 20000);
 
   it('unhitching mid-field and coming back: the same tractor can hitch its plough again', () => {
@@ -177,7 +181,7 @@ describe('hand driving (§1a.2)', () => {
     t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
     const d = driver(s, t, plan.path);
     for (let i = 0; i < 300; i++) step(s, d.cmds());
-    expect(s.jobs[0].phase).toBe('manual');
+    expect(breakdown(f).find(b => b.state === 'PLOUGHED')!.share).toBeGreaterThan(0);
     for (let i = 0; i < 30; i++) step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 0 }]);
     expect(step(s, [{ type: 'hitch', by: ME, vehicle: t.id }])).toEqual([null]); // unhitch, still driving
     expect(t.implement).toBeUndefined();
@@ -188,29 +192,7 @@ describe('hand driving (§1a.2)', () => {
     expect(t.implement).toBe(p.id);
   }, 20000);
 
-  it('leaving the cab mid-field pauses the job; a hired driver can carry it on', () => {
-    const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
-    step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
-    backUpTo(t, p);
-    step(s, [{ type: 'hitch', by: ME, vehicle: t.id }]);
-    const plan = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), { x: f.rect.x - 6, y: f.rect.y - 6 });
-    t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
-    const d = driver(s, t, plan.path);
-    for (let i = 0; i < 300; i++) step(s, d.cmds());
-    const job = s.jobs[0];
-    expect(job.phase).toBe('manual');
-    const covered = job.covered;
-    expect(covered).toBeGreaterThan(0);
-    step(s, [{ type: 'exitDrive', by: ME, vehicle: t.id }]);
-    expect(p.lowered).toBe(false);
-    const money = s.money;
-    expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
-    expect(s.jobs).toHaveLength(1);
-    expect(s.jobs[0].covered).toBe(covered); // progress kept
-    expect(money - s.money).toBe(s.jobs[0].cost); // fuel already paid by hand: only the driver's wage
-  }, 20000);
-
-  it('Stop while ploughing by hand keeps the work; a hired driver then finishes only what is left', () => {
+  it('plough part of a field by hand: only that part is ploughed; a hired driver does only the rest, priced for the rest', () => {
     const s = farm(), t = rusty(s), p = plough(s), f = f1(s);
     step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
     backUpTo(t, p);
@@ -219,45 +201,72 @@ describe('hand driving (§1a.2)', () => {
     t.pos = { ...plan.entry }; t.dir = { x: 1, y: 0 };
     const d = driver(s, t, plan.path);
     for (let i = 0; i < 700; i++) step(s, d.cmds());
-    const job = s.jobs[0], covered = job.covered;
-    expect(covered / job.total).toBeGreaterThan(0.15);
-    // Stop from the field card while still in the cab: the tool lifts, nothing is undone
-    expect(step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }])).toEqual([null]);
-    expect(p.lowered).toBe(false);
-    expect(s.jobs[0].covered).toBe(covered);
+    const ploughed = breakdown(f).find(b => b.state === 'PLOUGHED')!.share;
+    expect(ploughed).toBeGreaterThan(0.15);
+    expect(ploughed).toBeLessThan(0.85);
+    expect(breakdown(f).find(b => b.state === 'STUBBLE')!.share).toBeCloseTo(1 - ploughed, 5);
     step(s, [{ type: 'exitDrive', by: ME, vehicle: t.id }]);
-    // and stopping the paused job again doesn't throw it away either
-    step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }]);
-    expect(s.jobs[0].covered).toBe(covered);
-    // auto-drive the rest: priced for the remaining part, skips lanes already done
+    expect(p.lowered).toBe(false);
+    expect(s.jobs).toHaveLength(0);
+    // the cells stay as they are: nothing grows back, nothing is undone
+    for (let i = 0; i < 600; i++) step(s);
+    expect(breakdown(f).find(b => b.state === 'PLOUGHED')!.share).toBeCloseTo(ploughed, 5);
+    // a hired driver: priced for the stubble that's left, skips lanes already done
     const rest = planJob(s, 'plough', f.id);
-    expect(rest.resume).toBe(true);
-    expect(rest.runCost).toBe(0);
+    expect(rest.ok).toBe(true);
+    expect(rest.area).toBeCloseTo(f.rect.w * f.rect.h * (1 - ploughed), 0);
+    expect(rest.runCost).toBe(Math.round(rest.area * 0.02));
     const fresh = planLanes(f.rect, MACHINES.p_small.width!, trailOf(t.model, p.model), t.pos, turnRadius(t.model));
-    const money = s.money;
     expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
-    expect(money - s.money).toBe(rest.wage);
     const hired = s.jobs[0];
-    let ticks = 0;
-    while (hired.phase === 'route' || hired.phase === 'drop' || hired.phase === 'hitch') { step(s); ticks++; }
+    while (hired.phase === 'route' || hired.phase === 'drop' || hired.phase === 'hitch') step(s);
     const lanesLeft = hired.work.filter((q, i) => q.low === 1 && (hired.work[i - 1]?.low ?? 0) === 0).length;
     expect(lanesLeft).toBeLessThan(fresh.lanes);
     for (let i = 0; i < 20000 && s.jobs.length; i++) step(s);
-    expect(f.state).toBe('PLOUGHED');
+    expect(uniform(f, 'PLOUGHED')).toBe(true);
   }, 30000);
 
-  it('Stop on a hired job keeps its progress for later', () => {
+  it('plough half, sow that half: only that half grows, and the combine cuts only what is ripe', () => {
+    const s = farm(), f = f1(s);
+    ensureCells(f);
+    const { cols, rows } = { cols: f.rect.w, rows: f.rect.h };
+    const west: number[] = [];
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols / 2; k++) west.push(r * cols + k);
+    // the west half ploughed (as if by hand), then a hired driver sows: only the ploughed half takes seed
+    workCells(s, f, west, 'plough', { by: ME, pay: true, xp: 0 });
+    expect(breakdown(f).map(b => [b.state, b.share])).toEqual([['PLOUGHED', 0.5], ['STUBBLE', 0.5]]);
+    const plan = planJob(s, 'sow', f.id, 'wheat');
+    expect(plan.area).toBe(f.rect.w * f.rect.h / 2);
+    expect(step(s, [{ type: 'startJob', by: ME, kind: 'sow', fieldId: f.id, crop: 'wheat' }])).toEqual([null]);
+    for (let i = 0; i < 20000 && s.jobs.length; i++) step(s);
+    const sown = breakdown(f);
+    expect(sown.find(b => b.state === 'STUBBLE')!.share).toBe(0.5);
+    expect(sown.filter(b => b.crop === 'wheat').reduce((a, b) => a + b.share, 0)).toBe(0.5);
+    // grow: the wheat half ripens, the stubble half stays stubble
+    for (let i = 0; i < 4 * 7200 && !breakdown(f).some(b => b.state === 'READY' && b.share === 0.5); i++) step(s);
+    expect(breakdown(f).map(b => [b.state, b.share]).sort()).toEqual([['READY', 0.5], ['STUBBLE', 0.5]]);
+    // harvest: only the ripe half is cut, its grain = the cells' grain
+    const ripe = ripeCrop(f);
+    expect(ripe.crop).toBe('wheat');
+    expect(ripe.cells).toBe(f.rect.w * f.rect.h / 2);
+    expect(step(s, [{ type: 'hireContractor', by: ME, fieldId: f.id }])).toEqual([null]);
+    for (let i = 0; i < 20000 && s.jobs.length; i++) step(s);
+    expect(uniform(f, 'STUBBLE')).toBe(true);
+    const fee = 0.25;
+    expect(Math.abs((s.storage.wheat ?? 0) - ripe.litres * (1 - fee))).toBeLessThan(2);
+  }, 30000);
+
+  it('Stop on a hired job keeps what it did; the next driver is priced for the rest', () => {
     const s = farm(), f = f1(s);
     expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
     const job = s.jobs[0];
     for (let i = 0; i < 20000 && job.covered < job.total * 0.3; i++) step(s);
-    const covered = job.covered;
     step(s, [{ type: 'cancelJob', by: ME, jobId: job.id }]);
-    expect(s.jobs).toHaveLength(1);
-    expect(s.jobs[0].phase).toBe('manual');
-    expect(s.jobs[0].covered).toBe(covered);
+    expect(s.jobs).toHaveLength(0);
+    const done = breakdown(f).find(b => b.state === 'PLOUGHED')!.share;
+    expect(done).toBeGreaterThan(0.2);
     expect(rusty(s).mode).toBe('parked');
-    expect(planJob(s, 'plough', f.id).resume).toBe(true);
+    expect(planJob(s, 'plough', f.id).area).toBeCloseTo(f.rect.w * f.rect.h * (1 - done), 0);
   }, 30000);
 
   it('hand driving is deterministic (same inputs → same state)', () => {
@@ -296,12 +305,41 @@ describe('opening a saved farm', () => {
     busy.jobs.push({ tractor: b.id, implement: -1, phase: 'work' } as never);
     emptyCabs(busy);
     expect(b.user).toBe('darsh');
-    // …but a hand job left half done (paused) doesn't: an old save with the name stuck on it is cleaned up
-    const half = JSON.parse(JSON.stringify(s)) as GameState;
-    const h = half.vehicles.find(v => v.id === t.id)!;
-    h.drive = undefined;
-    half.jobs.push({ tractor: h.id, implement: -1, phase: 'manual' } as never);
-    emptyCabs(half);
-    expect(h.user).toBeUndefined();
+  });
+});
+
+describe('fields patch by patch: saves and copies (v0.44)', () => {
+  it('a format-14 save: a hired job\'s covered part turns into cells, a paused hand job is dropped, the driver finishes the rest', async () => {
+    const { migrate } = await import('../src/save/migrate');
+    const s = farm(), f = f1(s);
+    expect(step(s, [{ type: 'startJob', by: ME, kind: 'plough', fieldId: f.id }])).toEqual([null]);
+    for (let i = 0; i < 4000 && !(s.jobs[0]?.phase === 'work' && s.jobs[0].covered > s.jobs[0].total * 0.3); i++) step(s, []);
+    const job = s.jobs[0];
+    expect(job.phase).toBe('work');
+    // what an older build saved: no cells, the field still one word, the job's mask = what it covered
+    const old: any = JSON.parse(JSON.stringify(s));
+    const covered = job.mask.filter(Boolean).length;
+    for (const g of old.fields) { delete g.cells; delete g.plants; delete g.rev; }
+    Object.assign(old.fields.find((g: any) => g.num === 1), { state: 'STUBBLE', ploughed: false });
+    old.jobs.push({ ...JSON.parse(JSON.stringify(job)), id: 999, fieldId: old.fields.find((g: any) => g.num === 3).id, phase: 'manual' });
+    old.formatVersion = 14;
+    const m = migrate(old), g = f1(m);
+    expect(m.jobs.map(j => j.id)).toEqual([job.id]);
+    expect(g.cells!.filter(c => (c & 3) === 2)).toHaveLength(covered);
+    // the same farm twice gives the same check
+    expect(hashState(migrate(JSON.parse(JSON.stringify(old))))).toBe(hashState(m));
+    for (let i = 0; i < 20000 && m.jobs.length; i++) step(m, []);
+    expect(m.jobs).toHaveLength(0);
+    expect(uniform(g, 'PLOUGHED')).toBe(true);
+    expect(g.state).toBe('PLOUGHED');
+  });
+
+  it('the farm check (hash) tells a patch apart', () => {
+    const s = farm(), f = f1(s);
+    ensureCells(f);
+    const t: GameState = JSON.parse(JSON.stringify(s));
+    expect(hashState(t)).toBe(hashState(s));
+    f1(t).cells![5] = 2;
+    expect(hashState(t)).not.toBe(hashState(s));
   });
 });

@@ -74,12 +74,12 @@ describe('vehicle-first driving (M8.7)', () => {
     const job = s.jobs[0];
     expect(run(s, 20000, () => job.covered > job.total * 0.2)).toBe(true);
     expect(apply(s, { type: 'enterDrive', by: ME, vehicle: t.id })).toBeNull();
-    expect(job.phase).toBe('manual');
-    const done = job.covered;
+    expect(s.jobs).toHaveLength(0); // yours now: what the driver did is in the field
+    const done = (f.cells ?? []).filter(c => (c & 3) === 2).length;
+    expect(done).toBeGreaterThan(f.rect.w * f.rect.h * 0.15);
     expect(apply(s, { type: 'autoDrive', by: ME, vehicle: t.id })).toBeNull();
     const j2 = s.jobs.find(j => j.tractor === t.id)!;
-    expect(j2.phase).not.toBe('manual');
-    expect(j2.covered).toBe(done);
+    expect(j2.covered).toBeGreaterThanOrEqual(done); // the ploughed part counts as done already
     expect(run(s, 20000, () => f.state === 'PLOUGHED')).toBe(true);
   });
 });

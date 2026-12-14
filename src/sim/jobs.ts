@@ -3,12 +3,13 @@
 import { CROPS, PLANTER_CROPS, SEEDER_CROPS, isBerry, isRoot, type CropId } from '../data/crops';
 import { FERT_PRICE, HOPPER_RATE, feeOf, MACHINES, OFFROAD_FACTOR, OP_RUN_COST, OP_TOOL, sowTool, turnRadius, type OpKind } from '../data/machines';
 import { isGood } from '../data/goods';
-import { rand } from './rng';
 import { store } from './market';
-import { addXp, fieldOpXp } from './progression';
 import { emit } from './events';
 import { book } from './economy';
-import { completeOp, gridSize, markRect, opAllowed, workStrip } from './fields';
+import { gridSize, markRect, opAllowed, workStrip } from './fields';
+import { cellAllows, cellCount, eligible, ensureCells, fieldLitres, ripeCrop } from './cells';
+import { fieldFinished, workCells } from './fieldwork';
+import { noteStat } from './milestones';
 import { CELL } from '../data/map';
 import { isParcel, parcelRule, workable } from './team';
 import { planLanes, TURN_RADIUS } from './lanes';
@@ -44,6 +45,7 @@ export const CONTRACT_SPAWN: Vec = { x: 1016, y: 900 };
 
 /** §5.2 yield formula without the ±5% randomness (shown before Go). */
 export function expectedYield(f: Field): number {
+  if (f.cells) return fieldLitres(f); // worked patch by patch: what is planted, cell by cell
   if (!isGood(f.crop)) return 0;
   const area = f.rect.w * f.rect.h;
   return area * CROPS[f.crop].yield * (1 + f.soil) * (f.fertilised ? 1.3 : 1) * (f.ploughed ? 1.05 : 1)
@@ -74,8 +76,8 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
   const fail = (error: string): JobPlan => ({ ok: false, error, cost: 0, seedCost: 0, runCost: 0, eta: 0, area: 0 });
   if (!f) return fail('No such field');
   if (!workable(s, f)) return fail('We don’t own this field yet');
-  if (s.jobs.some(j => j.fieldId === fieldId && !pausedManual(s, j))) return fail('Someone is already working this field');
-  if (!opAllowed(f, kind)) return fail(`Can’t ${kind} a field that is ${f.state.toLowerCase()}`);
+  if (s.jobs.some(j => j.fieldId === fieldId)) return fail('A hired driver is already working this field');
+  if (kind !== 'harvest' && !todo(f, kind, crop)) return fail(`Nothing to ${kind} on this field`);
   const team = parcelRule(s, f, kind, true);
   if (team) return fail(team);
   if (kind === 'sow') {
@@ -103,15 +105,15 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
     const need = Math.min(...freeImpls.map(i => MACHINES[i.model].hpNeeded ?? 0));
     return fail(`Needs ${need} hp`);
   }
-  const area = f.rect.w * f.rect.h;
-  // carrying on a stopped job: fuel and seed were paid when it began; the driver is paid for what's left
-  const resume = pausedJob(s, fieldId, kind, crop);
+  // only the part of the field that still needs this op is worked (and paid for)
+  const area = todo(f, kind, crop) * cellArea(f);
+  const resume = undefined;
   // the co-op pays fuel and seed on its own fields (team jobs); the driver is still ours
   const coop = isParcel(s, f);
-  const runCost = resume || coop ? 0 : Math.round(area * OP_RUN_COST[kind]);
-  const seedCost = resume || coop ? 0 : kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost)
+  const runCost = coop ? 0 : Math.round(area * OP_RUN_COST[kind]);
+  const seedCost = coop ? 0 : kind === 'sow' && crop ? Math.round(area * CROPS[crop].seedCost)
     : kind === 'fertilise' ? Math.round(area * HOPPER_RATE.spreader! * FERT_PRICE) : 0;
-  const eta = estimate(s, best.t, best.i, f, resume);
+  const eta = estimate(s, best.t, best.i, f, kind, crop);
   const wage = driverWage(eta);
   const cost = runCost + seedCost + wage;
   if (s.money < 0) return { ok: false, error: 'We’re in the red — sell something first', tractor: best.t, implement: best.i, cost, seedCost, runCost, eta, area, wage };
@@ -120,31 +122,48 @@ export function planJob(s: GameState, kind: OpKind, fieldId: number, crop?: Crop
 }
 
 /** A stopped (paused) job on this field that a new job of this kind would carry on. */
-export function pausedJob(s: GameState, fieldId: number, kind: OpKind, crop?: CropId): Job | undefined {
-  const j = s.jobs.find(j => j.fieldId === fieldId && pausedManual(s, j));
-  return j && j.kind === kind && (kind !== 'sow' || j.crop === crop) ? j : undefined;
+export function pausedJob(_s: GameState, _fieldId: number, _kind: OpKind, _crop?: CropId): Job | undefined { return undefined; }
+
+/** Cells of the field that `kind` would change (a field never worked counts as one piece). */
+export function todo(f: Field, kind: OpKind, crop?: CropId): number {
+  if (f.cells) return eligible(f, kind, crop);
+  return opAllowed(f, kind) ? cellCount(f) : 0;
+}
+const cellArea = (f: Field) => (f.rect.w * f.rect.h) / cellCount(f);
+/** The cells a hired driver has nothing to do on (marked done before the job starts). */
+function skipMask(f: Field, kind: OpKind, crop?: CropId): number[] {
+  const n = cellCount(f);
+  if (!f.cells) return new Array(n).fill(opAllowed(f, kind) ? 0 : 1);
+  return f.cells.map(c => (cellAllows(f, c, kind, crop) ? 0 : 1));
+}
+/** What the harvester would cut here: the ripe crop with the most cells. */
+function ripeOf(f: Field, roots?: boolean): { crop?: CropId; cells: number; litres: number } {
+  if (f.cells) return ripeCrop(f, roots);
+  if (f.state !== 'READY' || !f.crop || (roots !== undefined && isRoot(f.crop) !== roots)) return { cells: 0, litres: 0 };
+  return { crop: f.crop, cells: cellCount(f), litres: expectedYield(f) };
 }
 
 function planHarvest(s: GameState, f: Field, contractor: boolean, prefer?: number): JobPlan {
-  if (isBerry(f.crop)) contractor = true;               // berries are picked by hand: only the crew does it
-  const area = f.rect.w * f.rect.h;
-  const gross = Math.round(expectedYield(f));
+  const ripe = ripeOf(f);
+  if (!ripe.crop) return { ok: false, error: 'Nothing ripe to harvest here', cost: 0, seedCost: 0, runCost: 0, eta: 0, area: 0 };
+  const crop = ripe.crop;
+  if (isBerry(crop)) contractor = true;               // berries are picked by hand: only the crew does it
+  const area = ripe.cells * cellArea(f);
+  const gross = Math.round(ripe.litres);
   if (contractor) {
-    const fee = Math.round(gross * feeOf(f.crop));
-    const bill = { id: -1, model: isBerry(f.crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: CONTRACT_SPAWN, dir: { x: -1, y: 0 } } as Vehicle;
-    return { ok: true, cost: 0, seedCost: 0, runCost: 0, eta: estimate(s, bill, bill, f), area, litres: gross - fee, fee, contractor: true };
+    const fee = Math.round(gross * feeOf(crop));
+    const bill = { id: -1, model: isBerry(crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: CONTRACT_SPAWN, dir: { x: -1, y: 0 } } as Vehicle;
+    return { ok: true, cost: 0, seedCost: 0, runCost: 0, eta: estimate(s, bill, bill, f, 'harvest', crop), area, litres: gross - fee, fee, contractor: true };
   }
-  const root = isRoot(f.crop);
+  const root = isRoot(crop);
   const mine = s.vehicles.filter(v => v.kind === 'harvester' && !MACHINES[v.model].npc && !!MACHINES[v.model].roots === root);
   if (!mine.length) return { ok: false, error: root ? 'No root harvester yet — buy an Ironoak Root Lifter or hire Bill’s Harvest Co.' : 'No harvester yet — hire Bill’s Harvest Co.', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
   const free = mine.filter(v => !busy(s, v.id)).sort((a, b) => (b.id === prefer ? 1e6 : 0) + (MACHINES[b.model].width ?? 0) - (a.id === prefer ? 1e6 : 0) - (MACHINES[a.model].width ?? 0));
   if (!free.length) return { ok: false, error: 'Our harvester is busy', cost: 0, seedCost: 0, runCost: 0, eta: 0, area };
   const h = free[0];
-  const resume = pausedJob(s, f.id, 'harvest');
-  const runCost = resume ? 0 : Math.round(area * OP_RUN_COST.harvest);
-  const eta = estimate(s, h, h, f, resume), wage = driverWage(eta);
-  const litres = resume ? Math.max(0, resume.yieldL! - resume.got!) : gross;
-  const plan: JobPlan = { ok: true, tractor: h, implement: h, cost: runCost + wage, seedCost: 0, runCost, eta, area, litres, fee: 0, wage, resume: !!resume };
+  const runCost = Math.round(area * OP_RUN_COST.harvest);
+  const eta = estimate(s, h, h, f, 'harvest', crop), wage = driverWage(eta);
+  const plan: JobPlan = { ok: true, tractor: h, implement: h, cost: runCost + wage, seedCost: 0, runCost, eta, area, litres: gross, fee: 0, wage, resume: false };
   if (s.money < plan.cost) return { ...plan, ok: false, error: `Needs ${plan.cost} coins` };
   return plan;
 }
@@ -154,7 +173,7 @@ function legTime(from: Vec, path: PathPt[], road: number): number {
 }
 
 /** ETA = route length / speed + lane length / work speed + turns (§7.3). */
-function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field, resume?: Job): number {
+function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field, kind: OpKind, crop?: CropId): number {
   const road = MACHINES[t.model].roadSpeed ?? 6;
   let pos = t.pos, secs = 0;
   if (t.id !== i.id && t.implement !== i.id) {
@@ -164,7 +183,7 @@ function estimate(s: GameState, t: Vehicle, i: Vehicle, f: Field, resume?: Job):
     const p = route(pos, h.pos); secs += legTime(pos, p, road) + 3; pos = h.pos;
   }
   const def = MACHINES[i.model];
-  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos, turnRadius(t.model), resume && laneDone(f, resume));
+  const plan = planLanes(f.rect, def.width!, t.id === i.id ? 0 : trailOf(t.model, i.model), pos, turnRadius(t.model), laneDone(f, { mask: skipMask(f, kind, crop) } as Job));
   const r = route(pos, plan.entry);
   secs += legTime(pos, r, road);
   secs += pathLength(plan.entry, plan.path, 2) / (def.workSpeed || 3) + pathLength(plan.entry, plan.path, 3) / Math.min(TURN_SPEED, Math.sqrt(0.3 * 9.81 * turnRadius(t.model)));
@@ -176,15 +195,15 @@ export function startJob(s: GameState, by: FarmerId, kind: OpKind, fieldId: numb
   const plan = planJob(s, kind, fieldId, crop, prefer, contractor);
   if (!plan.ok) return plan.error!;
   const f = fieldById(s, fieldId)!;
+  ensureCells(f);
   if (kind === 'harvest') return startHarvest(s, by, f, plan);
   const t = plan.tractor!, i = plan.implement!;
-  const { cols, rows } = gridSize(f);
-  // a half-done hand job of the same kind is carried on (its coverage is kept, already paid for)
-  const paused = takePaused(s, fieldId, kind, crop);
+  // cells that don't need this op count as done from the start: the driver skips those lanes
+  const mask = skipMask(f, kind, kind === 'sow' ? crop : undefined);
   const job: Job = {
     id: s.nextId++, kind, fieldId, crop: kind === 'sow' ? crop : undefined,
     tractor: t.id, implement: i.id, by, startedBy: by,
-    phase: 'route', mask: paused ? paused.mask : new Array(cols * rows).fill(0), covered: paused ? paused.covered : 0, total: cols * rows,
+    phase: 'route', mask, covered: mask.reduce((a, b) => a + b, 0), total: mask.length,
     cost: plan.cost, startedTick: s.tick, work: [],
   };
   s.money -= plan.cost;
@@ -205,38 +224,29 @@ export function startJob(s: GameState, by: FarmerId, kind: OpKind, fieldId: numb
   return null;
 }
 
-/** Remove a paused hand job on this field; returns it when it was the same op. */
-function takePaused(s: GameState, fieldId: number, kind: OpKind, crop?: CropId): Job | undefined {
-  const idx = s.jobs.findIndex(j => j.fieldId === fieldId && pausedManual(s, j));
-  if (idx < 0) return undefined;
-  const j = s.jobs.splice(idx, 1)[0];
-  return j.kind === kind && (kind !== 'sow' || j.crop === crop) ? j : undefined;
-}
 
 function startHarvest(s: GameState, by: FarmerId, f: Field, plan: JobPlan): string | null {
+  const crop = ripeOf(f).crop!;
   let h: Vehicle;
   if (plan.contractor) {
     h = {
-      id: s.nextId++, model: isBerry(f.crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: { ...CONTRACT_SPAWN }, dir: { x: -1, y: 0 }, speed: 0,
-      mode: 'driving', path: [], pathIdx: 0, lowered: false, parkedTick: s.tick, dirt: 0, user: isBerry(f.crop) ? 'Pickers' : 'Bill',
+      id: s.nextId++, model: isBerry(crop) ? 'h_pickers' : 'h_contract', kind: 'harvester', pos: { ...CONTRACT_SPAWN }, dir: { x: -1, y: 0 }, speed: 0,
+      mode: 'driving', path: [], pathIdx: 0, lowered: false, parkedTick: s.tick, dirt: 0, user: isBerry(crop) ? 'Pickers' : 'Bill',
     };
     s.vehicles.push(h);
   } else {
     h = plan.tractor!;
     h.user = by;
   }
-  const paused = takePaused(s, f.id, 'harvest');
-  const { cols, rows } = gridSize(f);
-  // the real yield: §5.2 formula × 0.95..1.05 from the farm RNG, minus Bill's share
-  const gross = Math.round(expectedYield(f) * (0.95 + rand(s) * 0.1));
-  const net = plan.contractor ? gross - Math.round(gross * feeOf(f.crop)) : gross;
-  h.tank = { good: isGood(f.crop) ? f.crop : undefined, litres: h.tank?.litres ?? 0 };
+  // the grain: cell by cell as it is cut (§5.2 formula per cell), minus Bill's share
+  if (!h.tank?.litres) h.tank = { good: isGood(crop) ? crop : undefined, litres: 0 };
+  const mask = skipMask(f, 'harvest', crop);
   const job: Job = {
-    id: s.nextId++, kind: 'harvest', fieldId: f.id, crop: f.crop ?? undefined,
+    id: s.nextId++, kind: 'harvest', fieldId: f.id, crop,
     tractor: h.id, implement: h.id, by, startedBy: by,
-    phase: 'route', mask: paused ? paused.mask : new Array(cols * rows).fill(0), covered: paused ? paused.covered : 0, total: cols * rows,
+    phase: 'route', mask, covered: mask.reduce((a, b) => a + b, 0), total: mask.length,
     cost: plan.cost, startedTick: s.tick, work: [],
-    contractor: plan.contractor, yieldL: paused ? paused.yieldL! : net, got: paused ? paused.got! : 0,
+    contractor: plan.contractor, yieldL: plan.litres ?? 0, got: 0,
   };
   s.money -= plan.cost;
   book(s, 'work', -(plan.cost - (plan.wage ?? 0)));
@@ -258,13 +268,8 @@ export function cancelJob(s: GameState, by: FarmerId, jobId: number): string | n
   void by;
   const t = byId(s, job.tractor);
   const tool = byId(s, job.implement);
-  // being driven by hand: stopping just lifts the tool; the field keeps what was done
-  if (job.phase === 'manual' && t?.drive) { if (tool) tool.lowered = false; return null; }
-  // already stopped: nothing to do, its progress waits for anyone
-  if (pausedManual(s, job)) return null;
-  const keep = job.covered > 0 && !job.finished && job.phase !== 'exit' && job.phase !== 'leave';
-  if (keep) { job.phase = 'manual'; job.work = []; job.full = false; job.resume = undefined; }
-  else s.jobs.splice(idx, 1);
+  // what was done stays done (it's in the field's cells): anyone can carry on, by hand or hired
+  s.jobs.splice(idx, 1);
   // grain already on board is never lost (P6): it goes to the silo
   if (t?.tank?.good && t.tank.litres > 0) { store(s, t.tank.good, t.tank.litres, job.startedBy); t.tank.litres = 0; }
   if (tool && tool !== t) tool.lowered = false;
@@ -432,12 +437,17 @@ export function tickJobs(s: GameState, dt: number) {
           const strip = workStrip(i, MACHINES[i.model], t.speed, dt);
           const cells = markRect(f, job, strip.c, i.dir, MACHINES[i.model].width! * 1.1, strip.depth);
           if (cells.length) {
-            emit({ k: 'cells', fieldId: f.id, cells });
-            if (job.kind === 'harvest') credit(job, t, Math.floor((job.yieldL! * job.covered) / job.total) - job.got!);
+            const r = hiredWork(s, job, f, t, cells);
+            if (r.worked.length) emit({ k: 'cells', fieldId: f.id, cells: r.worked });
+            if (r.full) {
+              // the tank filled: the cells it couldn't take are left for when it comes back
+              const done = new Set(r.worked);
+              for (const c of cells) if (!done.has(c) && cellAllows(f, f.cells![c], 'harvest', job.crop)) { job.mask[c] = 0; job.covered--; }
+            }
           }
         }
         if (arrived || job.covered >= job.total * 0.995) finishWork(s, job, t, i, f);
-        else if (job.kind === 'harvest' && t.tank!.litres >= (MACHINES[t.model].tank ?? Infinity)) {
+        else if (job.kind === 'harvest' && t.tank!.litres + 1 >= (MACHINES[t.model].tank ?? Infinity)) {
           // tank full (§7.5): default "Go to silo", then come back and carry on
           job.resume = Math.max(0, t.pathIdx - 2);
           i.lowered = false;
@@ -498,21 +508,41 @@ export function credit(job: Job, t: Vehicle, n: number) {
   t.tank!.litres += n;
 }
 
+/** A hired driver (or Bill) works these cells: no fuel / seed per m² (paid up front), XP as it goes. */
+function hiredWork(s: GameState, job: Job, f: Field, t: Vehicle, cells: number[], noCap = false) {
+  const harvest = job.kind === 'harvest';
+  const r = workCells(s, f, cells, job.kind, {
+    by: job.startedBy, pay: false, xp: job.contractor ? 0 : 1, crop: job.crop,
+    harvester: harvest ? t : undefined, cap: harvest && !noCap ? MACHINES[t.model].tank ?? Infinity : undefined,
+    fee: job.contractor ? feeOf(job.crop ?? null) : 0,
+  });
+  if (harvest) job.got = (job.got ?? 0) + r.litres;
+  return r;
+}
+
 function finishWork(s: GameState, job: Job, t: Vehicle, i: Vehicle, f: Field) {
   // hired / auto-driven work is never Perfect: that is the reward for driving yourself (§1a.4)
   const perfect = false;
-  const area = f.rect.w * f.rect.h;
+  // the last few % "sweep-fill" (§7.1): cells the lanes just missed are done too
+  const rest: number[] = [];
+  for (let k = 0; k < job.mask.length; k++) if (!job.mask[k]) rest.push(k);
+  if (rest.length) { const r = hiredWork(s, job, f, t, rest, true); if (r.worked.length) emit({ k: 'cells', fieldId: f.id, cells: r.worked }); }
   if (job.kind === 'harvest') {
-    // the last few % "sweep-fill" (§7.1): the whole field's yield is ours
-    credit(job, t, job.yieldL! - job.got!);
     const good = t.tank!.good!;
-    const gross = job.contractor ? Math.round(job.yieldL! / (1 - feeOf(job.crop))) : job.yieldL!;
-    const yieldPerfect = f.perfect;
-    f.harvest = { crop: f.crop!, litres: job.yieldL!, by: job.startedBy, day: s.clock.day, perfect: yieldPerfect };
-    emit({ k: 'harvested', fieldId: f.id, good, litres: job.yieldL!, fee: gross - job.yieldL!, perfect: yieldPerfect, by: job.startedBy });
+    // the last part of a litre goes in too
+    if (t.tank!.frac) { t.tank!.litres += Math.round(t.tank!.frac); t.tank!.frac = 0; }
+    const net = Math.round(job.got ?? 0);
+    const gross = job.contractor ? Math.round(net / (1 - feeOf(job.crop ?? null))) : net;
+    f.harvest = { crop: job.crop ?? (good as CropId), litres: net, by: job.startedBy, day: s.clock.day, perfect: false };
+    emit({ k: 'harvested', fieldId: f.id, good, litres: net, fee: gross - net, perfect: false, by: job.startedBy });
   }
-  completeOp(s, f, job, perfect);
-  if (!job.contractor) addXp(s, fieldOpXp(area, perfect));
+  if (fieldFinished(f, job.kind)) {
+    if (job.kind === 'plough' || job.kind === 'cultivate') f.perfect = false;
+    if (job.kind !== 'fertilise') noteStat(s, job.startedBy, job.kind === 'harvest' ? 'harvests' : job.kind === 'sow' ? 'sown' : 'tilled');
+    if (job.kind === 'harvest' && job.crop === 'potato') noteStat(s, job.startedBy, 'potatoes');
+    if (job.kind === 'harvest' && job.crop === 'sugarbeet') noteStat(s, job.startedBy, 'beets');
+    if (job.kind === 'harvest' && job.crop === 'strawberry') noteStat(s, job.startedBy, 'berries');
+  }
   i.lowered = false;
   job.mask.fill(1);
   job.covered = job.total;

@@ -14,8 +14,9 @@ import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 import type { CrewState } from './workers';
 import type { BookRec } from './book';
+import type { Planting } from './cells';
 
-export const FORMAT_VERSION = 14;
+export const FORMAT_VERSION = 15;
 
 export type Id = number;
 export type FarmerId = string;
@@ -27,8 +28,20 @@ export interface Field {
   state: FieldStateName; crop: CropId | null; growth: number;
   fertilised: boolean; ploughed: boolean; perfect: boolean;
   sownBy?: FarmerId; sownDay?: number; lastWorkedBy?: FarmerId; inSeason: boolean;
+  /** hand work in progress (v0.44): which op, cells driven over (overlaps count again) since it began — for Perfect */
+  sweep?: { kind: string; by: FarmerId; swept: number };
   /** last harvest, for the field card */
   harvest?: { crop: CropId; litres: number; by: FarmerId; day: number; perfect: boolean };
+  /**
+   * Worked patch by patch (v0.44, sim/cells.ts): one number per 1 × 1 m cell (ground, fertilised,
+   * ploughed, planting), row by row. Fields we have never worked have none: they are all `state`.
+   * `state`, `crop`, `growth` … above are then a summary of the cells (what most of it is).
+   */
+  cells?: number[];
+  /** what is growing on the cells: one entry per crop sown on one day (null = free slot) */
+  plants?: (Planting | null)[];
+  /** bumped whenever a cell changes (the renderer redraws the field) */
+  rev?: number;
 }
 
 /** A path point. s: speed class (0 road, 1 off-road, 2 work, 3 turn). low: implement lowered from here on. */
@@ -51,7 +64,8 @@ export interface Vehicle {
   user?: FarmerId; lastDriver?: FarmerId; parkedTick: number;
   dirt: number; boughtBy?: FarmerId; boughtDay?: number;
   /** harvesters / trailers: grain on board; seeders, planters, spreaders: seed or fertiliser in the hopper (no good) */
-  tank?: { good?: GoodId; litres: number };
+  // frac: grain cut cell by cell, the part of a litre not in the tank yet
+  tank?: { good?: GoodId; litres: number; frac?: number };
   /** hand-driven harvester: the unloading pipe is out (`to`: the trailer it pours into, 0 the silo, none = nothing in reach) */
   pipe?: { to?: Id; sofar: number };
   /** in a mud hole (sim/mud.ts): how far it has sunk 0..1; stuck = a dead hole until towed; towed = being dragged out */
@@ -133,6 +147,8 @@ export interface GameState {
   rng: number;
   nextId: Id;
   money: number;
+  /** fractions still owed from work done cell by cell (paid / awarded once they reach a whole coin / XP) */
+  carry?: { coins: number; xp: number };
   loan: number;
   fields: Field[];
   vehicles: Vehicle[];

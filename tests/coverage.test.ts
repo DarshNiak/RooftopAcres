@@ -42,7 +42,7 @@ describe('coverage cells (§7.1)', () => {
     const old = new Array(oc * or).fill(0);
     old[0] = 1; old[oc + 3] = 1; // two old cells
     s.formatVersion = 5;
-    s.jobs = [{ id: 99, kind: 'plough', fieldId: f1.id, mask: old, covered: 2, total: oc * or, swept: 3, phase: 'manual' }];
+    s.jobs = [{ id: 99, kind: 'plough', fieldId: f1.id, mask: old, covered: 2, total: oc * or, swept: 3, phase: 'route' }];
     const m = migrate(JSON.parse(JSON.stringify(s))) as any;
     expect(m.formatVersion).toBe(FORMAT_VERSION);
     const j = m.jobs[0];

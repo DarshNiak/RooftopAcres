@@ -36,7 +36,7 @@ describe('growth (§5.3)', () => {
   it('wheat sown on day 1 is ready after 3 game days (36 real minutes) and waits forever', () => {
     const s = farm();
     const f1 = field(s, 1);
-    Object.assign(f1, { state: 'SOWN', crop: 'wheat', growth: 0 });
+    Object.assign(f1, { cells: undefined, state: 'SOWN', crop: 'wheat', growth: 0 });
     const ticks = run(s, () => f1.state === 'READY', 25000);
     // rain days (M14) grow 10% faster, so it can be a little quicker than 36 minutes
     expect(ticks / 10 / 60).toBeGreaterThan(32.5);
@@ -127,7 +127,7 @@ describe('own harvester (§7.5)', () => {
     s.vehicles.push(h);
     // a big ripe barley field: more than one 4 000 L tank
     const f6 = field(s, 6);
-    Object.assign(f6, { owned: true, state: 'READY', crop: 'barley', growth: 1, perfect: true, ploughed: true });
+    Object.assign(f6, { cells: undefined, owned: true, state: 'READY', crop: 'barley', growth: 1, perfect: true, ploughed: true });
     return { s, h, f6 };
   }
   it('fills the tank, drives to the silo, unloads, comes back and finishes', () => {

@@ -6,6 +6,8 @@ import type { GameState } from '../sim/state';
 import { stats } from '../sim/milestones';
 import type { Camera } from '../render/camera';
 import { grandpaName } from '../data/grandpa';
+import { doneShare } from '../sim/fieldwork';
+import type { OpKind } from '../data/machines';
 
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
@@ -22,7 +24,11 @@ interface Step {
 }
 
 const field = (num: number) => (s: GameState) => { const f = s.fields.find(f => f.num === num); return f ? { x: f.rect.x + f.rect.w / 2, y: f.rect.y + f.rect.h / 2 } : null; };
-const jobOn = (s: GameState, num: number, kind?: string) => { const f = s.fields.find(f => f.num === num); return !!f && s.jobs.some(j => j.fieldId === f.id && (!kind || j.kind === kind)); };
+/** someone is at it: a hired driver on the field, or part of it already done by hand (v0.44 fields go patch by patch) */
+const jobOn = (s: GameState, num: number, kind?: OpKind) => { const f = s.fields.find(f => f.num === num); return !!f && (s.jobs.some(j => j.fieldId === f.id && (!kind || j.kind === kind)) || (!!kind && kind !== 'harvest' && doneShare(f, kind) > 0)); };
+
+/** share of a field done for an op (reads only) */
+const worked = (s: GameState, num: number, kind: OpKind) => { const f = s.fields.find(f => f.num === num); return f ? doneShare(f, kind) : 0; };
 
 export const GUIDE: Step[] = [
   {
@@ -32,7 +38,7 @@ export const GUIDE: Step[] = [
   },
   {
     id: 'harvest', target: { k: 'world', at: field(2) },
-    say: 'Crops take a few days to grow, so I’ve lent you a ripe field — <b>Field 2</b>. Your old combine is in the yard: hop in and cut it, or tap the field and send a hired hand. <b>Bill</b>’s crew is still about if you’d rather.',
+    say: 'Crops take a few days to grow, so I’ve lent you a ripe field — <b>Field 2</b>. Your old combine is in the yard: hop in and drive it over the wheat — or tap the field and hire <b>Bill</b>’s crew.',
     busy: s => jobOn(s, 2, 'harvest') ? 'The wheat’s coming in! When the tank fills, pull up by the silo — or beside a trailer — and tap <b>Unload</b> 🌾' : null,
     done: s => stats(s).harvests >= 1,
   },
@@ -43,15 +49,16 @@ export const GUIDE: Step[] = [
   },
   {
     id: 'plough', target: { k: 'world', at: field(1) },
-    say: 'Now <b>Field 1</b> needs ploughing. Tap Old Rusty → <b>🔗 Hitch</b> the plough and drive in yourself (shift to <b>L</b> 🐢 for ploughing — it’s slow and strong) — or tap Field 1 and send a hired hand.',
+    say: 'Now <b>Field 1</b> needs ploughing. Tap Old Rusty → <b>🔗 Hitch</b> the plough and drive onto the field (shift to <b>L</b> 🐢 for ploughing — it’s slow and strong). Plough as much as you like — in the cab, <b>🧑‍🌾 Auto</b> hands the rest to a hired driver.',
     busy: s => jobOn(s, 1, 'plough') ? 'That’s the way — nice straight furrows! 🚜' : null,
-    done: s => stats(s).tilled >= 1,
+    // a good part of Field 1 worked counts too: fields go patch by patch now (v0.44)
+    done: s => stats(s).tilled >= 1 || worked(s, 1, 'plough') + worked(s, 1, 'sow') >= 0.2,
   },
   {
     id: 'sow', target: { k: 'world', at: field(1) },
-    say: 'Lovely soil. Now <b>sow</b> Field 1 — wheat is a fine start. Hitch the seeder, or tap the field.',
+    say: 'Lovely soil. Now <b>sow</b> Field 1 — wheat is a fine start. Hitch the seeder and drive over the ploughed ground — only the bits you sow will grow.',
     busy: s => jobOn(s, 1, 'sow') ? 'Seeds going in — they’ll sprout in no time 🌱' : null,
-    done: s => stats(s).sown >= 1,
+    done: s => stats(s).sown >= 1 || worked(s, 1, 'sow') >= 0.2,
   },
   {
     id: 'friends', target: { k: 'el', sel: '.netpill' }, ok: 'Later',

@@ -6,6 +6,7 @@
 import { MACHINES, type MachineDef } from '../data/machines';
 import { inRect, onRoad } from '../data/map';
 import { byId } from './vehicles';
+import { cellState } from './cells';
 import type { GameState, Vec, Vehicle } from './state';
 
 export const G = 9.81;
@@ -35,7 +36,14 @@ const LOOSE: Surface = { crr: 0.11, mu: 0.45, lat: 0.28, kind: 'loose' };
 export function surfaceAt(s: GameState, x: number, y: number): Surface {
   for (const f of s.fields) {
     if (!inRect(x, y, f.rect)) continue;
-    return f.state === 'PLOUGHED' || f.state === 'CULTIVATED' ? LOOSE : f.state.startsWith('GRASS') ? GRASS : SOIL;
+    // worked patch by patch: the ground right here (v0.44)
+    let st = f.state;
+    if (f.cells) {
+      const cols = Math.round(f.rect.w), k = Math.floor(x - f.rect.x), r = Math.floor(y - f.rect.y);
+      const c = f.cells[(r < 0 ? 0 : r >= Math.round(f.rect.h) ? Math.round(f.rect.h) - 1 : r) * cols + (k < 0 ? 0 : k >= cols ? cols - 1 : k)];
+      if (c !== undefined) st = cellState(f, c);
+    }
+    return st === 'PLOUGHED' || st === 'CULTIVATED' ? LOOSE : st.startsWith('GRASS') ? GRASS : SOIL;
   }
   return onRoad(x, y, 1) ? ROAD : GRASS;
 }

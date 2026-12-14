@@ -118,6 +118,8 @@ export function newTeamJob(s: GameState, week: number): TeamJob {
     const f = s.fields.find(x => x.id === id)!;
     if (kind === 'harvest') Object.assign(f, { state: 'READY', crop: CROPS[crop] ? crop : 'wheat', growth: 1, perfect: false, fertilised: false });
     else Object.assign(f, { state: 'STUBBLE', crop: null, growth: 0 });
+    // set up afresh for the week: its cells (if it had any) start again from this state
+    f.cells = undefined; f.plants = undefined; f.rev = (f.rev ?? 0) + 1;
   }
   return t;
 }

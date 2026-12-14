@@ -11,7 +11,8 @@ import { FERT_PRICE, MACHINES, OP_VERB } from '../data/machines';
 import { pipeTarget } from '../sim/grain';
 import { TOW_FEE, towable, towStrongEnough } from '../sim/mud';
 import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { hitchable, needsPower, toolOf, topSpeed } from '../sim/manual';
+import { hitchable, needsPower, TOOL_OP, toolOf, topSpeed } from '../sim/manual';
+import { doneShare } from '../sim/fieldwork';
 import { fmt } from '../render/world';
 import { DROP_NAME, dropAt, nearSilo, trailerOf } from '../sim/deliveries';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
@@ -427,9 +428,11 @@ export class DriveUI {
     const td = t ? MACHINES[t.model] : undefined;
     const impl = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : undefined;
     const near = !impl && v.kind === 'tractor' ? hitchable(s, v) : undefined;
-    const job = s.jobs.find(j => j.tractor === v.id && j.phase === 'manual');
-    const f = job ? s.fields.find(f => f.id === job.fieldId) : s.fields.find(f => t && t.pos.x >= f.rect.x && t.pos.x < f.rect.x + f.rect.w && t.pos.y >= f.rect.y && t.pos.y < f.rect.y + f.rect.h);
-    const pct = job ? Math.min(100, Math.floor(job.covered / job.total * 100)) : 0;
+    const f = s.fields.find(f => t && t.pos.x >= f.rect.x && t.pos.x < f.rect.x + f.rect.w && t.pos.y >= f.rect.y && t.pos.y < f.rect.y + f.rect.h);
+    // working a field by hand (v0.44): how much of it is done for what this tool does
+    const op = td?.tool ? TOOL_OP[td.tool] : undefined;
+    const job = f && f.cells && op && t?.lowered ? { kind: op } : undefined;
+    const pct = job && f ? Math.floor(doneShare(f, job.kind) * 100) : 0;
     const tank = v.tank && (m.tank ?? 0) < 1e8 ? Math.min(100, v.tank.litres / m.tank! * 100) : -1;
     const powered = td && needsPower(td.tool);
     const tr = trailerOf(s, v);

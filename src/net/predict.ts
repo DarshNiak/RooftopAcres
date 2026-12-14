@@ -4,10 +4,12 @@
 // every copy (yours included, a moment later) does the same field work and stays identical.
 // Until then, what you see of your own machine is this local copy (view()).
 import type { Command } from '../sim/commands';
-import type { Gear, GameState, Job, Vehicle } from '../sim/state';
-import { lastStruck, moveDriven, needsPower, POSE_DT, toolOf } from '../sim/manual';
-import { markRect, workStrip } from '../sim/fields';
-import { MACHINES } from '../data/machines';
+import type { Field, Gear, GameState, Vehicle } from '../sim/state';
+import { lastStruck, moveDriven, needsPower, POSE_DT, TOOL_OP, toolOf } from '../sim/manual';
+import { rectCells, workStrip } from '../sim/fields';
+import { cellAllows, workCell } from '../sim/cells';
+import type { CropId } from '../data/crops';
+import { MACHINES, type OpKind } from '../data/machines';
 import { inRect } from '../data/map';
 import { flingDir, whoBreaks } from '../sim/wreck';
 
@@ -28,7 +30,8 @@ export class Predictor {
   private cache: { s: GameState; tick: number; n: number; view: GameState } | null = null;
   private stopped = false;
   /** soil we have just worked, shown at once (the shared farm catches up a moment later) */
-  private paint = new Map<number, Uint8Array>();
+  /** cells our tool has gone over that the farm hasn't confirmed yet: field id → (cell → when), and the op */
+  private paint = new Map<number, { kind: OpKind; crop?: CropId; at: Map<number, number> }>();
 
   constructor(private me: string, private send: (c: Command) => void, private now: () => number = () => performance.now()) {}
 
@@ -93,18 +96,37 @@ export class Predictor {
 
   /** Mark the cells under our working tool now, the way handWork will once the pose comes back. */
   private paintAhead(view: GameState, car: Vehicle) {
-    for (const id of [...this.paint.keys()]) if (!view.jobs.some(j => j.id === id)) this.paint.delete(id);
+    const now = this.now();
+    // forget cells the farm has done by now (or never did: after 3 s they were refused)
+    for (const [fid, p] of this.paint) {
+      const f = view.fields.find(f => f.id === fid);
+      for (const [i, at] of p.at) if (!f?.cells || now - at > 3000 || !cellAllows(f, f.cells[i], p.kind, p.kind === 'sow' ? p.crop : undefined)) p.at.delete(i);
+      if (!p.at.size) this.paint.delete(fid);
+    }
     const t = toolOf(view, car);
     if (!t?.lowered) return;
     const def = MACHINES[t.model];
-    if (!def.width || (needsPower(def.tool) && !t.on)) return;
+    const kind = def.tool ? TOOL_OP[def.tool] : undefined;
+    if (!kind || !def.width || (needsPower(def.tool) && !t.on)) return;
     const f = view.fields.find(f => inRect(t.pos.x, t.pos.y, f.rect));
-    const job = f && view.jobs.find(j => j.fieldId === f.id && j.phase === 'manual' && j.tractor === car.id);
-    if (!f || !job) return;
-    let m = this.paint.get(job.id);
-    if (!m) { m = new Uint8Array(job.mask.length); this.paint.set(job.id, m); }
+    if (!f?.cells) return; // the farm sets a field up the first time it's worked
+    const crop: CropId | undefined = kind === 'sow' ? t.seed ?? (def.tool === 'planter' ? 'potato' : 'wheat') : undefined;
+    let p = this.paint.get(f.id);
+    if (!p || p.kind !== kind || p.crop !== crop) { p = { kind, crop, at: new Map() }; this.paint.set(f.id, p); }
     const strip = workStrip(t, def, car.speed, POSE_DT);
-    markRect(f, { mask: m, covered: 0 } as unknown as Job, strip.c, t.dir, def.width * 1.1, strip.depth);
+    for (const i of rectCells(f, strip.c, t.dir, def.width * 1.1, strip.depth)) if (!p.at.has(i) && cellAllows(f, f.cells[i], kind, crop)) p.at.set(i, now);
+  }
+
+  /** A field with the cells we have worked ahead of the farm done already (a copy: the farm's own is untouched). */
+  private painted(s: GameState, f: Field): Field {
+    const p = this.paint.get(f.id);
+    if (!p || !f.cells) return f;
+    const g: Field = { ...f, cells: f.cells.slice(), plants: (f.plants ?? []).map(x => (x ? { ...x } : null)) };
+    let n = 0;
+    for (const i of p.at.keys()) if (workCell(s, g, i, p.kind, p.crop) >= 0) n++;
+    // a look of its own for the renderer (between the farm's versions)
+    g.rev = (f.rev ?? 0) + n / 1e6;
+    return g;
   }
 
   /** Our machine (and what it pulls) where we have driven it, in a copy of the farm's machine list. */
@@ -122,14 +144,8 @@ export class Predictor {
       if (f.lowered !== undefined) m.lowered = f.lowered;
       if (f.on !== undefined) m.on = f.on;
     }
-    const jobs = this.paint.size ? s.jobs.map(j => {
-      const m = this.paint.get(j.id);
-      if (!m) return j;
-      const mask = j.mask.slice();
-      for (let i = 0; i < mask.length; i++) if (m[i]) mask[i] = 1;
-      return { ...j, mask };
-    }) : s.jobs;
-    const view: GameState = { ...s, jobs, vehicles: s.vehicles.map(x => x.id === car.id ? car : impl && x.id === impl.id ? impl : x) };
+    const fields = this.paint.size ? s.fields.map(f => this.painted(s, f)) : s.fields;
+    const view: GameState = { ...s, fields, vehicles: s.vehicles.map(x => x.id === car.id ? car : impl && x.id === impl.id ? impl : x) };
     return { car, impl, view };
   }
 

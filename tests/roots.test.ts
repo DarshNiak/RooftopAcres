@@ -27,7 +27,7 @@ describe('root crops (M12)', () => {
   });
   it('a grain combine cannot lift roots; a root lifter can; Bill can too', () => {
     const s = farm(); const f = s.fields[0];
-    Object.assign(f, { state: 'READY', crop: 'potato', growth: 1 });
+    Object.assign(f, { cells: undefined, state: 'READY', crop: 'potato', growth: 1 });
     run(s, { type: 'buyMachine', model: 'h_small' });
     expect(planJob(s, 'harvest', f.id).error).toMatch(/root harvester/i);
     expect(planJob(s, 'harvest', f.id, undefined, undefined, true).ok).toBe(true);
@@ -36,7 +36,7 @@ describe('root crops (M12)', () => {
     expect(p.ok).toBe(true);
     expect(s.vehicles.find(v => v.id === p.tractor!.id)!.model).toBe('h_root');
     // and the root lifter does not take wheat
-    Object.assign(f, { state: 'READY', crop: 'wheat' });
+    Object.assign(f, { cells: undefined, state: 'READY', crop: 'wheat' });
     expect(planJob(s, 'harvest', f.id).tractor!.model).toBe('h_small');
   });
   it('sow, grow and lift potatoes end to end; milestone paid; goes to the root store', () => {
@@ -45,8 +45,8 @@ describe('root crops (M12)', () => {
     expect(run(s, { type: 'buyRootStore' })).toBeNull();
     expect(run(s, { type: 'startJob', kind: 'sow', fieldId: f.id, crop: 'potato' })).toBeNull();
     idle(s);
-    expect(f.state).toBe('SOWN'); expect(f.crop).toBe('potato');
-    Object.assign(f, { state: 'READY', growth: 1 });
+    expect(f.state).toMatch(/^(SOWN|GROW1)$/); expect(f.crop).toBe('potato');
+    Object.assign(f, { cells: undefined, state: 'READY', growth: 1 });
     expect(run(s, { type: 'startJob', kind: 'harvest', fieldId: f.id })).toBeNull();
     idle(s);
     expect(f.state).toBe('STUBBLE');
@@ -63,7 +63,7 @@ describe('root crops (M12)', () => {
     const s = farm(); const f = s.fields[0];
     run(s, { type: 'buyMachine', model: 't_small' }); run(s, { type: 'buyMachine', model: 'pl_small' }); run(s, { type: 'buyRootStore' });
     expect(planJob(s, 'sow', f.id, 'strawberry').ok).toBe(true);
-    Object.assign(f, { state: 'READY', crop: 'strawberry', growth: 1 });
+    Object.assign(f, { cells: undefined, state: 'READY', crop: 'strawberry', growth: 1 });
     run(s, { type: 'buyMachine', model: 'h_small' });
     const p = planJob(s, 'harvest', f.id);              // owning a combine does not help: the crew picks
     expect(p.ok).toBe(true); expect(p.contractor).toBe(true);

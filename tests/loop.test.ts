@@ -36,7 +36,7 @@ describe('full loop on a brand-new farm', () => {
 
     expect(step(s, [{ type: 'startJob', by: ME, kind: 'sow', fieldId: f1.id, crop: 'wheat' }])).toEqual([null]);
     run(s, () => !s.jobs.length, 8000);
-    expect(f1.state).toBe('SOWN');
+    expect(f1.state).toMatch(/^(SOWN|GROW1)$/);
     expect(f1.crop).toBe('wheat');
 
     // wheat takes 3 game days (7 200 ticks each)
