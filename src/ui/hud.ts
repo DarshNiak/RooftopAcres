@@ -44,6 +44,7 @@ import { ago, SLOT_NAME } from './files';
 import { askNotify } from './notify';
 import { journalSheet, lineOf, who, ago as agoW } from './journal';
 import { unseen, type PEntry } from '../sim/presence';
+import { isDark } from '../data/daylight';
 
 export interface HudActions {
   /** the neighbour grandpa's tips from the start; the story cards again */
@@ -269,7 +270,7 @@ export class Hud {
     this.level.innerHTML = `⭐ ${s.progression.level} <span class="bar"><span style="width:${Math.min(100, (s.progression.xp / need) * 100)}%"></span></span>`;
     const hh = Math.floor(s.clock.minute / 60), mm = Math.floor(s.clock.minute % 60);
     const season = SEASONS[seasonOf(s.clock.day)];
-    const wx = weatherOn(s.farmId, s.clock.day), night = s.clock.minute < 330 || s.clock.minute > 1200;
+    const wx = weatherOn(s.farmId, s.clock.day), night = isDark(s.clock.minute);
     const icon = night && (wx === 'sunny' || (wx === 'fog' && s.clock.minute > 720)) ? '🌙' : wx === 'fog' && s.clock.minute > 720 ? '⛅' : WEATHER[wx].icon;
     this.clock.textContent = `${icon} D${s.clock.day} ${season.slice(0, 3)} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     // a new season: say so once (not on the very first look at the farm)

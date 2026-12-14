@@ -1100,6 +1100,8 @@ Pre-render everything static; cache ground chunks; batch same-colour fills; avoi
 
 ---
 
+> **Changed — long days, short nights (2026-12-14, game v0.47.0):** the clock is unchanged; the sun's path is (`src/data/daylight.ts`). Sunrise 04:15, sunset 21:15; the sun's elevation is one continuous curve over 24 h (a 58° arc by day, a shallow 18° dip by night), so light fades smoothly — the old curve jumped from the horizon to −12° at sunset, which made night fall at once. Full light to ~19:00, golden evening, dusk 21:00–22:30; dark (night > 0.9) ≈ 21 % of the day. Night sounds, night music and the 🌙 icon use the same hours (`isDark`: 22:00–03:30).
+
 ## 23. "Juice" — making every task satisfying
 
 Rule: **every action gets (1) immediate visual feedback, (2) a sound, (3) a reward moment at completion.** Specific spec per action:
