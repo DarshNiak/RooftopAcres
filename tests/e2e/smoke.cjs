@@ -277,6 +277,17 @@ async function run(browser, r) {
     check(Math.abs(await page.evaluate(() => window.ra.world.cam.zoom) - zoom1) < 1e-6, 'top-down zoom kept across camera switches');
     await page.click('.dcam');
     check(await page.evaluate(() => window.ra.world.chase !== null), 'back to the chase view');
+    // ✥ arrange the controls: drag the wheel, it stays there, the reset puts it back
+    await page.click('.dlay');
+    const wb0 = await page.locator('.drive .wheel').boundingBox();
+    await page.mouse.move(wb0.x + wb0.width / 2, wb0.y + wb0.height / 2); await page.mouse.down();
+    await page.mouse.move(wb0.x + wb0.width / 2 + 30, wb0.y + wb0.height / 2 - 40, { steps: 4 }); await page.mouse.up();
+    await page.click('[data-dl=done]');
+    const wb1 = await page.locator('.drive .wheel').boundingBox();
+    check(Math.abs(wb1.x - wb0.x - 30) < 2 && Math.abs(wb1.y - wb0.y + 40) < 2 && (await page.evaluate(() => localStorage.getItem('ra.driveLayout'))).includes('wheel'), 'arrange mode moves the wheel and saves it');
+    await page.click('.dlay'); await page.click('[data-dl=all]'); await page.click('[data-dl=done]');
+    const wb2 = await page.locator('.drive .wheel').boundingBox();
+    check(Math.abs(wb2.x - wb0.x) < 2 && Math.abs(wb2.y - wb0.y) < 2, 'reset all puts the controls back');
     // hide: on a phone it hides the farm HUD, on a laptop the on-screen controls
     const touchUI = await page.evaluate(() => document.body.classList.contains('touch'));
     await page.click('.dhide');
