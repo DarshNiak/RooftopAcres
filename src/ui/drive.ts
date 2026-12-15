@@ -4,6 +4,7 @@
 // PC: W/S (or ↑/↓) pedals, A/D (or ←/→) steer, X cruise, Q hitch, E raise/lower,
 // R equipment, T seed, L load, G deliver, C camera, H hide the on-screen controls, F exit.
 import { hudHidden, onHudHidden, setHudHidden } from './hudhide';
+import { DriveLayout } from './drivelayout';
 import type { Command } from '../sim/commands';
 import type { GameState, Gear, Vehicle } from '../sim/state';
 import { GEARS, heavyTool } from '../sim/engine';
@@ -141,6 +142,10 @@ export class DriveUI {
   private bTow = gbtn('', ICON.rope, 'Tow');
   private bCall = gbtn('', ICON.phone, 'Neighbour');
   private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
+  private bLayout = h('button', 'gbtn top dlay', `<span class="face">✥</span>`) as HTMLButtonElement;
+  /** the player's own placement and size of the wheel, pedals and buttons (✥ in the cab, or ⚙️ settings) */
+  readonly layout: DriveLayout;
+  private preview = false;
   private speedo = h('div', 'speedo', gaugeSvg());
   private status = h('div', 'dstatus');
   private hint = h('div', 'dhint');
@@ -173,13 +178,25 @@ export class DriveUI {
     cam.addEventListener('click', () => act.toggleCamera());
     this.bHide.setAttribute('aria-label', 'Hide controls');
     this.bHide.addEventListener('click', () => this.toggleHide());
-    top.append(exit, this.status, this.bHide, cam);
+    this.bLayout.setAttribute('aria-label', 'Arrange controls');
+    this.bLayout.addEventListener('click', () => this.arrange());
+    top.append(exit, this.bLayout, this.status, this.bHide, cam);
     const tools = h('div', 'dtools');
     tools.append(this.bAuto, this.bTow, this.bCall, this.bPipe, this.bTip, this.bFill, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
     pedals.append(this.bGear, this.bCruise, this.bLine, this.brake, this.gas);
     const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise · <kbd>Z</kbd> straight line<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver · <kbd>U</kbd> unload / tip / fill<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
+    this.layout = new DriveLayout(this.root, [
+      { key: 'wheel', el: this.wheel, name: '🎡 Steering wheel' },
+      { key: 'gas', el: this.gas, name: '🟩 Gas pedal' },
+      { key: 'brake', el: this.brake, name: '🟥 Brake pedal' },
+      { key: 'gear', el: this.bGear, name: '⚙️ Gearbox' },
+      { key: 'cruise', el: this.bCruise, name: '⏩ Cruise' },
+      { key: 'line', el: this.bLine, name: '📏 Straight line' },
+      { key: 'tools', el: tools, name: '🧰 Tool buttons' },
+      { key: 'speedo', el: this.speedo, name: '⏱️ Speedometer' },
+    ], t => act.toast(t));
     try { if (localStorage.getItem('ra.driveHide') === 'controls') this.hide = 'controls'; } catch { /* private mode */ }
     onHudHidden(() => { if (this.active) this.applyHide(); });
     // nothing in the drive layer pans the map
@@ -261,17 +278,41 @@ export class DriveUI {
     this.cc = newCruise();
     this.gear = 'D'; this.paintGear();
     this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
+    if (this.preview) this.layout.stop();
     this.root.classList.add('open');
     document.body.classList.add('driving');
     this.applyHide();
+    this.layout.apply();
   }
   close() {
+    this.layout.stop();
     this.id = -1;
     this.root.classList.remove('open');
     this.closePicker();
     document.body.classList.remove('driving', 'drive-noctl');
   }
 
+  /** Arrange the controls. In the cab it works on the real controls; outside one, a stand-in cab shows them to arrange. */
+  arrange() {
+    if (this.layout.editing) return;
+    this.keys.clear(); this.gasOn = 0; this.brakeOn = 0; this.grab = null;
+    document.body.classList.remove('drive-noctl');
+    if (!this.active) {
+      this.preview = true;
+      this.root.classList.add('open', 'preview');
+      document.body.classList.add('driving');
+      this.status.innerHTML = '<b>Arranging the controls</b>';
+    }
+    this.layout.start(() => {
+      if (this.preview) {
+        this.preview = false;
+        this.root.classList.remove('preview');
+        if (!this.active) { this.root.classList.remove('open'); document.body.classList.remove('driving'); }
+      }
+      if (this.active) this.applyHide();
+      this.act.toast(this.layout.custom ? '✥ Controls saved on this device' : '✥ Controls in their usual places');
+    });
+  }
   /** Phone: hide the farm HUD for a clear view (the same eye as the farm view's). Laptop: hide the on-screen wheel, pedals and buttons (keys still work). */
   private toggleHide() {
     if (document.body.classList.contains('touch')) { setHudHidden(!hudHidden()); return; }
@@ -370,6 +411,7 @@ export class DriveUI {
   private load(g: GoodId) { void this.cmd({ type: 'loadTrailer', by: this.me, vehicle: this.id, good: g }); }
 
   private keydown = (e: KeyboardEvent) => {
+    if (this.layout.editing) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.layout.stop(); } return; }
     if (!this.active || (e.target as HTMLElement)?.closest?.('input, textarea')) return;
     const k = e.key.toLowerCase();
     if (e.repeat) { if ('wasd'.includes(k) || k.startsWith('arrow')) e.preventDefault(); return; }

@@ -910,3 +910,28 @@ body:not(.portrait) .navhud { left: calc(122px + var(--safe-l)); top: calc(116px
 body.driving .navhud { top: calc(214px + var(--safe-t)); }
 body.driving.portrait .navtext b { display: none; }
 body.driving:not(.portrait) .navhud { top: auto; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--safe-b)); }
+
+/* ✥ arrange the driving controls (drivelayout.ts) */
+.dtop .dlay .face { font-size: 20px; font-weight: 900; line-height: 1; }
+.drive.editing [data-part] { outline: 2px dashed rgba(255,244,222,.85); outline-offset: 4px; border-radius: 14px; touch-action: none; cursor: move; }
+.drive.editing .wheel[data-part] { border-radius: 50%; }
+.drive.editing .speedo { pointer-events: auto; }
+.drive.editing [data-part].dl-sel { outline: 3px solid #FFB45C; box-shadow: 0 0 0 8px rgba(255,180,92,.22); }
+.drive.editing .dtools { min-width: 54px; min-height: 54px; }
+.drive.editing .dtop, .drive.editing .dhint, .drive.editing .dkeys, .drive.editing .dmini { opacity: .35; pointer-events: none; }
+.drive.preview .dtools > .gbtn { display: none !important; }
+.drive.preview .dtools > .gbtn:nth-child(1), .drive.preview .dtools > .gbtn:nth-child(10), .drive.preview .dtools > .gbtn:nth-child(12) { display: grid !important; }
+.dlayout { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(320px, calc(100vw - 24px)); z-index: 3; display: grid; gap: 8px; padding: 12px 14px;
+  background: rgba(26,22,19,.86); color: #FFF4DE; border: 1.5px solid rgba(255,244,222,.2); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: opacity 160ms; }
+.dlayout.faint { opacity: .25; pointer-events: none; }
+.dlayout b { font-size: 15px; }
+.dlayout .dl-hint { font-size: 12px; opacity: .8; line-height: 1.35; }
+.dlayout .dl-size { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; font-size: 13px; font-weight: 800; }
+.dlayout .dl-size input { grid-column: 1 / -1; grid-row: 2; width: 100%; accent-color: #FFB45C; }
+.dlayout .dl-size em { font-style: normal; opacity: .8; grid-column: 2; grid-row: 1; }
+.dlayout .dl-btns { display: flex; gap: 6px; }
+.dlayout .dl-btns button { flex: 1; white-space: nowrap; padding: 0 6px; min-height: 40px; border-radius: 11px; border: 1.5px solid rgba(255,244,222,.25); background: rgba(255,244,222,.1); color: inherit; font: inherit; font-size: 13px; font-weight: 800; }
+.dlayout .dl-btns button.primary { background: #7CD657; color: #1E1A17; border-color: #7CD657; }
+.dlayout .dl-btns button:disabled { opacity: .4; }
+body:not(.portrait) .dlayout { top: calc(150px + var(--safe-t)); transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); padding: 10px 14px; gap: 6px; }
+body:not(.portrait) .dlayout .dl-hint { display: none; }

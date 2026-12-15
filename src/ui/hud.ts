@@ -82,6 +82,8 @@ export interface HudActions {
   here(): { x: number; y: number } | null;
   navTo(id: number | null): void;
   navigating(): number | null;
+  /** move and resize the on-screen driving controls */
+  arrangeDrive(): void;
   /** open the team-job sheet (M8) */
   team?(): void;
   /** saves & backups (§19, M6) */
@@ -843,6 +845,9 @@ export class Hud {
       <p class="hint">How far you turn the on-screen wheel from one side to the other. 720° is like a real tractor: precise, but you turn it a lot. Smaller turns are quicker. Only affects this device.</p>
       <div class="settings">${toggle('straight', '📏 Straight-line assist: holds a straight row while you plough, sow, spread or harvest by hand (let go of the wheel; turn it to take over)')}</div>
       <div class="keeps">${STEER_LOCKS.map(v => `<button type="button" class="chip ${settings.steerLock === v ? 'on' : ''}" data-lock="${v}">${v}°<br><small>${v === 90 ? 'twitchy' : v === 180 ? 'quick' : v === 360 ? 'normal' : 'real tractor'}</small></button>`).join('')}</div>
+      <h3>🎮 Driving controls</h3>
+      <p class="hint">Move the steering wheel, pedals, gearbox and buttons where your thumbs like them, and make them bigger or smaller. Saved on this device, separately for upright and sideways.</p>
+      <div class="menu-list"><button data-arrange>✥ Arrange driving controls</button></div>
       <h3>🌱 How fast crops grow</h3>
       <p class="hint">${s.owner === this.me ? 'You decide for the whole farm. Crops already growing keep their progress.' : `Set by the farm’s owner (${s.owner}).`} Slower settings grow crops in real time, even while the game is closed.</p>
       <div class="keeps">${GROWTH_PACES.map(p => `<button type="button" class="chip ${paceOf(s) === p.v ? 'on' : ''}" data-pace="${p.v}" ${s.owner === this.me ? '' : 'disabled'}>${p.name}<br><small>${p.note}</small></button>`).join('')}</div>
@@ -851,6 +856,7 @@ export class Hud {
       <div class="menu-list"><button data-fresh>🔄 Clear cache & restart</button></div>
       <p class="hint"><button class="linkish" data-erase>Erase everything on this phone…</button></p>
       <div class="menu-list"><button data-k2="back" class="primary">Back</button></div>`;
+    sheet.querySelector('[data-arrange]')!.addEventListener('click', () => { this.menu.classList.remove('open'); this.act.arrangeDrive(); });
     sheet.querySelector<HTMLButtonElement>('[data-fresh]')!.addEventListener('click', async e => {
       const b = e.currentTarget as HTMLButtonElement;
       b.disabled = true; b.textContent = '🔄 Clearing… the game restarts in a moment';

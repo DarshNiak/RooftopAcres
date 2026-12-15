@@ -431,6 +431,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (v) hud.toast(`🧭 Follow the orange arrow to ${machineName(state, v)}`);
     },
     navigating: () => navTarget,
+    arrangeDrive: () => drive.arrange(),
     album: {
       store: albumStore,
       take: async () => {
