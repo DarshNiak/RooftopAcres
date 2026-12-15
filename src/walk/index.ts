@@ -13,6 +13,7 @@ import { outsideFootprint } from '../render/models';
 import { heightAt } from '../render/terrain';
 import type { WorldRenderer } from '../render/world';
 import type { FootMsg } from '../net/session';
+import { UNCLE_SPOT } from './uncle';
 import { Farmer3D } from './farmer3d';
 import { Friends } from './friends';
 import { WalkStick } from './stick';
@@ -81,6 +82,9 @@ export class WalkMode {
       const dx = f.x - x, dy = f.y - y, rr = 0.36 + r, d2 = dx * dx + dy * dy;
       if (d2 < rr * rr && d2 < (f.x - this.walker.x) ** 2 + (f.y - this.walker.y) ** 2) return true;
     }
+    // the uncle on the porch step (walk/uncle.ts) is solid too
+    { const dx = UNCLE_SPOT.x - x, dy = UNCLE_SPOT.y + 0.35 - y, rr = 0.45 + r, d2 = dx * dx + dy * dy;
+      if (d2 < rr * rr && this.walker && d2 < (UNCLE_SPOT.x - this.walker.x) ** 2 + (UNCLE_SPOT.y + 0.35 - this.walker.y) ** 2) return true; }
     for (const v of this.state().vehicles) {
       if (Math.abs(v.pos.x - x) > 14 || Math.abs(v.pos.y - y) > 14) continue;
       const p = this.world.pose(v);
