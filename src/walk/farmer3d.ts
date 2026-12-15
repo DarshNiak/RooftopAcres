@@ -43,6 +43,8 @@ interface Piece { o: Object3D; parent: Object3D; pos: Vector3; quat: Quaternion;
 
 const SKIN = '#F2C9A0', DENIM = '#3F6EA8', BOOT = '#5A3B26', EYE = '#2A2320';
 const WORK_OVERALLS = '#66704F', WORK_SHIRT = '#E6DCC4', WORK_CAP = '#B59A62';
+/** The uncle on the porch step (Easter egg, walk/uncle.ts): white shirt, grey trousers, black sandals, short grey hair. */
+const UNCLE = { skin: '#8A5A3C', nose: '#7A4C30', shirt: '#F4F3EE', pants: '#8592A4', shoe: '#1E1A17', hair: '#A6A49D', watch: '#D9B44A' };
 const clampN = (x: number, m: number) => Math.max(-m, Math.min(m, x));
 
 export class Farmer3D {
@@ -68,14 +70,17 @@ export class Farmer3D {
   rejoinAt: ((x: number, y: number) => void) | null = null;
   private pieces: Piece[] = [];
   private brokeT = -1; private face = 0;
+  private mouth: Mesh;
+  private talkA = new Spring(0.6, 70, 8);
 
   /** A farmer in their colour, or (look 'worker') a hired hand: plain olive overalls, a cream shirt, a khaki cap. */
-  constructor(colour: string, look: 'farmer' | 'worker' = 'farmer') {
+  constructor(colour: string, look: 'farmer' | 'worker' | 'uncle' = 'farmer') {
     const col = new Color(colour), hsl = { h: 0, s: 0, l: 0 }; col.getHSL(hsl);
     // dungarees: denim, unless your colour is blue too — then brown cord
-    const worker = look === 'worker';
-    const pantsCol = worker ? WORK_OVERALLS : hsl.h > 0.5 && hsl.h < 0.72 && hsl.s > 0.25 ? '#7A5A3C' : DENIM;
-    const shirt = worker ? WORK_SHIRT : '#' + col.clone().lerp(new Color('#ffffff'), 0.25).getHexString(), cap = worker ? WORK_CAP : '#' + col.getHexString();
+    const worker = look === 'worker', uncle = look === 'uncle';
+    const pantsCol = uncle ? UNCLE.pants : worker ? WORK_OVERALLS : hsl.h > 0.5 && hsl.h < 0.72 && hsl.s > 0.25 ? '#7A5A3C' : DENIM;
+    const shirt = uncle ? UNCLE.shirt : worker ? WORK_SHIRT : '#' + col.clone().lerp(new Color('#ffffff'), 0.25).getHexString(), cap = uncle ? UNCLE.hair : worker ? WORK_CAP : '#' + col.getHexString();
+    const skin = uncle ? UNCLE.skin : SKIN, boots = uncle ? UNCLE.shoe : BOOT;
     this.root.add(this.bob); this.bob.add(this.torso);
     // body: a bean — shirt on top, dungarees below
     const body = part(new SphereGeometry(0.34, 18, 14), shirt, 0, 0.78, 0); body.scale.set(1, 1.18, 0.92);
@@ -83,31 +88,44 @@ export class Farmer3D {
     const bib = part(new BoxGeometry(0.05, 0.2, 0.26), pantsCol, 0.305, 0.93, 0);
     const straps = [-1, 1].map(k => { const m = part(new BoxGeometry(0.04, 0.22, 0.05), pantsCol, 0.27, 1.08, k * 0.11); m.rotation.z = 0.42; return m; });
     const buttons = [-1, 1].map(k => part(new SphereGeometry(0.022, 6, 4), '#E8C35A', 0.335, 1.0, k * 0.1, 0.3));
-    this.torso.add(body, pants, bib, ...straps, ...buttons);
+    // plain shirt and trousers for the uncle; dungarees (bib, straps, buttons) for everyone else
+    this.torso.add(body, pants, ...(uncle ? [] : [bib, ...straps, ...buttons]));
     // head: round face, button eyes, a nose, a cap with the peak forward
     this.head.position.set(0, 1.3, 0);
-    const face = part(new SphereGeometry(0.27, 18, 14), SKIN);
+    const face = part(new SphereGeometry(0.27, 18, 14), skin);
     const eyes = [-1, 1].map(s => part(new SphereGeometry(0.038, 8, 6), EYE, 0.235, 0.04, s * 0.09, 0.3));
-    const nose = part(new SphereGeometry(0.05, 8, 6), '#E9AE86', 0.27, -0.03, 0);
-    const crown = part(new SphereGeometry(0.28, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), cap, 0, 0.06, 0);
-    const peak = part(new CylinderGeometry(0.2, 0.2, 0.03, 16), cap, 0.2, 0.08, 0); peak.scale.set(1.1, 1, 1.15);
-    const button = part(new SphereGeometry(0.035, 8, 6), cap, 0, 0.33, 0);
-    this.head.add(face, ...eyes, nose, crown, peak, button);
+    const nose = part(new SphereGeometry(0.05, 8, 6), uncle ? UNCLE.nose : '#E9AE86', 0.27, -0.03, 0);
+    if (uncle) {
+      // short grey hair: a close crop over the top and back of the head, no cap
+      const hair = part(new SphereGeometry(0.283, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.4), cap, -0.04, 0.0, 0); hair.rotation.z = 0.55;
+      this.head.add(face, ...eyes, nose, hair);
+    } else {
+      const crown = part(new SphereGeometry(0.28, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), cap, 0, 0.06, 0);
+      const peak = part(new CylinderGeometry(0.2, 0.2, 0.03, 16), cap, 0.2, 0.08, 0); peak.scale.set(1.1, 1, 1.15);
+      const button = part(new SphereGeometry(0.035, 8, 6), cap, 0, 0.33, 0);
+      this.head.add(face, ...eyes, nose, crown, peak, button);
+    }
     this.torso.add(this.head);
     // arms hang from the shoulders, legs from the hips (rotating the group swings the limb)
     for (const [g, s] of [[this.armL, 1], [this.armR, -1]] as const) {
       g.position.set(0, 1.0, s * 0.33);
       const arm = part(new CapsuleGeometry(0.075, 0.26, 4, 10), shirt, 0, -0.2, 0);
-      const hand = part(new SphereGeometry(0.085, 10, 8), SKIN, 0, -0.42, 0);
+      const hand = part(new SphereGeometry(0.085, 10, 8), skin, 0, -0.42, 0);
       g.add(arm, hand); this.torso.add(g);
+      // a gold watch on the left wrist
+      if (uncle && s === 1) g.add(part(new CylinderGeometry(0.082, 0.082, 0.05, 12), UNCLE.watch, 0, -0.34, 0, 0.3));
     }
     for (const [g, s] of [[this.legL, 1], [this.legR, -1]] as const) {
       g.position.set(0, 0.42, s * 0.15);
       const leg = part(new CapsuleGeometry(0.1, 0.14, 4, 10), pantsCol, 0, -0.15, 0);
-      const boot = part(new SphereGeometry(0.12, 12, 8), BOOT, 0.05, -0.33, 0); boot.scale.set(1.35, 0.7, 0.95);
+      const boot = part(new SphereGeometry(0.12, 12, 8), boots, 0.05, -0.33, 0); boot.scale.set(1.35, uncle ? 0.5 : 0.7, 0.95);
       g.add(leg, boot); this.bob.add(g);
     }
     for (const g of [this.torso, this.head, this.armL, this.armR, this.legL, this.legR]) bake(g);
+    // a mouth that opens and closes when talking (kept apart from the baked head so it can move)
+    this.mouth = new Mesh(new SphereGeometry(0.045, 10, 6), mat('#4A2A22'));
+    this.mouth.position.set(0.245, -0.12, 0); this.mouth.scale.set(0.5, 0.25, 1.4);
+    this.head.add(this.mouth);
     // the six bits a bump knocks apart (head and limbs first, so the torso goes without them)
     for (const [o, r] of [[this.head, 0.27], [this.armL, 0.09], [this.armR, 0.09], [this.legL, 0.12], [this.legR, 0.12], [this.torso, 0.34]] as const)
       this.pieces.push({ o, parent: o.parent!, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), v: new Vector3(), w: new Vector3(), r });
@@ -276,6 +294,31 @@ export class Farmer3D {
     }
     this.head.rotation.y = this.headYaw.to(clampN(yawRate * 0.9, 0.6) + this.lookAt, dt);
     this.head.rotation.z = 0;
+  }
+
+  /** Sitting on a step (the uncle on the porch, walk/uncle.ts): one leg stretched down the step, the other knee
+   *  up, hands resting on the knees. `talk` 0..1: the mouth works, the head nods and one hand waves about as he
+   *  speaks; `look` turns the head towards whoever came up (radians, 0 = straight ahead). */
+  perch(dt: number, talk: number, look: number) {
+    dt = Math.min(dt, 0.05);
+    this.t += dt;
+    const t = this.t;
+    this.bob.position.set(0, Math.sin(t * 1.9) * 0.008, 0);
+    this.bob.scale.set(1, 1, 1);
+    this.torso.rotation.z = -this.lean.to(0.12 + talk * 0.05 * Math.sin(t * 3.1), dt);
+    this.torso.rotation.x = this.roll.to(-0.06, dt);
+    // left leg stretched down the step, right knee up
+    this.legL.rotation.set(0.1, 0, 0.95); this.legR.rotation.set(-0.12, 0, 1.45);
+    // hands on the knees; talking, the right hand comes up and waves about, palm out
+    const wave = talk * (0.55 + 0.35 * Math.sin(t * 5.3) + 0.15 * Math.sin(t * 8.7));
+    this.armL.rotation.z = this.aL.to(0.75, dt); this.armL.rotation.x = 0.18;
+    this.armR.rotation.z = this.aR.to(0.85 + wave, dt); this.armR.rotation.x = -0.18 - talk * 0.25;
+    // the head: turned to you, nodding along with the words
+    this.head.rotation.y = this.headYaw.to(look, dt);
+    this.head.rotation.z = talk * (0.06 * Math.sin(t * 4.2) + 0.03 * Math.sin(t * 7.1));
+    // the mouth flaps open and shut while talking
+    const open = talk > 0.05 ? 0.25 + 0.75 * Math.abs(Math.sin(t * 11) * Math.sin(t * 4.3 + 1)) : 0.25;
+    this.mouth.scale.y = this.talkA.to(open, dt);
   }
 
   setVisible(v: boolean) { this.root.visible = v; }

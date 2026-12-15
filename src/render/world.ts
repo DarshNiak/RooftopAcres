@@ -134,6 +134,8 @@ export class WorldRenderer {
 
   /** farmers on foot (src/walk): a name tag (not for yourself) and their emotes above the head */
   walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
+  /** A speech bubble over someone's head (the porch uncle, walk/uncle.ts). */
+  bubble: { text: string; x: number; y: number; z: number } | null = null;
   /** the row the straight-line assist holds (ui/autosteer.ts): a faint line along it on the field */
   guide: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
   private guideMesh: Mesh | null = null;
@@ -655,7 +657,36 @@ export class WorldRenderer {
         ctx.save(); ctx.globalAlpha = k; ctx.font = `${Math.round(size)}px sans-serif`; ctx.fillText(em.e, x, yy - 6 - (performance.now() - em.at) / 120); ctx.restore();
       }
     }
+    if (this.bubble) this.drawBubble(ctx, this.bubble);
     this.fx.drawText(ctx, cam);
+  }
+
+  /** A white speech bubble with a tail, over the speaker; long lines wrap. */
+  private drawBubble(ctx: CanvasRenderingContext2D, b: { text: string; x: number; y: number; z: number }) {
+    const cam = this.cam;
+    if (!cam.inFront(b.x, b.y, b.z)) return;
+    const [x, y] = cam.toScreen(b.x, b.y, b.z);
+    if (x < -200 || y < -100 || x > cam.W + 200 || y > cam.H + 100) return;
+    ctx.save();
+    ctx.font = `600 15px "Noto Sans Gujarati", "Gujarati Sangam MN", "Shruti", "Nirmala UI", -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const maxW = Math.min(240, cam.W * 0.6), lines: string[] = [];
+    let cur = '';
+    for (const w of b.text.split(' ')) {
+      const t = cur ? cur + ' ' + w : w;
+      if (cur && ctx.measureText(t).width > maxW) { lines.push(cur); cur = w; } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    const lh = 21, w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 24, h = lines.length * lh + 14;
+    const bx = Math.max(6, Math.min(cam.W - w - 6, x - w / 2)), by = y - h - 16;
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = 'rgba(62,47,34,0.5)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(bx, by, w, h, 14);
+    ctx.moveTo(x - 8, by + h - 0.5); ctx.lineTo(x, by + h + 12); ctx.lineTo(x + 8, by + h - 0.5);
+    ctx.fill(); ctx.stroke();
+    // cover the line where the tail joins the bubble
+    ctx.fillRect(x - 7, by + h - 2, 14, 3);
+    ctx.fillStyle = '#3E2F22'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + 7 + lh * (i + 0.5)));
+    ctx.restore();
   }
 }
 

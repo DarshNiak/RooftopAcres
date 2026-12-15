@@ -1,6 +1,7 @@
 import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import { UpdateWatcher } from './ui/update';
+import { Uncle, UNCLE_LINES } from './walk/uncle';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS, VERSION } from './config';
 import { Accounts, colourFor, userId } from './account/profiles';
@@ -742,6 +743,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   app.append(ride.root);
   // ---- walk mode: your farmer on foot with a joystick (src/walk; Settings → Walk around turns it off)
   const walk = new WalkMode(world, getState, me, colourFor(me), { enterDrive: id => void enterDrive(id), busy: () => drive.active || ride.active, send: m => net?.foot(m), repair: id => void command({ type: 'repair', by: me, vehicle: id }).then(r => { if (r) hud.toast(r); }) });
+  // Easter egg: the uncle on the porch step talks when you come up to him (walk/uncle.ts)
+  const uncle = new Uncle(world.scene, Math.floor(Math.random() * UNCLE_LINES.length));
   onFoot = m => walk.heard(m);
   app.append(walk.stick.root);
   async function enterRide(id: number) {
@@ -984,6 +987,12 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       // wind over ripe crops / waves: keep it alive at ~20 fps when nothing else moves
       else if (world.ambientMotion && now - lastAmbient > 50) { lastAmbient = now; world.dirty = true; }
       walk.update(dt);
+      {
+        const dv = drive.active ? state.vehicles.find(v => v.id === drive.vehicleId) : undefined;
+        const who = dv ? dv.pos : walk.on && !drive.active && !ride.active ? { x: walk.walker.x, y: walk.walker.y } : null;
+        if (uncle.update(dt, who) || uncle.bubble || world.bubble) world.dirty = true;
+        world.bubble = uncle.bubble;
+      }
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
         lastRefresh = now; hud.refresh(); coop.update();
