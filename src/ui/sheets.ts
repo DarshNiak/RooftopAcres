@@ -31,7 +31,7 @@ export interface SheetActions {
   showField(num: number): void;
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
-  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market', arg?: string): void;
+  open(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market' | 'fleet', arg?: string): void;
   sound(name: 'kaching' | 'error' | 'coin'): void;
 }
 

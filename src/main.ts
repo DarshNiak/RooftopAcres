@@ -3,6 +3,7 @@ import { freshStart, tidyFreshParam } from './fresh';
 import { UpdateWatcher } from './ui/update';
 import { Chat, ChatLog } from './ui/chat';
 import { Walkie } from './ui/walkie';
+import { distText, machineName } from './ui/fleetinfo';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
 import { ZOOM_MAX } from './render/camera';
 import './style.css';
@@ -412,7 +413,23 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     lastAuto = Date.now();
     void snap('auto', caption).then(p => { if (p) hud.toast('📸 A photo for the album'); });
   };
+  // 🧭 Fleet's "Guide": the machine the arrow points to (ui/fleet.ts, drawn by render/world.ts)
+  let navTarget: number | null = null;
+  /** Where the farmer is: their cab, or their farmer on foot; null when they're only looking at the map. */
+  const herePos = (): { x: number; y: number } | null => {
+    if (drive.active) { const v = state.vehicles.find(v => v.id === drive.vehicleId); if (v) return { x: v.pos.x, y: v.pos.y }; }
+    if (walk.on && !ride.active) return { x: walk.walker.x, y: walk.walker.y };
+    return null;
+  };
   const hud = new Hud(getState, me, {
+    here: () => herePos(),
+    navTo: id => {
+      navTarget = id;
+      world.nav = null; world.dirty = true;
+      const v = id === null ? null : state.vehicles.find(v => v.id === id);
+      if (v) hud.toast(`🧭 Follow the orange arrow to ${machineName(state, v)}`);
+    },
+    navigating: () => navTarget,
     album: {
       store: albumStore,
       take: async () => {
@@ -1022,6 +1039,23 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         if (porchLamp.update(world.night)) world.dirty = true;
         world.bubble = uncle.bubble;
       }
+      // 🧭 the way to a machine: keep the arrow pointing, and stop once you're there
+      if (navTarget !== null) {
+        const v = state.vehicles.find(v => v.id === navTarget);
+        const from = herePos();
+        const dv = drive.active ? state.vehicles.find(x => x.id === drive.vehicleId) : undefined;
+        const d = v && from ? Math.hypot(v.pos.x - from.x, v.pos.y - from.y) : Infinity;
+        // there: on foot beside it, in its cab, pulling it, or driving right up to it
+        const there = !!v && (dv?.id === v.id || dv?.implement === v.id || d < (dv ? 9 : 5));
+        if (!v || there) {
+          if (v) { hud.toast(`📍 Here’s ${machineName(state, v)}!`); sfx('coin'); }
+          navTarget = null; world.nav = null; world.dirty = true;
+        } else {
+          const name = machineName(state, v);
+          world.nav = { x: v.pos.x, y: v.pos.y, from, label: from ? `${name} · ${distText(d)}` : name, dist: distText(d) };
+          world.dirty = true;
+        }
+      }
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
         lastRefresh = now; hud.refresh(); coop.update(); chat.show(!!net); walkie.use(net?.transport ?? null);
@@ -1084,7 +1118,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, uncle, walkie, chat, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, uncle, walkie, chat, get navTarget() { return navTarget; }, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)
