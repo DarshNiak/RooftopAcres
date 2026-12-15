@@ -80,6 +80,9 @@ const GRACE_TICKS = 120;
 const KEEP_TICKS = 600;
 /** A guest stuck on a missing tick asks for it again after this long, and for a whole fresh copy after this. */
 export const NEED_MS = 1200, RESYNC_MS = 7000;
+/** Still stuck after this long (ticks arrive, but never the one we need): say hello to the host again, as if
+ *  joining afresh; after STUCK_MS, give up on that host (someone runs the farm — maybe us — and we find them). */
+export const REJOIN_MS = 12_000, STUCK_MS = 30_000;
 /** A guest sends a heartbeat this often… */
 export const ALIVE_MS = 2000;
 /** …and the host lets a guest go (frees their cab, takes them off the online list) after this long without a word:
@@ -296,7 +299,8 @@ export class HostSession {
       }
       case 'cmd': {
         const p = this.peers.get(from);
-        if (!p || !m.c || HOST_ONLY.has(m.c.type)) return;
+        if (!p) { this.forgotten(from); return; }
+        if (!m.c || HOST_ONLY.has(m.c.type)) return;
         // sent again because the first try seemed lost: do it once only
         const seen = this.seenSeq.get(p.user) ?? new Set<number>();
         this.seenSeq.set(p.user, seen);
@@ -320,10 +324,12 @@ export class HostSession {
         this.queue.push(e);
         return;
       }
-      case 'resync': if (this.peers.has(from)) this.sendState(from, true); return;
+      case 'resync': if (this.peers.has(from)) this.sendState(from, true); else this.forgotten(from); return;
+      case 'alive': if (!this.peers.has(from)) this.forgotten(from); return;
       case 'need': {
         // a guest lost some ticks on the way: send them again, or a fresh copy if they're too old
-        if (!this.peers.has(from) || typeof m.t !== 'number') return;
+        if (!this.peers.has(from)) { this.forgotten(from); return; }
+        if (typeof m.t !== 'number') return;
         const now = this.sim.state().tick;
         if (m.t >= now) return;
         if (!this.sent.has(m.t)) { this.sendState(from, true); return; }
@@ -364,6 +370,11 @@ export class HostSession {
       }
       default: return;
     }
+  }
+  /** A phone that plays on as our guest, but we let it go (a blip on the line): tell it, so it says hello again. */
+  private forgotten(from: PeerId) {
+    if (this.admitting.has(from) || this.pulling.has(from)) return;
+    this.net.send({ k: 'drop' } satisfies Wire, from);
   }
   private admitPeer(from: PeerId, user: string) {
     // one seat per farmer: an older connection of the same user is dropped
@@ -414,6 +425,7 @@ export class GuestSession {
   private lastAlive = 0;
   private lastNeed = 0;
   private lastResync = 0;
+  private lastRejoin = 0;
   /** the host that let us go for going quiet (we rejoin it) */
   private droppedBy: PeerId | null = null;
   /** the host's user name (from its state message) */
@@ -527,6 +539,8 @@ export class GuestSession {
         // a tick lost on the way (a poor link drops a message now and then): ask for it again, then for a fresh copy
         if (stuck > NEED_MS && now - this.lastNeed > NEED_MS) { this.lastNeed = now; this.net.send({ k: 'need', t: this.sim.state().tick } satisfies Wire, this.host); }
         if (stuck > RESYNC_MS && now - this.lastResync > RESYNC_MS) { this.lastResync = now; this.syncing = true; this.net.send({ k: 'resync' } satisfies Wire, this.host); }
+        if (stuck > REJOIN_MS && now - this.lastRejoin > REJOIN_MS) { this.lastRejoin = now; this.net.send(this.hello, this.host); }
+        if (stuck > STUCK_MS) { this.waitingSince = 0; this.lostHost(); return 0; }
         if (!this.isWaiting && stuck > 2500) { this.isWaiting = true; this.hooks.waiting?.(true); }
       }
     } else this.waitingSince = 0;
