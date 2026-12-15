@@ -4,7 +4,7 @@ import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { hashState } from '../src/sim/hash';
 import { codeForFarm, MemoryHub } from '../src/net/transport';
-import { CLAIM_TICKS, claimWins, footOk, GuestSession, HostSession, NET_VERSION, newerBuild, PEER_SILENT_MS, UPDATE, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
+import { CLAIM_TICKS, STUCK_MS, claimWins, footOk, GuestSession, HostSession, NET_VERSION, newerBuild, PEER_SILENT_MS, UPDATE, type FootMsg, type GuestHooks, type Hello, type NetSim } from '../src/net/session';
 import type { Command } from '../src/sim/commands';
 import { Predictor } from '../src/net/predict';
 import type { Vehicle } from '../src/sim/state';
@@ -272,6 +272,41 @@ describe('lockstep co-op (§18.1)', () => {
       p.hub.lose = undefined;
       for (let i = 0; i < 20; i++) { clock += 100; await run(p, 1); }
       expect(p.hs().presence.notes.filter(n => n.text === 'once').length).toBe(1);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('a guest the host let go without it hearing (a blip on the line) is told, says hello again and plays on', async () => {
+    let clock = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const p = pair();
+      await run(p, 3);
+      // the host forgets the friend, and its "you were let go" is lost on the way
+      p.hub.lose = (m: any) => m.k === 'drop';
+      (p.host as any).dropPeer([...(p.host as any).peers.keys()][0]);
+      expect(p.host.users).toEqual([OWNER]);
+      p.hub.lose = undefined;
+      for (let i = 0; i < 60; i++) { clock += 100; await run(p, 1); }
+      expect(p.host.users).toEqual([OWNER, FRIEND]);
+      expect(p.events).not.toContain('hostLost:' + OWNER);
+      expect(p.gs()!.tick).toBe(p.hs().tick);
+      expect(JSON.stringify(p.gs())).toBe(JSON.stringify(p.hs()));
+    } finally { spy.mockRestore(); }
+  });
+
+  it('a guest that never gets the tick it needs, however it asks, asks to join afresh, then gives up on that host', async () => {
+    let clock = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const p = pair();
+      await run(p, 3);
+      // ticks keep coming, but every answer to "send that again" (and every fresh copy) is lost
+      let hellos = 0;
+      p.hub.lose = (m: any) => { if (m.k === 'hello') hellos++; return m.k === 'state' || (m.k === 'b' && m.t === p.gs()!.tick); };
+      for (let i = 0; i < 160; i++) { clock += 100; await run(p, 1); }
+      expect(hellos).toBeGreaterThan(0);                       // asked to join again after REJOIN_MS
+      for (let i = 0; i < STUCK_MS / 100; i++) { clock += 100; await run(p, 1); }
+      expect(p.events).toContain('hostLost:' + OWNER);          // then looks for (or becomes) the farm's runner
     } finally { spy.mockRestore(); }
   });
 
