@@ -7,16 +7,17 @@ import { hudHidden, onHudHidden, setHudHidden } from './hudhide';
 import type { Command } from '../sim/commands';
 import type { GameState, Gear, Vehicle } from '../sim/state';
 import { GEARS, heavyTool } from '../sim/engine';
-import { FERT_PRICE, MACHINES, OP_VERB } from '../data/machines';
+import { FERT_PRICE, MACHINES, OP_VERB, pivotOffset, turnRadius } from '../data/machines';
 import { pipeTarget } from '../sim/grain';
 import { TOW_FEE, towable, towStrongEnough } from '../sim/mud';
 import { CROP_LIST, CROPS, PLANTER_CROPS, SEEDER_CROPS, type CropId } from '../data/crops';
-import { hitchable, needsPower, TOOL_OP, toolOf, topSpeed } from '../sim/manual';
+import { hitchable, needsPower, TOOL_OP, toolOf, toolWorking, topSpeed } from '../sim/manual';
 import { doneShare } from '../sim/fieldwork';
 import { fmt } from '../render/world';
 import { DROP_NAME, dropAt, nearSilo, trailerOf } from '../sim/deliveries';
 import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { cruiseStep, newCruise, quantise, toggleCruise, type CruiseState } from './cruise';
+import { straightLine } from './autosteer';
 
 export interface DriveActions {
   command(c: Command): Promise<string | null>;
@@ -25,7 +26,7 @@ export interface DriveActions {
   toast(text: string): void;
 }
 
-import { settings } from '../audio/core';
+import { applySettings, settings } from '../audio/core';
 export const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
 /** Wheel turn options, lock to lock (a real tractor is about 720°); the setting lives in ⚙️ Sound & settings. */
@@ -56,6 +57,7 @@ export const ICON = {
   fill: svg('<path d="M4 4h16l-6 8v7l-4 2v-9z"/>'),
   rope: svg('<path d="M3 15c3-6 6 6 9 0s6 6 9 0"/><circle cx="3" cy="15" r="1.6"/><circle cx="21" cy="15" r="1.6"/>'),
   phone: svg('<path d="M6.5 3.5l3 3-2 2.5a12 12 0 0 0 7.5 7.5l2.5-2 3 3-2.5 3C10 20 4 14 3.5 6z"/>'),
+  line: svg('<path d="M8 21L10.5 3M16 21L13.5 3"/><path d="M12 6v2.5M12 11.5v2.5M12 17v2.5"/>'),
   wheel: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 12h6M14.5 12h6M12 14.5v6"/>'),
 };
 
@@ -118,6 +120,11 @@ export class DriveUI {
   private gas = h('button', 'pedal gas', '<i class="led"></i><span>GAS</span>');
   private brake = h('button', 'pedal brake', '<i class="led"></i><span>BRAKE</span>');
   private bCruise = gbtn('cruise small', ICON.cruise, 'Cruise');
+  /** straight-line assist on/off (also in ⚙️ settings); lit while it holds a row */
+  private bLine = gbtn('cruise small line', ICON.line, 'Straight');
+  private holding = false;
+  /** the row the assist holds (world x/y, edge to edge), for the guide line on the field */
+  row: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
   /** gearbox: D drive, N neutral (the gas only revs), R the gas reverses, L low (slow and strong, for the plough); the brake only brakes */
   private bGear = h('div', 'gearbox', GEARS.map(g => `<button type="button" data-g="${g}"><b>${g}</b><small>${GEAR_NAME[g]}</small></button>`).join(''));
   private gear: Gear = 'D';
@@ -170,8 +177,8 @@ export class DriveUI {
     const tools = h('div', 'dtools');
     tools.append(this.bAuto, this.bTow, this.bCall, this.bPipe, this.bTip, this.bFill, this.bLoad, this.bDeliver, this.bSeed, this.bPower, this.bLower, this.bHitch);
     const pedals = h('div', 'pedals');
-    pedals.append(this.bGear, this.bCruise, this.brake, this.gas);
-    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver · <kbd>U</kbd> unload / tip / fill<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
+    pedals.append(this.bGear, this.bCruise, this.bLine, this.brake, this.gas);
+    const keys = h('div', 'dkeys', '<kbd>W</kbd><kbd>S</kbd> drive · brake/reverse<br><kbd>A</kbd><kbd>D</kbd> steer · <kbd>X</kbd> cruise · <kbd>Z</kbd> straight line<br><kbd>Q</kbd> hitch · <kbd>E</kbd> raise/lower<br><kbd>R</kbd> equipment on/off · <kbd>T</kbd> seed<br><kbd>L</kbd> load · <kbd>G</kbd> deliver · <kbd>U</kbd> unload / tip / fill<br><kbd>V</kbd> D/R · <kbd>1</kbd>–<kbd>4</kbd> D N R L · <kbd>C</kbd> camera · <kbd>H</kbd> hide controls · <kbd>F</kbd> exit');
     this.root.append(top, keys, this.mini, this.hint, this.speedo, this.wheel, tools, pedals);
     try { if (localStorage.getItem('ra.driveHide') === 'controls') this.hide = 'controls'; } catch { /* private mode */ }
     onHudHidden(() => { if (this.active) this.applyHide(); });
@@ -236,6 +243,7 @@ export class DriveUI {
       if (!r) this.act.toast('🧑‍🌾 A hired driver takes it from here');
     });
     this.bCruise.addEventListener('click', () => this.toggleCruise());
+    this.bLine.addEventListener('click', () => this.toggleLine());
     this.bGear.querySelectorAll<HTMLButtonElement>('[data-g]').forEach(b => b.addEventListener('click', () => this.setGear(b.dataset.g as Gear)));
 
     window.addEventListener('keydown', this.keydown);
@@ -375,6 +383,7 @@ export class DriveUI {
     else if (k === 'f') this.act.exit();
     else if (k === 'c') this.act.toggleCamera();
     else if (k === 'x') this.toggleCruise();
+    else if (k === 'z') this.toggleLine();
     else if (k === 'h') this.toggleHide();
     else if (k >= '1' && k <= '4') this.setGear(GEARS[+k - 1]);
     else this.keys.add(k);
@@ -397,7 +406,10 @@ export class DriveUI {
     else this.keySteer += (0 - this.keySteer) * Math.min(1, dt * 6);
     if (!this.grab) this.wheelDeg += (0 - this.wheelDeg) * Math.min(1, dt * 5);
     const LOCK = lockDeg();
-    const steer = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
+    const hand = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
+    // straight-line assist (autosteer.ts): on a field with the tool working and the wheel let go, hold the row
+    const as = this.assist(s, v, hand);
+    const steer = as ?? hand;
     const shownDeg = (steer * LOCK).toFixed(1);
     if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
     // the gear decides where the gas goes; the on-screen brake only brakes, while S / space keep their "brake, then reverse"
@@ -411,13 +423,33 @@ export class DriveUI {
     this.cc = cr.next;
     if (cr.cancelled) this.act.toast('Cruise off');
     this.gas.classList.toggle('down', gasIn > 0); this.brake.classList.toggle('down', brk > 0);
-    const qs = quantise(steer), qt = quantise(cr.throttle);
+    // the assist sends whole percent (finer than the hand wheel's steps of 5) so it can hold a row to a few cm
+    const qs = as !== null ? Math.round(steer * 100) : quantise(steer), qt = quantise(cr.throttle);
     const now = performance.now();
     if ((qs !== this.sent.steer || qt !== this.sent.throttle) && now - this.sent.at > 90) {
       this.sent = { steer: qs, throttle: qt, at: now };
       void this.act.command({ type: 'drive', by: this.me, vehicle: this.id, steer: qs, throttle: qt });
     }
     this.dash(s, v);
+  }
+
+  /** The straight-line assist's steer this frame, or null (steer by hand). */
+  private assist(s: GameState, v: Vehicle, hand: number): number | null {
+    const was = this.holding;
+    this.holding = false; this.row = null;
+    if (settings.straight === false || !toolWorking(s, v)) return null;
+    const f = s.fields.find(f => f.owned && v.pos.x >= f.rect.x - 3 && v.pos.x <= f.rect.x + f.rect.w + 3 && v.pos.y >= f.rect.y - 3 && v.pos.y <= f.rect.y + f.rect.h + 3);
+    const t = toolOf(s, v);
+    if (!f || !t) return null;
+    const o = straightLine({ pos: v.pos, dir: v.dir, speed: v.speed, pivot: pivotOffset(v.model), turnR: turnRadius(v.model), rect: f.rect,
+      width: MACHINES[t.model].width ?? 3, wheel: hand, holding: was });
+    this.holding = o.holding; this.row = o.row ?? null;
+    return o.steer;
+  }
+
+  private toggleLine() {
+    settings.straight = settings.straight === false; applySettings();
+    this.act.toast(settings.straight ? '📏 Straight-line assist on — let go of the wheel on a row' : 'Straight-line assist off');
   }
 
   /** Speedometer, job progress, buttons that fit what you're towing, and a hint. */
@@ -547,5 +579,7 @@ export class DriveUI {
     em.textContent = this.cruise !== null ? `⏵ ${cr}` : cr;
     em.className = this.cruise !== null ? 'cr' : cr ? 'rev' : '';
     this.bCruise.classList.toggle('on', this.cruise !== null);
+    this.bLine.classList.toggle('on', settings.straight !== false);
+    this.bLine.classList.toggle('hold', this.holding);
   }
 }
