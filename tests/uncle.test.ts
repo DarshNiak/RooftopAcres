@@ -21,3 +21,21 @@ describe('the uncle on the porch step (Easter egg)', () => {
     expect(u.bubble).toBeNull();
   });
 });
+
+describe('the uncle gets up to shout', () => {
+  it('stands for the first two lines, stays up while you are there, and sits again once you have gone', () => {
+    const u = new Uncle(new Scene(), 0) as any;
+    const near = { x: UNCLE_SPOT.x + 1, y: UNCLE_SPOT.y + 3 }, far = { x: UNCLE_SPOT.x + 40, y: UNCLE_SPOT.y };
+    for (let i = 0; i < 20; i++) u.update(0.1, near);
+    expect(u.bubble.shout).toBe(true);
+    expect(u.stand).toBeGreaterThan(0.9);
+    // the next lines while you stay: still standing (the third is said, not shouted)
+    let sawCalm = false;
+    for (let i = 0; i < 150; i++) { u.update(0.1, near); if (u.bubble && !u.bubble.shout) sawCalm = true; }
+    expect(sawCalm).toBe(true);
+    expect(u.standing).toBe(true);
+    for (let i = 0; i < 100; i++) u.update(0.1, far);
+    expect(u.standing).toBe(false);
+    expect(u.stand).toBeLessThan(0.05);
+  });
+});

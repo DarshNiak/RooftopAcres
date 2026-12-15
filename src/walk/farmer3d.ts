@@ -298,27 +298,38 @@ export class Farmer3D {
 
   /** Sitting on a step (the uncle on the porch, walk/uncle.ts): one leg stretched down the step, the other knee
    *  up, hands resting on the knees. `talk` 0..1: the mouth works, the head nods and one hand waves about as he
-   *  speaks; `look` turns the head towards whoever came up (radians, 0 = straight ahead). */
-  perch(dt: number, talk: number, look: number) {
+   *  speaks; `look` turns the head towards whoever came up (radians, 0 = straight ahead). `stand` 0..1 blends
+   *  him up onto his feet (the caller lifts the root); `shout` 0..1 makes it a telling-off: leaning in, one
+   *  finger pointing at you, the other fist shaking in the air, mouth wide, a stamp on the boards. */
+  perch(dt: number, talk: number, look: number, stand = 0, shout = 0) {
     dt = Math.min(dt, 0.05);
     this.t += dt;
-    const t = this.t;
-    this.bob.position.set(0, Math.sin(t * 1.9) * 0.008, 0);
+    const t = this.t, lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+    const stamp = shout * Math.abs(Math.sin(t * 7)) * 0.035;
+    this.bob.position.set(0, Math.sin(t * 1.9) * 0.008 * (1 - stand) + stamp, 0);
     this.bob.scale.set(1, 1, 1);
-    this.torso.rotation.z = -this.lean.to(0.12 + talk * 0.05 * Math.sin(t * 3.1), dt);
-    this.torso.rotation.x = this.roll.to(-0.06, dt);
-    // left leg stretched down the step, right knee up
-    this.legL.rotation.set(0.1, 0, 0.95); this.legR.rotation.set(-0.12, 0, 1.45);
+    // leaning in towards you when he shouts, bobbing with each word
+    this.torso.rotation.z = -this.lean.to(lerp(0.12 + talk * 0.05 * Math.sin(t * 3.1), 0.05, stand) + shout * (0.2 + 0.06 * Math.sin(t * 9)), dt);
+    this.torso.rotation.x = this.roll.to(-0.06 * (1 - stand), dt);
+    // left leg stretched down the step, right knee up; standing, both straight (a wide stance when shouting)
+    this.legL.rotation.set(lerp(0.1, 0.08 + shout * 0.06, stand), 0, lerp(0.95, -0.05, stand));
+    this.legR.rotation.set(lerp(-0.12, -0.08 - shout * 0.06, stand), 0, lerp(1.45, 0.05, stand));
     // hands on the knees; talking, the right hand comes up and waves about, palm out
     const wave = talk * (0.55 + 0.35 * Math.sin(t * 5.3) + 0.15 * Math.sin(t * 8.7));
-    this.armL.rotation.z = this.aL.to(0.75, dt); this.armL.rotation.x = 0.18;
-    this.armR.rotation.z = this.aR.to(0.85 + wave, dt); this.armR.rotation.x = -0.18 - talk * 0.25;
-    // the head: turned to you, nodding along with the words
+    let al = lerp(0.75, 0.2, stand), alx = 0.18, ar = lerp(0.85, 0.3, stand) + wave, arx = -0.18 - talk * 0.25;
+    if (shout > 0) {
+      // right arm out, finger at you, jabbing; left fist up and shaking
+      ar = lerp(ar, 1.55 + 0.18 * Math.sin(t * 10), shout); arx = lerp(arx, 0.05, shout);
+      al = lerp(al, 2.55 + 0.25 * Math.sin(t * 15), shout); alx = lerp(alx, 0.35, shout);
+    }
+    this.armL.rotation.z = this.aL.to(al, dt); this.armL.rotation.x = alx;
+    this.armR.rotation.z = this.aR.to(ar, dt); this.armR.rotation.x = arx;
+    // the head: turned to you, nodding along with the words (sharper when shouting)
     this.head.rotation.y = this.headYaw.to(look, dt);
-    this.head.rotation.z = talk * (0.06 * Math.sin(t * 4.2) + 0.03 * Math.sin(t * 7.1));
-    // the mouth flaps open and shut while talking
+    this.head.rotation.z = talk * (0.06 * Math.sin(t * 4.2) + 0.03 * Math.sin(t * 7.1)) * (1 - shout) + shout * (-0.1 + 0.08 * Math.sin(t * 9));
+    // the mouth flaps open and shut while talking; wide open shouting
     const open = talk > 0.05 ? 0.25 + 0.75 * Math.abs(Math.sin(t * 11) * Math.sin(t * 4.3 + 1)) : 0.25;
-    this.mouth.scale.y = this.talkA.to(open, dt);
+    this.mouth.scale.y = this.talkA.to(lerp(open, 0.9 + 0.35 * Math.abs(Math.sin(t * 9)), shout), dt);
   }
 
   setVisible(v: boolean) { this.root.visible = v; }
