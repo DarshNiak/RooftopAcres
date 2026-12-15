@@ -232,7 +232,7 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel-card">
         <h2>🤝 Join a friend</h2>
-        <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under 🌐 Farmers. Then type the code your friend sees in their <b>🌐 Farmers</b> sheet.</p>
+        <p>Type the code your friend sees in their <b>🌐 Farmers</b> sheet — the code is the invitation: you join as <b>${esc(me.name)}</b>, even if nobody else is playing right now.</p>
         <form class="form" autocomplete="off">
           <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="RK4QZ" value="${esc(code)}"></label>
           <p class="status"></p>

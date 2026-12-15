@@ -37,7 +37,8 @@ export interface CoopActions {
   showField(num: number): void;
   follow(user: string): void;
   /** the farmer list changed (refresh the top strip) */
-  farmersChanged(): void;
+  /** The farmers list changed (`removed`: the owner took this farmer off). */
+  farmersChanged(removed?: string): void;
 }
 
 /** When a vote slot is, in local time: Thursday of the team week + day, 10:00 or 19:00. */
@@ -166,7 +167,7 @@ export class Coop {
         const r = await this.act.command({ type: 'removeMember', by: this.me, user });
         this.err = r ?? '';
         if (!r) this.act.toast(`${user} can no longer open this farm`);
-        this.act.farmersChanged(); this.panel?.refresh(true);
+        this.act.farmersChanged(r ? undefined : user); this.panel?.refresh(true);
       }));
       const form = el.querySelector<HTMLFormElement>('form.addfarmer');
       const input = form?.querySelector('input');
