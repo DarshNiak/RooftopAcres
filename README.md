@@ -153,6 +153,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **The uncle on the porch (v0.49.8)**: an Easter egg — an uncle in a white shirt and grey trousers sits on the farmhouse step. Walk (or drive) up to him and he turns to you and talks, hands going, with what he says in a speech bubble (in Gujarati), one line after another while you stay. Looks only: not part of the farm's state.
 - **Porch lamp (v0.49.9)**: a small bulb on a bracket over the farmhouse door. It comes on at dusk, glows warm and lights the porch and the yard in front of it, so the uncle on the step can be seen at night.
 - **The uncle gets up (v0.49.10)**: for "ભાઈ તું જા ની અહીંયા થી" and "હા તો મારની પણ" he stands up, turns to face you and shouts — leaning in, finger pointing, fist shaking, stamping — in a red, shaking shout bubble. He stays on his feet while you're there and sits back down on the step once you've gone.
+- **Up close with the uncle (v0.49.11)**: walk (or drive) up to the uncle and, whatever your zoom, the camera swings smoothly all the way in (max zoom) so you see him and his bubble up close. It happens each time you come up to him; zoom back out any time.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired

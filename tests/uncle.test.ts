@@ -39,3 +39,20 @@ describe('the uncle gets up to shout', () => {
     expect(u.stand).toBeLessThan(0.05);
   });
 });
+
+describe('walking up to the uncle', () => {
+  it('flags the one frame you arrive (the camera zooms right in then), and again only after you have left and come back', () => {
+    const u = new Uncle(new Scene(), 0);
+    const near = { x: UNCLE_SPOT.x + 1, y: UNCLE_SPOT.y + 3 }, far = { x: UNCLE_SPOT.x + 40, y: UNCLE_SPOT.y };
+    u.update(0.1, far);
+    expect(u.approached).toBe(false);
+    u.update(0.1, near);
+    expect(u.approached).toBe(true);
+    let again = 0;
+    for (let i = 0; i < 100; i++) { u.update(0.1, near); if (u.approached) again++; }
+    expect(again).toBe(0);
+    u.update(0.1, far);
+    u.update(0.1, near);
+    expect(u.approached).toBe(true);
+  });
+});
