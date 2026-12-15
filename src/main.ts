@@ -2,6 +2,7 @@ import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import { UpdateWatcher } from './ui/update';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
+import { ZOOM_MAX } from './render/camera';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS, VERSION } from './config';
 import { Accounts, colourFor, userId } from './account/profiles';
@@ -746,6 +747,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   // Easter egg: the uncle on the porch step talks when you come up to him (walk/uncle.ts)
   const uncle = new Uncle(world.scene, Math.floor(Math.random() * UNCLE_LINES.length));
   const porchLamp = new PorchLamp(world.scene);
+  let uncleZoom = false;
   onFoot = m => walk.heard(m);
   app.append(walk.stick.root);
   async function enterRide(id: number) {
@@ -992,6 +994,14 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         const dv = drive.active ? state.vehicles.find(v => v.id === drive.vehicleId) : undefined;
         const who = dv ? dv.pos : walk.on && !drive.active && !ride.active ? { x: walk.walker.x, y: walk.walker.y } : null;
         if (uncle.update(dt, who) || uncle.bubble || world.bubble) world.dirty = true;
+    // he's started on you: whatever the zoom, swing right in so you see him up close
+    if (uncle.approached && world.cam.chaseAz === null) uncleZoom = true;
+    if (uncleZoom) {
+      const cam = world.cam;
+      cam.zoom += (ZOOM_MAX - cam.zoom) * Math.min(1, dt * 3.5);
+      if (ZOOM_MAX - cam.zoom < 0.02 || cam.chaseAz !== null) { if (cam.chaseAz === null) cam.zoom = ZOOM_MAX; uncleZoom = false; }
+      world.dirty = true;
+    }
         if (porchLamp.update(world.night)) world.dirty = true;
         world.bubble = uncle.bubble;
       }

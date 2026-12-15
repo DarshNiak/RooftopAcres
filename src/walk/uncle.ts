@@ -71,6 +71,8 @@ export class Uncle {
   private standing = false;
   private shout = 0;
   private turned = 0;
+  /** True for the one frame you walk (or drive) up to him and he starts on you. */
+  approached = false;
   /** The bubble to draw (render/world.ts), or null; `shout` draws it as a shout. */
   bubble: { text: string; x: number; y: number; z: number; shout?: boolean } | null = null;
 
@@ -87,7 +89,8 @@ export class Uncle {
   /** Next frame: `who` is where the player is (on foot or in a machine), or null. Returns true while he moves. */
   update(dt: number, who: { x: number; y: number } | null): boolean {
     const d = who ? Math.hypot(who.x - UNCLE_SPOT.x, who.y - UNCLE_SPOT.y) : Infinity;
-    if (!this.near && d < NEAR) { this.near = true; this.gapT = 0; }
+    this.approached = false;
+    if (!this.near && d < NEAR) { this.near = true; this.gapT = 0; this.approached = true; }
     else if (this.near && d > LEAVE) { this.near = false; }
     if (this.near && this.sayT < 0) {
       this.gapT -= dt;
