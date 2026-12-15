@@ -298,7 +298,8 @@ async function boot() {
     await within(cloudSync(s.profileId), 4000);
     ld.remove();
   }
-  if (s?.lastFarmId) {
+  // an invite link (?join=CODE) goes to the menu's Join a friend, not back into the last farm
+  if (s?.lastFarmId && !new URLSearchParams(location.search).has('join')) {
     // already logged in with a career open last time: go straight to the farm
     try { if (await openGame(s.lastFarmId, s.profileId)) return; } catch { /* fall through to the menu */ }
     accounts.setLastFarm(null);
