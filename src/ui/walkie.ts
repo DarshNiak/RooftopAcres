@@ -29,6 +29,12 @@ export class Walkie {
     this.voice = new Voice(me, {
       stream: (user, s) => this.setStream(user, s),
       talk: (user, on) => this.heard(user, on),
+      quiet: async () => {
+        const c = ctx;
+        if (!c || c.state !== 'running') return () => {};
+        await c.suspend().catch(() => {});
+        return () => { void c.resume().catch(() => {}); };
+      },
     });
     this.btn.type = 'button';
     this.btn.innerHTML = '<i>📻</i><span>Hold to talk</span>';
