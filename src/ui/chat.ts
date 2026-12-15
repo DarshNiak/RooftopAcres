@@ -44,7 +44,7 @@ export class Chat {
   private unread = 0;
   private draft = '';
 
-  constructor(private me: string, readonly log: ChatLog, private send: (text: string) => void, private parent: HTMLElement, private toast: (t: string) => void) {
+  constructor(private me: string, readonly log: ChatLog, private send: (text: string) => void, private parent: HTMLElement, private toast: (t: string) => void, private extra?: () => HTMLElement) {
     this.btn.type = 'button';
     this.btn.textContent = '💬';
     this.btn.append(this.badge);
@@ -96,7 +96,9 @@ export class Chat {
       input.value = ''; this.draft = '';
       input.focus();
     });
-    sheet.append(head, list, form);
+    sheet.append(head);
+    if (this.extra) sheet.append(this.extra());
+    sheet.append(list, form);
     root.append(sheet);
     const born = performance.now();
     root.addEventListener('click', e => { if (e.target === root && performance.now() - born > 350) this.close(); });

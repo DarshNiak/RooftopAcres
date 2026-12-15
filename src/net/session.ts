@@ -277,6 +277,8 @@ export class HostSession {
   /** Tell guests the host saved (they keep a mirror with the same rev). */
   saved(rev: number, lineage: [number, string][]) { if (this.peers.size) this.net.send({ k: 'saved', rev, lineage } satisfies Wire); }
   emote(e: string) { this.net.send({ k: 'emote', by: this.me, e } satisfies Wire); this.hooks.emote?.(this.me, e); }
+  /** The farm's connection (the walkie-talkie rides on it too: net/voice.ts). */
+  get transport(): Transport { return this.net; }
   /** Say something to everyone on the farm. */
   chat(text: string) {
     const t = chatText(text); if (!t) return;

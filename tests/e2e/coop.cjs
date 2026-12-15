@@ -15,8 +15,9 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
   const t0 = Date.now();
   const fails = [];
   const check = (ok, msg) => { if (!ok) fails.push(msg); };
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  // a fake microphone (a beeping tone) for the walkie-talkie
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, permissions: ['microphone'] });
   const errs = [];
   const A = await ctx.newPage(), B = await ctx.newPage();
   for (const [n, p] of [['host', A], ['guest', B]]) {
@@ -72,6 +73,27 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     check(badge === '1' && said.includes('vortex') && said.includes('Hi from the tractor'), `chat: host badge ${badge}, host sees "${said.slice(0, 80)}"`);
     await shot(A, 'chat'); await shot(B, 'chat-guest');
     await A.click('.chat-sheet .close'); await B.click('.chat-sheet .close');
+
+    // walkie-talkie: the host holds 📻 and talks; the friend's tab shows who's talking and receives the sound
+    await A.waitForFunction(() => window.ra.walkie.voice.peers.length === 1, null, { timeout: 10000 }).catch(() => {});
+    const box = await A.locator('.pttbtn').boundingBox();
+    await A.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await A.mouse.down();
+    await B.waitForFunction(() => document.querySelector('.talkpill.open')?.textContent.includes('yumpri'), null, { timeout: 8000 }).catch(() => {});
+    const pill = await B.evaluate(() => document.querySelector('.talkpill')?.textContent);
+    await A.waitForTimeout(2500);
+    await shot(A, 'walkie-talk'); await shot(B, 'walkie-hear');
+    const heard = await B.evaluate(async () => (await window.ra.walkie.voice.stats()).yumpri ?? null);
+    await A.mouse.up();
+    await B.waitForFunction(() => !document.querySelector('.talkpill.open'), null, { timeout: 5000 }).catch(() => {});
+    const after = await B.evaluate(() => document.querySelector('.talkpill.open')?.textContent ?? '');
+    // let go: nothing more goes out (the mic is off the line)
+    const bytesAt = async () => (await B.evaluate(async () => (await window.ra.walkie.voice.stats()).yumpri?.bytes ?? 0));
+    await B.waitForTimeout(800);
+    const q1 = await bytesAt(); await B.waitForTimeout(2000); const q2 = await bytesAt();
+    check(q2 - q1 < 300, `walkie-talkie still sending after let go: ${q2 - q1} bytes in 2 s`);
+    const quiet0 = q2 - q1;
+    if (SHOTS) console.log('walkie-talkie heard', JSON.stringify(heard), 'pill', pill, 'after let go', quiet0, 'bytes in 2 s');
+    check(pill?.includes('yumpri') && heard && heard.energy > 0 && after === '', `walkie-talkie: friend sees "${pill}", heard ${JSON.stringify(heard)}, after let go "${after}" (bytes ${quiet0})`);
 
     // the friend drives off: their tractor runs on their own tab and the host sees it move
     const p0 = await A.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return { ...t.pos }; });
@@ -143,5 +165,5 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
   await browser.close();
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) { console.log(`✗ co-op (two tabs) ${secs} s\n  - ${fails.join('\n  - ')}`); process.exit(1); }
-  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, chat, identical copies, team sheet, host leaves → friend runs the farm → host rejoins · ${secs} s`);
+  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, chat, walkie-talkie, identical copies, team sheet, host leaves → friend runs the farm → host rejoins · ${secs} s`);
 })();

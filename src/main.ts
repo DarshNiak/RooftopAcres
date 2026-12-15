@@ -2,6 +2,7 @@ import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import { UpdateWatcher } from './ui/update';
 import { Chat, ChatLog } from './ui/chat';
+import { Walkie } from './ui/walkie';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
 import { ZOOM_MAX } from './render/camera';
 import './style.css';
@@ -500,7 +501,16 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     return net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
   };
   // in-game chat (ui/chat.ts): through whoever runs the farm, kept on this phone per farm
-  const chat = new Chat(me, new ChatLog(state.farmId), text => net?.chat(text), hud.root, t => hud.toast(t));
+  // walkie-talkie (ui/walkie.ts): hold 📻 to talk to everyone on the farm
+  const walkie = new Walkie(me, hud.root, t => hud.toast(t), (user, on) => { if (on) world.emote(user, '📻'); });
+  const chat = new Chat(me, new ChatLog(state.farmId), text => net?.chat(text), hud.root, t => hud.toast(t), () => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ghost small walkiemute';
+    const label = () => { b.textContent = walkie.muted ? '🔇 Walkie-talkie muted — tap to hear it' : '🔊 Walkie-talkie on — tap to mute'; };
+    label();
+    b.addEventListener('click', () => { walkie.setMuted(!walkie.muted); label(); });
+    return b;
+  });
   const onChat = (m: ChatMsg, old?: boolean) => chat.receive(m, old);
   const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
   /** friends' farmers on foot (src/walk): set once walk mode exists */
@@ -1014,7 +1024,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       }
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
-        lastRefresh = now; hud.refresh(); coop.update(); chat.show(!!net);
+        lastRefresh = now; hud.refresh(); coop.update(); chat.show(!!net); walkie.use(net?.transport ?? null);
         // the farmers strip follows the farm's own online list (on the phone running the farm it changes a tick after the hook)
         const k = (state.online ?? []).join(',');
         if (k !== stripKey) { stripKey = k; if (net?.role === 'guest') onlineKey = k; hud.updateFarmers(); }
@@ -1074,7 +1084,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, uncle, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, uncle, walkie, chat, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)
