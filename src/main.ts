@@ -1,6 +1,7 @@
 import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
 import { UpdateWatcher } from './ui/update';
+import { Chat, ChatLog } from './ui/chat';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
 import { ZOOM_MAX } from './render/camera';
 import './style.css';
@@ -16,7 +17,7 @@ import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
 import { CloudPusher, dropFarmer, fetchByCode, newFarmers, PendingDrops, reconcile, removeFarm } from './save/cloudsync';
-import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
+import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type ChatMsg, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { emptyCabs } from './sim/manual';
 import { cleanCode, codeForFarm, openTransport, TrysteroTransport, type Transport } from './net/transport';
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -498,6 +499,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
     return net ? net.submit(c) : new Promise<string | null>(done => pending.push({ c, done }));
   };
+  // in-game chat (ui/chat.ts): through whoever runs the farm, kept on this phone per farm
+  const chat = new Chat(me, new ChatLog(state.farmId), text => net?.chat(text), hud.root, t => hud.toast(t));
+  const onChat = (m: ChatMsg, old?: boolean) => chat.receive(m, old);
   const onEmote = (by: string, e: string) => { world.emote(by, e); if (by !== me) hud.toast(`${by} ${e}`); };
   /** friends' farmers on foot (src/walk): set once walk mode exists */
   let onFoot: (m: FootMsg) => void = () => {};
@@ -545,6 +549,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         coop.update(); hud.updateFarmers();
       },
       emote: onEmote,
+      chat: onChat,
+      chatLog: () => chat.log.msgs,
       foot: m => onFoot(m),
       mirror: (json, rev, lineage) => {
         const s = readState({ farmId: state.farmId, state: JSON.parse(json) });
@@ -629,7 +635,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       world.follow = v.id; world.dirty = true; if (world.cam.zoom < 0.9) world.cam.zoom = 1.1;
     },
   }, hud.root);
-  hud.tools.prepend(coop.pill, coop.teamBtn, coop.emoteBtn);
+  hud.tools.prepend(coop.pill, coop.teamBtn, coop.emoteBtn, chat.btn);
   // opened an online farm nobody was on: this phone runs it
   if (opts.host) startHosting(opts.host.transport, opts.host.code);
   if (guest) {
@@ -654,6 +660,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     };
     hk.saved = (rev, lineage) => { hostRev = rev; hostLineage = lineage; };
     hk.emote = onEmote;
+    hk.chat = onChat;
     hk.foot = m => onFoot(m);
     hk.waiting = on => coop.setStatus(on ? `⏳ Waiting for ${hostName}…` : null);
     hk.syncing = () => { coop.setStatus('🔄 Syncing…'); setTimeout(() => coop.setStatus(null), 2500); };
@@ -1007,7 +1014,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       }
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
-        lastRefresh = now; hud.refresh(); coop.update();
+        lastRefresh = now; hud.refresh(); coop.update(); chat.show(!!net);
         // the farmers strip follows the farm's own online list (on the phone running the farm it changes a tick after the hook)
         const k = (state.online ?? []).join(',');
         if (k !== stripKey) { stripKey = k; if (net?.role === 'guest') onlineKey = k; hud.updateFarmers(); }
