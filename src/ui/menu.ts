@@ -80,6 +80,9 @@ export class Menu {
     const s = this.accounts.session();
     if (!s) return this.login();
     const me = this.accounts.get(s.profileId)!;
+    // opened from a friend's invite link (?join=CODE): straight to Join a friend, the code filled in
+    const invite = takeInvite();
+    if (invite) return this.join(me, invite);
     let all: FarmMeta[] = [];
     try { all = await this.saves.list(); } catch { /* storage blocked */ }
     const mine = all.filter(m => canAccess(m, me.id));
@@ -225,13 +228,13 @@ export class Menu {
     });
   }
 
-  private join(me: Profile) {
+  private join(me: Profile, code = '') {
     this.root.innerHTML = `
       <div class="panel-card">
         <h2>🤝 Join a friend</h2>
         <p>Ask the farm's owner to add <b>${esc(me.name)}</b> under 🌐 Farmers. Then type the code your friend sees in their <b>🌐 Farmers</b> sheet.</p>
         <form class="form" autocomplete="off">
-          <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="RK4QZ"></label>
+          <label>Farm code<input name="code" class="code" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="RK4QZ" value="${esc(code)}"></label>
           <p class="status"></p>
           <p class="err"></p>
           <div class="actions">
@@ -255,3 +258,19 @@ export class Menu {
   }
 }
 
+/** The farm code from an invite link (?join=CODE), once: read, then taken out of the address bar. */
+let inviteRead = false;
+function takeInvite(): string {
+  if (inviteRead) return '';
+  inviteRead = true;
+  try {
+    const u = new URL(location.href), code = (u.searchParams.get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+    if (u.searchParams.has('join')) { u.searchParams.delete('join'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+    return code;
+  } catch { return ''; }
+}
+
+/** A link that opens the game on Join a friend with this farm code filled in. */
+export function inviteLink(code: string): string {
+  return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}?join=${encodeURIComponent(code)}`;
+}

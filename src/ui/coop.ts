@@ -8,7 +8,7 @@ import { OP_NAME } from '../data/machines';
 import { fmt } from '../render/world';
 import { Panel, head } from './sheets';
 import { who, ago } from './journal';
-import { avatar } from './menu';
+import { avatar, inviteLink } from './menu';
 import { titleOf } from '../sim/titles';
 import { KEEPSAKES, KEEPSAKE_NAME, type Keepsake } from '../sim/presence';
 import { colourFor } from '../account/profiles';
@@ -155,7 +155,7 @@ export class Coop {
       });
       el.querySelector('[data-share]')?.addEventListener('click', () => {
         const n = this.act.info(); if (!n) return;
-        const text = `Join me on ${this.state().name} in Rooftop Acres: open the game → 🤝 Join a friend → code ${n.code}`;
+        const text = `Join me on ${this.state().name} in Rooftop Acres! Tap ${inviteLink(n.code)} — or open the game → 🤝 Join a friend → code ${n.code}`;
         if (navigator.share) void navigator.share({ text }).catch(() => {});
         else void navigator.clipboard?.writeText(text).then(() => this.act.toast('Code copied 📋'), () => this.act.toast(`Code: ${n.code}`));
       });
