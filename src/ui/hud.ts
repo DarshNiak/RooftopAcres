@@ -23,6 +23,7 @@ import { price } from '../sim/market';
 import { daysToReady, GROWTH_PACES, paceOf } from '../sim/growth';
 import { xpToNext } from '../sim/progression';
 import { MarketSheet } from './market';
+import { fleetSheet } from './fleet';
 import { Panel, farmSheet, financeSheet, landSheet, progressSheet, shopSheet, type SheetActions, ordersSheet, siloSheet } from './sheets';
 import { animalsSheet } from './animals';
 import { productionSheet } from './production';
@@ -77,6 +78,10 @@ export interface HudActions {
   /** Fly to a machine and open its card. */
   showVehicle(id: number): void;
   showPlace(x: number, y: number): void;
+  /** 🚜 Fleet (ui/fleet.ts): where the farmer is, and the machine the arrow points to */
+  here(): { x: number; y: number } | null;
+  navTo(id: number | null): void;
+  navigating(): number | null;
   /** open the team-job sheet (M8) */
   team?(): void;
   /** saves & backups (§19, M6) */
@@ -213,9 +218,9 @@ export class Hud {
     const tabs = h('nav', 'tabbar');
     const open: Record<string, () => void> = {
       Farm: () => this.openPanel('farm'), Market: () => this.openMarket(), Shop: () => this.openPanel('shop'),
-      Orders: () => this.openPanel('orders'), Land: () => this.openPanel('land'), Animals: () => this.openPanel('animals'), Plants: () => this.openPanel('production'), Crew: () => this.openPanel('crew'),
+      Orders: () => this.openPanel('orders'), Land: () => this.openPanel('land'), Animals: () => this.openPanel('animals'), Plants: () => this.openPanel('production'), Crew: () => this.openPanel('crew'), Fleet: () => this.openPanel('fleet'),
     };
-    for (const [ico, name] of [['🏠', 'Farm'], ['📈', 'Market'], ['🛒', 'Shop'], ['📋', 'Orders'], ['🗺️', 'Land'], ['🐾', 'Animals'], ['🏭', 'Plants'], ['🧑‍🌾', 'Crew']]) {
+    for (const [ico, name] of [['🏠', 'Farm'], ['📈', 'Market'], ['🛒', 'Shop'], ['📋', 'Orders'], ['🗺️', 'Land'], ['🐾', 'Animals'], ['🏭', 'Plants'], ['🧑‍🌾', 'Crew'], ['🚜', 'Fleet']]) {
       const b = this.btn(`<i>${ico}</i><span>${name}</span>`, 'tab', open[name]);
       b.dataset.tab = name.toLowerCase();
       tabs.append(b);
@@ -305,7 +310,7 @@ export class Hud {
     };
   }
   /** Shop, Land, Finance, Goals ('progress'), Farm or Orders sheet (one at a time). */
-  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market', arg?: string) {
+  openPanel(which: 'shop' | 'land' | 'finance' | 'progress' | 'farm' | 'orders' | 'journal' | 'animals' | 'production' | 'crew' | 'book' | 'album' | 'silo' | 'market' | 'fleet', arg?: string) {
     if (which === 'market') { this.panel?.close(); this.openMarket(arg); return; }
     this.act.closeCard();
     this.panel?.close();
@@ -320,6 +325,7 @@ export class Hud {
       : which === 'album' ? albumSheet(this.state, this.me, a, this.act.album, done)
       : which === 'book' ? bookSheet(this.state, this.me, a, done)
       : which === 'crew' ? crewSheet(this.state, this.me, a, done)
+      : which === 'fleet' ? fleetSheet(this.state, this.me, { ...a, here: () => this.act.here(), guide: id => this.act.navTo(id), guiding: () => this.act.navigating() }, done)
       : which === 'production' ? productionSheet(this.state, this.me, a, done)
       : which === 'journal' ? journalSheet(this.state, this.me, a, () => { done(); this.markSeen(); }, (arg as 'notes') ?? 'journal')
       : progressSheet(this.state, this.me, a, done);
