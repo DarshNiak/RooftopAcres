@@ -4,6 +4,7 @@ import { UpdateWatcher } from './ui/update';
 import { Chat, ChatLog } from './ui/chat';
 import { Walkie } from './ui/walkie';
 import { distText, machineName } from './ui/fleetinfo';
+import { NavHud } from './ui/navhud';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
 import { ZOOM_MAX } from './render/camera';
 import './style.css';
@@ -421,7 +422,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     if (walk.on && !ride.active) return { x: walk.walker.x, y: walk.walker.y };
     return null;
   };
-  const hud = new Hud(getState, me, {
+  const hud: Hud = new Hud(getState, me, {
     here: () => herePos(),
     navTo: id => {
       navTarget = id;
@@ -494,6 +495,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
   });
   app.append(hud.root);
+  const navHud = new NavHud(hud.root, () => { navTarget = null; world.nav = null; world.dirty = true; });
 
   // ---- live co-op (§18, M8): solo, hosting, or a guest on a friend's farm
   const guest = opts.guest;
@@ -1050,12 +1052,17 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
         if (!v || there) {
           if (v) { hud.toast(`📍 Here’s ${machineName(state, v)}!`); sfx('coin'); }
           navTarget = null; world.nav = null; world.dirty = true;
+          navHud.update(dt, null);
         } else {
-          const name = machineName(state, v);
-          world.nav = { x: v.pos.x, y: v.pos.y, from, label: from ? `${name} · ${distText(d)}` : name, dist: distText(d) };
+          // the compass points from the farmer (or the middle of the map when just looking) to the machine
+          const o = from ?? { x: world.cam.x, y: world.cam.y };
+          const angle = world.screenAngle(o.x, o.y, v.pos.x, v.pos.y);
+          const dd = Math.hypot(v.pos.x - o.x, v.pos.y - o.y);
+          navHud.update(dt, angle === null ? null : { angle, name: machineName(state, v), dist: distText(from ? d : dd) });
+          world.nav = { x: v.pos.x, y: v.pos.y };
           world.dirty = true;
         }
-      }
+      } else navHud.update(dt, null);
       world.updateFollow(dt);
       if (now - lastRefresh > 250) {
         lastRefresh = now; hud.refresh(); coop.update(); chat.show(!!net); walkie.use(net?.transport ?? null);

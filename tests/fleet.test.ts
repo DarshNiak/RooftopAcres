@@ -44,3 +44,18 @@ describe('🚜 Fleet', () => {
     expect(distText(1530)).toBe('1.5 km');
   });
 });
+
+describe('🧭 guide compass', () => {
+  it('turns the short way round, a bit each frame, and settles on the way to go', async () => {
+    const { turnToward } = await import('../src/ui/navhud');
+    // from just under +180° to just over -180°: a small turn, not most of a circle
+    const a = turnToward(3.1, -3.1, 0.5);
+    expect(Math.abs(a - 3.1)).toBeLessThan(0.1);
+    let x = 0;
+    const seen: number[] = [];
+    for (let i = 0; i < 30; i++) { x = turnToward(x, Math.PI / 2, 1 - Math.exp(-(1 / 60) * 7)); seen.push(x); }
+    // smooth: no frame jumps more than a little, and it gets most of the way within half a second
+    for (let i = 1; i < seen.length; i++) expect(seen[i] - seen[i - 1]).toBeLessThan(0.2);
+    expect(seen.at(-1)!).toBeGreaterThan(Math.PI / 2 * 0.95);
+  });
+});
