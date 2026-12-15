@@ -877,3 +877,18 @@ body:not(.touch) .wstick, body:not(.touch) .wjump { display: none; }
 .chatform { display: flex; gap: 8px; }
 .chatform input { flex: 1; min-width: 0; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #d8c9b2; }
 .chatform button { padding: 0 16px; }
+
+/* walkie-talkie (ui/walkie.ts) */
+.pttbtn { position: absolute; right: calc(8px + var(--safe-r)); bottom: calc(398px + var(--safe-b)); width: 64px; height: 64px; border-radius: 32px; border: 0; padding: 0;
+  background: #FFF7E6; box-shadow: 0 4px 14px #0003; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; z-index: 25;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; color: #6A5D4C; }
+.pttbtn i { font-style: normal; font-size: 24px; line-height: 1; }
+.pttbtn span { font: 700 8.5px/1.1 -apple-system, "Segoe UI", Roboto, sans-serif; margin-top: 2px; white-space: nowrap; }
+.pttbtn.on { background: #D2452F; color: #fff; transform: scale(1.12); box-shadow: 0 0 0 6px #D2452F44, 0 4px 14px #0004; animation: pttpulse 1s ease-in-out infinite; }
+@keyframes pttpulse { 50% { box-shadow: 0 0 0 12px #D2452F22, 0 4px 14px #0004; } }
+body:not(.portrait) .pttbtn { bottom: calc(64px + var(--safe-b)); }
+body.driving .pttbtn { bottom: auto; top: calc(228px + var(--safe-t, 0px)); }
+body.driving:not(.portrait) .pttbtn { top: calc(116px + var(--safe-t, 0px)); }
+.talkpill { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); display: none; padding: 6px 14px; border-radius: 18px; background: #D2452F; color: #fff; font: 700 14px -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 3px 10px #0003; z-index: 26; pointer-events: none; animation: pttpulse 1s ease-in-out infinite; }
+.talkpill.open { display: block; }
+.walkiemute { align-self: flex-start; margin-top: 6px; }
