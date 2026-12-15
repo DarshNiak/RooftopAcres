@@ -144,6 +144,8 @@ export class WorldRenderer {
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number; sp: number }>();
   alpha = 1;
   private sky: Sky;
+  /** How dark it is now: 0 day … 1 night (from the sky). */
+  get night() { return this.sky.state.night; }
   private terrain: Terrain;
   private fields: Fields3D;
   private props: Props3D;
