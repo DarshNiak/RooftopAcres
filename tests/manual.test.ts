@@ -368,3 +368,20 @@ describe('fields patch by patch: saves and copies (v0.44)', () => {
     expect(hashState(t)).not.toBe(hashState(s));
   });
 });
+
+describe('never frozen in place', () => {
+  it('a machine that ends up overlapping another (or a tree) can still drive out — in either direction', () => {
+    for (const thr of [100, -100]) {
+      const s = farm(), t = rusty(s);
+      const other = s.vehicles.find(v => v.id !== t.id && v.attachedTo === undefined && v.id !== t.implement && !MACHINES[v.model].npc)!;
+      // parked right on top of the other tractor (a hand-over, a pose from a laggy phone, a tow…)
+      t.pos = { x: other.pos.x + other.dir.x * 1.2, y: other.pos.y + other.dir.y * 1.2 }; t.dir = { ...other.dir };
+      t.implement = undefined;
+      step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+      const from = { ...t.pos };
+      for (let i = 0; i < 40; i++) step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: thr }]);
+      drainEvents();
+      expect(Math.hypot(t.pos.x - from.x, t.pos.y - from.y), `throttle ${thr}`).toBeGreaterThan(2);
+    }
+  });
+});
