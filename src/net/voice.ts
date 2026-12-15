@@ -27,6 +27,11 @@ export interface VoiceHooks {
   quiet?(): Promise<() => void>;
 }
 
+/** iPhone (Safari 16.4+): the page's audio session. The game plays as `playback` (so the silent switch
+ *  doesn't mute it: audio/core.ts), which can't record — switch to `play-and-record` while the mic is open. */
+function audioSession(type: 'playback' | 'play-and-record') {
+  try { const a = (navigator as any).audioSession; if (a && a.type !== type) a.type = type; } catch { /* not supported */ }
+}
 const blocked = (e: Error) => e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
 /** What to tell the farmer when the mic won't start. */
 export function micTrouble(e: Error): string {
@@ -118,7 +123,7 @@ export class Voice {
     if (!navigator.mediaDevices?.getUserMedia) { this.micError = 'This browser can’t use the microphone'; return Promise.resolve(null); }
     this.micAsk ??= this.askMic()
       .then(s => { this.mic = s; this.micError = null; return s; })
-      .catch((e: Error) => { this.micError = micTrouble(e); return null; })
+      .catch((e: Error) => { this.micError = micTrouble(e); audioSession('playback'); return null; })
       .finally(() => { this.micAsk = null; });
     return this.micAsk;
   }
@@ -127,6 +132,7 @@ export class Voice {
   private async askMic(): Promise<MediaStream> {
     const get = (audio: MediaTrackConstraints | true) => navigator.mediaDevices.getUserMedia({ audio });
     let err: Error;
+    audioSession('play-and-record');
     try { return await get({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }); } catch (e) { err = e as Error; }
     if (blocked(err)) throw err;
     try { return await get(true); } catch (e) { err = e as Error; }
@@ -137,8 +143,10 @@ export class Voice {
   private closeMic() {
     clearTimeout(this.idleTimer);
     if (this.talking) return;
-    for (const t of this.mic?.getTracks() ?? []) t.stop();
+    if (!this.mic) return;
+    for (const t of this.mic.getTracks()) t.stop();
     this.mic = null;
+    audioSession('playback');
   }
   private closeLinks() { for (const id of [...this.links.keys()]) this.drop(id); }
   private drop(id: PeerId) {

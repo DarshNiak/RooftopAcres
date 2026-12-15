@@ -6,7 +6,7 @@ const track = () => ({ enabled: false, stop: vi.fn() });
 function withMic(answers: (() => unknown)[]) {
   const calls: unknown[] = [];
   vi.stubGlobal('window', globalThis);
-  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async (c: { audio: unknown }) => { calls.push(c.audio); const a = answers.shift()!; return a(); }) } });
+  vi.stubGlobal('navigator', { audioSession: { type: 'playback' }, mediaDevices: { getUserMedia: vi.fn(async (c: { audio: unknown }) => { calls.push(c.audio); const a = answers.shift()!; return a(); }) } });
   return calls;
 }
 const stream = () => { const t = track(); return { getAudioTracks: () => [t], getTracks: () => [t] }; };
@@ -26,6 +26,17 @@ describe('walkie-talkie mic', () => {
     expect(v.talking).toBe(true);
     v.close();
   });
+  it('iPhone: the audio session can record while the mic is open, and plays as media again after', async () => {
+    let typeAtAsk = '';
+    withMic([() => { typeAtAsk = (navigator as any).audioSession.type; return stream(); }]);
+    const v = new Voice('yumpri', { stream: () => {}, talk: () => {} });
+    expect(await v.press()).toBe(true);
+    expect(typeAtAsk).toBe('play-and-record');
+    v.release();
+    expect((navigator as any).audioSession.type).toBe('play-and-record');   // still open for the next press
+    v.sleep();
+    expect((navigator as any).audioSession.type).toBe('playback');
+  });
   it('a blocked mic is not asked again and again, and the farmer is told how to allow it', async () => {
     const calls = withMic([() => { throw err('NotAllowedError'); }]);
     const v = new Voice('yumpri', { stream: () => {}, talk: () => {} });
@@ -33,6 +44,7 @@ describe('walkie-talkie mic', () => {
     expect(calls).toHaveLength(1);
     expect(v.talking).toBe(false);
     expect(v.micError).toMatch(/blocked/);
+    expect((navigator as any).audioSession.type).toBe('playback');
   });
   it('says what actually went wrong', () => {
     expect(micTrouble(err('NotFoundError'))).toBe('No microphone found');
