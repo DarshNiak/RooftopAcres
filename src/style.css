@@ -859,3 +859,6 @@ body:not(.touch) .wstick, body:not(.touch) .wjump { display: none; }
 .drive .loadpick button small { grid-column: 2; opacity: .75; font-size: 12px; }
 .drive .loadpick .dot { width: 12px; height: 12px; border-radius: 50%; grid-row: span 2; }
 .drive .loadpick .cancel { display: block; text-align: center; background: none; opacity: .7; }
+/* "A new version is ready" (src/ui/update.ts): above everything, the intro included */
+.update-card { position: fixed; z-index: 200; }
+.update-card .note { font-size: 13px; opacity: 0.8; }
