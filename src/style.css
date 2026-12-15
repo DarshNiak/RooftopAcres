@@ -319,6 +319,9 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .pedal.gas.down .led { background: #9BF07A; box-shadow: 0 0 10px #7CD657; }
 .pedal.brake.down .led { background: #FF7A66; box-shadow: 0 0 10px #F06B5A; }
 .pedals { position: absolute; } .pedals .cruise { position: absolute; left: 17px; bottom: 122px; }
+/* straight-line assist: beside cruise; a bright ring while it holds a row */
+.pedals .cruise.line { left: 77px; }
+.gbtn.line.hold .face { box-shadow: 0 0 0 3px #CFFFB0, 0 0 14px rgba(155,240,122,.8); }
 /* gear lever: a chunky F / R switch above the brake */
 .gearbox { position: absolute; left: 6px; bottom: 182px; width: 96px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px;
   background: var(--glass, rgba(26,22,19,.62)); border: 2px solid rgba(255,244,222,.25); box-shadow: 0 6px 14px rgba(0,0,0,.3); }
@@ -772,6 +775,7 @@ body.touch .dtools .gbtn .ico, body.touch:not(.portrait) .dtools .gbtn .ico { wi
 body.touch .dtools .gbtn small, body.touch .pedals .cruise small, body.touch .gbtn.top small { font-size: 9px; padding: 0 5px; bottom: -7px; }
 body.touch:not(.portrait) .dtools { gap: 8px; }
 body.touch .pedals .cruise { width: 42px; height: 42px; left: 22px; bottom: 120px; }
+body.touch .pedals .cruise.line { left: 72px; }
 body.touch .pedals .cruise .ico { width: 19px; height: 19px; }
 body.touch .gbtn.top { width: 40px; height: 40px; }
 body.touch .gbtn.top .ico { width: 19px; height: 19px; }

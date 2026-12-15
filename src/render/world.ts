@@ -134,6 +134,9 @@ export class WorldRenderer {
 
   /** farmers on foot (src/walk): a name tag (not for yourself) and their emotes above the head */
   walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
+  /** the row the straight-line assist holds (ui/autosteer.ts): a faint line along it on the field */
+  guide: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
+  private guideMesh: Mesh | null = null;
   /** vehicle being hand-driven: chase camera behind it (§1a.2) */
   chase: number | null = null;
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number; sp: number }>();
@@ -400,6 +403,20 @@ export class WorldRenderer {
     this.animals.sync(s); this.animals.update(Date.now());
     this.plants.sync(s); this.plants.update(Date.now());
     this.mud.sync(s);
+    // the straight-line assist's row: a thin pale ribbon over the soil, edge to edge
+    if (this.guide) {
+      if (!this.guideMesh) {
+        const g = new PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+        this.guideMesh = new Mesh(g, new MeshBasicMaterial({ color: '#FFF7E0', transparent: true, opacity: 0.38, depthWrite: false }));
+        this.guideMesh.renderOrder = 2; this.scene.add(this.guideMesh);
+      }
+      const { a, b } = this.guide, len = Math.hypot(b.x - a.x, b.y - a.y);
+      const m = this.guideMesh;
+      m.visible = true;
+      m.position.set((a.x + b.x) / 2, 0.14, (a.y + b.y) / 2);
+      m.rotation.y = Math.atan2(-(b.y - a.y), b.x - a.x);
+      m.scale.set(len, 1, 0.16);
+    } else if (this.guideMesh) this.guideMesh.visible = false;
 
     // vehicles
     const seen = new Set<number>();

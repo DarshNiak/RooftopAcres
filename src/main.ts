@@ -964,6 +964,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (minute !== lastMinute) { lastMinute = minute; hud.update(); world.dirty = true; }
       input.update(dt);
       drive.update(dt);
+      world.guide = drive.active ? drive.row : null;
       ride.update();
       guide.update();
       replay?.update(dt);
