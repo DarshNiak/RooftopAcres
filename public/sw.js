@@ -6,6 +6,8 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  // "is there a new version?" always asks the server, and is never kept
+  if (new URL(req.url).pathname.endsWith('/version.json')) return;
   const isPage = req.mode === 'navigate';
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

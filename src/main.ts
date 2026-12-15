@@ -1,5 +1,6 @@
 import { watchViewport } from './viewport';
 import { freshStart, tidyFreshParam } from './fresh';
+import { UpdateWatcher } from './ui/update';
 import './style.css';
 import { GAME_NAME, TEST_MODE, TICK_MS, VERSION } from './config';
 import { Accounts, colourFor, userId } from './account/profiles';
@@ -88,6 +89,8 @@ const CLOUD_ON = !TEST_MODE && !['local', 'nocloud'].some(k => new URLSearchPara
 const cloud = new Cloud();
 cloud.build = VERSION;
 const drops = new PendingDrops();
+/** "A new version is ready" (src/ui/update.ts): the open farm is saved before the update. */
+const updates = new UpdateWatcher(VERSION);
 const within = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => undefined), new Promise<undefined>(r => setTimeout(() => r(undefined), ms))]);
 /** Bring this phone and the cloud level: download farms we lack or that moved on, upload ours that did. */
 async function cloudSync(me: string) {
@@ -299,6 +302,7 @@ async function openOnline(opened: { state: GameState; blob: SaveBlob; restored?:
 }
 
 async function boot() {
+  if (import.meta.env.PROD && !TEST_MODE) updates.start();
   const s = accounts.session();
   if (s && CLOUD_ON && cloud.signedIn && cloud.user === s.profileId) {
     void cloud.seen();
@@ -375,6 +379,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     ld.action('Play here instead', () => location.reload());
   };
   const stopSaving = async () => { clearInterval(saveTimer); clearInterval(helloTimer); await save(); stopped = true; net?.close(); net = null; await saver.flush(); await within(pusher?.flush() ?? Promise.resolve(), 4000); };
+  updates.beforeUpdate = stopSaving;
   window.addEventListener('pagehide', () => { net?.close(); });
   const leave = async (logout: boolean) => {
     await stopSaving();
