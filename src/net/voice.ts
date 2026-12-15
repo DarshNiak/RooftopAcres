@@ -23,6 +23,18 @@ export interface VoiceHooks {
   stream(user: string, s: MediaStream | null): void;
   /** A friend pressed / let go of their button. */
   talk(user: string, on: boolean): void;
+  /** Pause the game's own sound (a phone whose audio is busy won't start the mic); returns "carry on". */
+  quiet?(): Promise<() => void>;
+}
+
+const blocked = (e: Error) => e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+/** What to tell the farmer when the mic won't start. */
+export function micTrouble(e: Error): string {
+  const n = e?.name ?? '';
+  if (blocked(e)) return 'Microphone blocked — allow it for this site (iPhone: Settings › Apps › Safari › Microphone, or aA › Website Settings)';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No microphone found';
+  if (n === 'NotReadableError') return 'The microphone is busy — another app or a call is using it';
+  return `The microphone didn’t start (${n || 'error'}${e?.message ? ': ' + e.message.slice(0, 80) : ''})`;
 }
 
 interface Link { user: string; sid: string; pc: RTCPeerConnection; tx: RTCRtpTransceiver | null; queued: RTCIceCandidateInit[] }
@@ -104,11 +116,23 @@ export class Voice {
   private openMic(): Promise<MediaStream | null> {
     if (this.mic) return Promise.resolve(this.mic);
     if (!navigator.mediaDevices?.getUserMedia) { this.micError = 'This browser can’t use the microphone'; return Promise.resolve(null); }
-    this.micAsk ??= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    this.micAsk ??= this.askMic()
       .then(s => { this.mic = s; this.micError = null; return s; })
-      .catch((e: Error) => { this.micError = e?.name === 'NotAllowedError' ? 'Microphone blocked — allow it for this site in the browser settings' : 'No microphone found'; return null; })
+      .catch((e: Error) => { this.micError = micTrouble(e); return null; })
       .finally(() => { this.micAsk = null; });
     return this.micAsk;
+  }
+  /** Ask for the mic; if a phone won't give it, ask more simply (iPhones refuse some settings, and a busy
+   *  audio session: the game's own sound is paused for the moment the mic starts). */
+  private async askMic(): Promise<MediaStream> {
+    const get = (audio: MediaTrackConstraints | true) => navigator.mediaDevices.getUserMedia({ audio });
+    let err: Error;
+    try { return await get({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }); } catch (e) { err = e as Error; }
+    if (blocked(err)) throw err;
+    try { return await get(true); } catch (e) { err = e as Error; }
+    if (blocked(err) || !this.hooks.quiet) throw err;
+    const resume = await this.hooks.quiet();
+    try { return await get(true); } finally { resume(); }
   }
   private closeMic() {
     clearTimeout(this.idleTimer);
