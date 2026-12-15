@@ -5,7 +5,7 @@ import { viewHeight } from '../viewport';
 import { isParcel, TEAM_NAME } from '../sim/team';
 import {
   BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
-  Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+  Scene, SRGBColorSpace, Vector3, WebGLRenderer, InstancedMesh, Object3D,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POIS, type Rect } from '../data/map';
@@ -71,6 +71,9 @@ function look(f: Field, s: GameState, state: Field['state'], cropId: Field['crop
 /** a field without cells that is fertilised all over */
 const FERT_ALL = new Uint8Array(1).fill(1);
 const viewCache = new Map<number, { rev: number; f: Field; looks: FieldLook[]; cellLook?: Uint8Array; fert?: Uint8Array }>();
+/** The assist's guide line: dash length (m, the gaps the same) and the most dashes drawn. */
+const GUIDE_DASH = 0.45, GUIDE_DASHES = 20;
+
 export function fieldView(s: GameState, f: Field): FieldView {
   const tint = f.owned && f.lastWorkedBy ? colourFor(f.lastWorkedBy) : undefined;
   if (!f.cells) return { num: f.num, rect: f.rect, owned: f.owned, looks: [look(f, s, f.state, f.crop)], rev: f.fertilised ? -3 : -2, tint, fert: f.fertilised ? FERT_ALL : undefined };
@@ -136,7 +139,7 @@ export class WorldRenderer {
   walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
   /** the row the straight-line assist holds (ui/autosteer.ts): a faint line along it on the field */
   guide: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
-  private guideMesh: Mesh | null = null;
+  private guideMesh: InstancedMesh | null = null;
   /** vehicle being hand-driven: chase camera behind it (§1a.2) */
   chase: number | null = null;
   prevPose = new Map<number, { x: number; y: number; dx: number; dy: number; sp: number }>();
@@ -403,19 +406,23 @@ export class WorldRenderer {
     this.animals.sync(s); this.animals.update(Date.now());
     this.plants.sync(s); this.plants.update(Date.now());
     this.mud.sync(s);
-    // the straight-line assist's row: a thin pale ribbon over the soil, edge to edge
+    // the straight-line assist's row: a thin green dotted line a few metres ahead, like a tractor's GPS screen
     if (this.guide) {
       if (!this.guideMesh) {
-        const g = new PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
-        this.guideMesh = new Mesh(g, new MeshBasicMaterial({ color: '#FFF7E0', transparent: true, opacity: 0.38, depthWrite: false }));
-        this.guideMesh.renderOrder = 2; this.scene.add(this.guideMesh);
+        const g = new PlaneGeometry(GUIDE_DASH, 0.11); g.rotateX(-Math.PI / 2);
+        this.guideMesh = new InstancedMesh(g, new MeshBasicMaterial({ color: '#27D847', transparent: true, opacity: 0.95, depthWrite: false }), GUIDE_DASHES);
+        this.guideMesh.renderOrder = 2; this.guideMesh.frustumCulled = false; this.scene.add(this.guideMesh);
       }
-      const { a, b } = this.guide, len = Math.hypot(b.x - a.x, b.y - a.y);
-      const m = this.guideMesh;
-      m.visible = true;
-      m.position.set((a.x + b.x) / 2, 0.14, (a.y + b.y) / 2);
-      m.rotation.y = Math.atan2(-(b.y - a.y), b.x - a.x);
-      m.scale.set(len, 1, 0.16);
+      const { a, b } = this.guide, len = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      const m = this.guideMesh, o = new Object3D(), gap = GUIDE_DASH * 2;
+      o.rotation.y = Math.atan2(-uy, ux);
+      let n = 0;
+      for (let d = GUIDE_DASH / 2; d < len && n < GUIDE_DASHES; d += gap, n++) {
+        o.position.set(a.x + ux * d, 0.13, a.y + uy * d);
+        o.scale.set(1 - 0.5 * d / len, 1, 1);                     // dashes shorten into the distance
+        o.updateMatrix(); m.setMatrixAt(n, o.matrix);
+      }
+      m.count = n; m.instanceMatrix.needsUpdate = true; m.visible = n > 0;
     } else if (this.guideMesh) this.guideMesh.visible = false;
 
     // vehicles

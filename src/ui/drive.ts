@@ -35,6 +35,8 @@ export const STEER_LOCKS = [90, 180, 360, 720];
 const lockDeg = () => (STEER_LOCKS.includes(settings.steerLock) ? settings.steerLock : 360) / 2;
 /** The gauge reads 0…GAUGE km/h over a 240° sweep. */
 const GAUGE = 40;
+/** The dotted guide line reaches this far ahead of the machine's nose (m). */
+const GUIDE_AHEAD = 12;
 
 // line icons (24 × 24, drawn with currentColor)
 const svg = (d: string, extra = '') => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" ${extra}>${d}</svg>`;
@@ -123,7 +125,7 @@ export class DriveUI {
   /** straight-line assist on/off (also in ⚙️ settings); lit while it holds a row */
   private bLine = gbtn('cruise small line', ICON.line, 'Straight');
   private holding = false;
-  /** the row the assist holds (world x/y, edge to edge), for the guide line on the field */
+  /** the stretch of row just ahead that the assist holds (world x/y), for the dotted guide line */
   row: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
   /** gearbox: D drive, N neutral (the gas only revs), R the gas reverses, L low (slow and strong, for the plough); the brake only brakes */
   private bGear = h('div', 'gearbox', GEARS.map(g => `<button type="button" data-g="${g}"><b>${g}</b><small>${GEAR_NAME[g]}</small></button>`).join(''));
@@ -443,7 +445,20 @@ export class DriveUI {
     if (!f || !t) return null;
     const o = straightLine({ pos: v.pos, dir: v.dir, speed: v.speed, pivot: pivotOffset(v.model), turnR: turnRadius(v.model), rect: f.rect,
       width: MACHINES[t.model].width ?? 3, wheel: hand, holding: was });
-    this.holding = o.holding; this.row = o.row ?? null;
+    this.holding = o.holding; this.row = null;
+    if (o.row) {
+      // only a short stretch of the row, just ahead of the machine (like a GPS screen), not edge to edge
+      const { a, b } = o.row, len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      if (ux * v.dir.x + uy * v.dir.y < 0) ux = -ux, uy = -uy;
+      const end = ux * (b.x - a.x) + uy * (b.y - a.y) > 0 ? b : a;
+      const along = (v.pos.x - a.x) * (b.x - a.x) / len + (v.pos.y - a.y) * (b.y - a.y) / len;
+      const px = a.x + (b.x - a.x) / len * along, py = a.y + (b.y - a.y) / len * along;
+      const front = MACHINES[v.model].length / 2 + 0.6;
+      const room = (end.x - px) * ux + (end.y - py) * uy - front;   // metres of row left ahead of the nose
+      const reach = Math.min(GUIDE_AHEAD, room);
+      if (reach > 0.5) this.row = { a: { x: px + ux * front, y: py + uy * front }, b: { x: px + ux * (front + reach), y: py + uy * (front + reach) } };
+    }
     return o.steer;
   }
 
