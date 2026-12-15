@@ -1,7 +1,8 @@
 // Easter egg: an uncle sits on the farmhouse porch step. Walk up to him and he turns to you and
 // talks — hands going, head nodding — with what he says in a speech bubble (Gujarati). Purely
 // for looks: nothing here is part of the farm's state, so every phone just shows its own uncle.
-import type { Scene } from 'three';
+import { AdditiveBlending, BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, SphereGeometry, type Scene } from 'three';
+import { glowTexture } from '../render/textures';
 import { Farmer3D } from './farmer3d';
 
 /** What he says, one line each time you come by (in turn). */
@@ -18,6 +19,44 @@ export const UNCLE_SPOT = { x: 567.6, y: 664.25, seat: 0.25 };
 const NEAR = 5.5, LEAVE = 8;
 /** How long a line stays up, and the pause before the next one while you stay. */
 const SAY_S = 4.2, GAP_S = 2.2;
+
+/** The door the porch lamp hangs over (render/keepsakes3d.ts: x 569, house wall at y ≈ 662.7). */
+const LAMP = { x: 569, y: 662.95, z: 2.55 };
+
+/** A small bulb on a bracket over the farmhouse door: dark by day; at dusk it comes on, glows warm and
+ *  lights the porch (and the uncle on the step) with a soft pool on the boards and the yard in front. */
+export class PorchLamp {
+  readonly root = new Group();
+  private light = new PointLight('#FFD58A', 0, 11, 1.6);
+  private bulbMat = new MeshStandardMaterial({ color: '#FFF4D6', emissive: '#FFC861', emissiveIntensity: 0, roughness: 0.3 });
+  private poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFC77A', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
+  private shown = -1;
+  constructor(scene: Scene) {
+    const metal = new MeshStandardMaterial({ color: '#3A3530', roughness: 0.6, metalness: 0.3 });
+    const plate = new Mesh(new BoxGeometry(0.16, 0.22, 0.04), metal); plate.position.set(0, 0, -0.06);
+    const arm = new Mesh(new BoxGeometry(0.04, 0.04, 0.26), metal); arm.position.set(0, 0.02, 0.07);
+    const cap = new Mesh(new SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), metal); cap.position.set(0, -0.02, 0.2);
+    const bulb = new Mesh(new SphereGeometry(0.075, 12, 8), this.bulbMat); bulb.position.set(0, -0.08, 0.2);
+    this.root.add(plate, arm, cap, bulb);
+    this.root.position.set(LAMP.x, LAMP.z, LAMP.y);
+    this.light.position.set(0, -0.2, 0.35);
+    this.root.add(this.light);
+    // the warm pool on the porch boards and the ground in front of the door
+    const pool = new Mesh(new PlaneGeometry(9, 6.5), this.poolMat);
+    pool.rotation.x = -Math.PI / 2; pool.position.set(LAMP.x, 0.27, LAMP.y + 2.4); pool.renderOrder = 2;
+    scene.add(this.root, pool);
+  }
+  /** night 0 (day) … 1 (dark): fades on from dusk. Returns true when it changed (draw a frame). */
+  update(night: number): boolean {
+    const on = Math.max(0, Math.min(1, (night - 0.25) / 0.35));
+    if (Math.abs(on - this.shown) < 0.01) return false;
+    this.shown = on;
+    this.light.intensity = on * 22;
+    this.bulbMat.emissiveIntensity = on * 5;
+    this.poolMat.opacity = on * 0.5;
+    return true;
+  }
+}
 
 export class Uncle {
   readonly farmer = new Farmer3D('#ffffff', 'uncle');
