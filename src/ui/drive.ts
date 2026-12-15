@@ -142,7 +142,7 @@ export class DriveUI {
   private bTow = gbtn('', ICON.rope, 'Tow');
   private bCall = gbtn('', ICON.phone, 'Neighbour');
   private bHide = h('button', 'gbtn top dhide', `<span class="face">${ICON.eye}</span>`) as HTMLButtonElement;
-  private bLayout = h('button', 'gbtn top dlay', `<span class="face">✥</span>`) as HTMLButtonElement;
+  private bLayout = h('button', 'gbtn top dlay', `<span class="face">✥</span><small>Layout</small>`) as HTMLButtonElement;
   /** the player's own placement and size of the wheel, pedals and buttons (✥ in the cab, or ⚙️ settings) */
   readonly layout: DriveLayout;
   private preview = false;
@@ -283,6 +283,13 @@ export class DriveUI {
     document.body.classList.add('driving');
     this.applyHide();
     this.layout.apply();
+    // once: point out the ✥ Layout button
+    try {
+      if (!localStorage.getItem('ra.layoutHint') && document.body.classList.contains('touch')) {
+        localStorage.setItem('ra.layoutHint', '1');
+        setTimeout(() => { if (this.active) this.act.toast('✥ New: tap Layout (top left) to move and resize these controls'); }, 2500);
+      }
+    } catch { /* private mode */ }
   }
   close() {
     this.layout.stop();
