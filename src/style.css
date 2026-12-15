@@ -862,3 +862,18 @@ body:not(.touch) .wstick, body:not(.touch) .wjump { display: none; }
 /* "A new version is ready" (src/ui/update.ts): above everything, the intro included */
 .update-card { position: fixed; z-index: 200; }
 .update-card .note { font-size: 13px; opacity: 0.8; }
+
+/* in-game chat (ui/chat.ts) */
+.chatbtn { position: relative; }
+.chatbadge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #D2452F; color: #fff; font: 700 11px/18px -apple-system, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; pointer-events: none; }
+.chat-sheet .sheet { display: flex; flex-direction: column; max-height: min(78vh, 640px); }
+.chatlist { list-style: none; margin: 8px 0; padding: 4px 2px; overflow-y: auto; flex: 1; min-height: 140px; display: flex; flex-direction: column; gap: 6px; }
+.chatlist li { align-self: flex-start; max-width: 80%; background: #fff; border-radius: 14px 14px 14px 4px; padding: 6px 10px; box-shadow: 0 1px 3px #0002; overflow-wrap: anywhere; }
+.chatlist li.mine { align-self: flex-end; background: #DDF3D2; border-radius: 14px 14px 4px 14px; }
+.chatlist li.chatempty { align-self: center; background: none; box-shadow: none; color: #8a7a66; }
+.chatname { display: block; font-weight: 700; font-size: 12px; margin-bottom: 1px; }
+.chattext { font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans Gujarati", "Gujarati Sangam MN", "Nirmala UI", sans-serif; }
+.chatlist small { margin-left: 8px; font-size: 10px; color: #9a8b78; white-space: nowrap; }
+.chatform { display: flex; gap: 8px; }
+.chatform input { flex: 1; min-width: 0; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #d8c9b2; }
+.chatform button { padding: 0 16px; }

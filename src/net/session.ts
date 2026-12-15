@@ -11,6 +11,22 @@ import type { PeerId, Transport } from './transport';
 
 export const NET_VERSION = 2;
 const EMOTE_OK = /^.{1,4}$/u;
+/** One chat line: who, when (their clock, ms) and what. */
+export interface ChatMsg { by: string; at: number; text: string }
+/** Longest chat line (characters). */
+export const CHAT_MAX = 200;
+/** Chat lines a newcomer gets (what was said before they came). */
+const CHAT_LOG = 40;
+/** Trim a typed line; null when there's nothing to send. */
+export function chatText(t: unknown): string | null {
+  if (typeof t !== 'string') return null;
+  const s = t.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, CHAT_MAX);
+  return s || null;
+}
+function chatOk(m: unknown): m is ChatMsg {
+  const c = m as ChatMsg;
+  return !!c && typeof c.by === 'string' && c.by.length > 0 && c.by.length < 64 && typeof c.at === 'number' && Number.isFinite(c.at) && chatText(c.text) === c.text;
+}
 export const HASH_EVERY = 50;
 export const TICK_MS_NET = 100;
 /** Commands only the host may issue (a guest's copy is dropped). */
@@ -55,6 +71,9 @@ type Wire =
   /** guest → host: a tick's bundle never came (lost on a poor link): send me the ticks from t on again */
   | { k: 'need'; t: number }
   | { k: 'emote'; by: string; e: string }
+  | ({ k: 'chat' } & ChatMsg)
+  /** host → a newcomer: what was said on the farm before they came */
+  | { k: 'chatlog'; m: ChatMsg[] }
   | FootMsg
   | { k: 'saved'; rev: number; lineage: [number, string][] }
   | { k: 'bye'; user: string }
@@ -114,6 +133,10 @@ export interface HostHooks {
   /** Who is online changed (users, the host first). */
   online?(users: string[]): void;
   emote?(by: string, e: string): void;
+  /** A chat line (ours too). */
+  chat?(m: ChatMsg): void;
+  /** What's been said lately (the newest last): sent to each newcomer. */
+  chatLog?(): ChatMsg[];
   /** A friend's farmer on foot moved, or bumped someone (src/walk). */
   foot?(m: FootMsg): void;
   /** A guest sent its own copy of the farm (admit() answered PULL): continue from it. */
@@ -133,6 +156,8 @@ export interface GuestHooks {
   alone?(): void;
   saved?(rev: number, lineage: [number, string][]): void;
   emote?(by: string, e: string): void;
+  /** A chat line (ours too), or the lines said before we came (`old`). */
+  chat?(m: ChatMsg, old?: boolean): void;
   foot?(m: FootMsg): void;
   /** Waiting for the host's next tick for a while (true) or not any more (false). */
   waiting?(on: boolean): void;
@@ -252,6 +277,13 @@ export class HostSession {
   /** Tell guests the host saved (they keep a mirror with the same rev). */
   saved(rev: number, lineage: [number, string][]) { if (this.peers.size) this.net.send({ k: 'saved', rev, lineage } satisfies Wire); }
   emote(e: string) { this.net.send({ k: 'emote', by: this.me, e } satisfies Wire); this.hooks.emote?.(this.me, e); }
+  /** Say something to everyone on the farm. */
+  chat(text: string) {
+    const t = chatText(text); if (!t) return;
+    const m: ChatMsg = { by: this.me, at: Date.now(), text: t };
+    if (this.peers.size) this.net.send({ k: 'chat', ...m } satisfies Wire);
+    this.hooks.chat?.(m);
+  }
   /** Our own farmer on foot: to everyone. */
   foot(m: FootMsg) { if (this.peers.size) this.net.send({ ...m, by: this.me } satisfies Wire); }
   /** After the host replaced its state: everyone gets the new copy. */
@@ -343,6 +375,15 @@ export class HostSession {
         for (const id of this.peers.keys()) if (id !== from) this.net.send({ k: 'emote', by: p.user, e: m.e } satisfies Wire, id);
         return;
       }
+      case 'chat': {
+        // a guest said something: stamped with their name here (not theirs to choose), and passed round
+        const p = this.peers.get(from), t = chatText(m.text);
+        if (!p || !t) return;
+        const c: ChatMsg = { by: p.user, at: typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : Date.now(), text: t };
+        this.hooks.chat?.(c);
+        for (const id of this.peers.keys()) if (id !== from) this.net.send({ k: 'chat', ...c } satisfies Wire, id);
+        return;
+      }
       case 'walk': case 'bonk': {
         const p = this.peers.get(from);
         if (!p || !footOk(m)) return;
@@ -384,6 +425,8 @@ export class HostSession {
     this.seenSeq.delete(user);                                           // a new connection numbers its actions afresh
     this.expect.delete(user);
     this.sendState(from);
+    const log = this.hooks.chatLog?.().slice(-CHAT_LOG);
+    if (log?.length) this.net.send({ k: 'chatlog', m: log } satisfies Wire, from);
     this.onlineChanged();
   }
   private sendState(to: PeerId, resync = false) {
@@ -495,7 +538,13 @@ export class GuestSession {
   /** Another phone said lately that it runs this farm: no need to take it over, join that one. */
   get hostNearby() { return !!this.otherHost && Date.now() - this.otherHost.at < 8000; }
   /** The game is ready to run the farm (after start()). */
-  attach(sim: NetSim) { this.sim = sim; }
+  attach(sim: NetSim) { this.sim = sim; for (const [c, old] of this.heardChat.splice(0)) this.hearChat(c, old); }
+  /** Chat lines that came before the game was ready to show them (the newcomer's history comes with the farm). */
+  private heardChat: [ChatMsg, boolean][] = [];
+  private hearChat(c: ChatMsg, old: boolean) {
+    if (!this.sim || !this.hooks.chat) { if (this.heardChat.length < CHAT_LOG * 2) this.heardChat.push([c, old]); return; }
+    this.hooks.chat(c, old);
+  }
 
   submit(c: Command): Promise<string | null> {
     const seq = ++this.seq;
@@ -552,6 +601,13 @@ export class GuestSession {
   get alpha() { return Math.min(1, this.acc / TICK_MS_NET); }
 
   emote(e: string) { if (this.host) this.net.send({ k: 'emote', by: this.me, e } satisfies Wire, this.host); this.hooks.emote?.(this.me, e); }
+  /** Say something to everyone on the farm (through the host). */
+  chat(text: string) {
+    const t = chatText(text); if (!t) return;
+    const m: ChatMsg = { by: this.me, at: Date.now(), text: t };
+    if (this.host) this.net.send({ k: 'chat', ...m } satisfies Wire, this.host);
+    this.hooks.chat?.(m);
+  }
   foot(m: FootMsg) { if (this.host && this.connected) this.net.send({ ...m, by: this.me } satisfies Wire, this.host); }
   /** Send our own copy to the host (it asked with pull). */
   sendMirror(json: string, rev: number, lineage: [number, string][]) { if (this.host) this.net.send({ k: 'mirror', json, rev, lineage } satisfies Wire, this.host); }
@@ -623,6 +679,8 @@ export class GuestSession {
       case 'h': if (from === this.host) this.hashes.set(m.t, m.h); return;
       case 'saved': if (from === this.host) this.hooks.saved?.(m.rev, m.lineage); return;
       case 'emote': this.hooks.emote?.(m.by, m.e); return;
+      case 'chat': { if (from !== this.host) return; const c = { by: m.by, at: m.at, text: m.text }; if (chatOk(c)) this.hearChat(c, false); return; }
+      case 'chatlog': if (from === this.host && Array.isArray(m.m)) for (const c of m.m.slice(-CHAT_LOG)) if (chatOk(c)) this.hearChat({ by: c.by, at: c.at, text: c.text }, true); return;
       case 'walk': case 'bonk': if (from === this.host && footOk(m)) this.hooks.foot?.(m); return;
       case 'bye': this.probers.delete(from); if (from === this.host) this.lostHost(); return;
       case 'drop': {

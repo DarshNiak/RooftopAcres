@@ -62,6 +62,17 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     check(va.drive === 'vortex' && vb.drive === 'vortex', `driver: host ${va.drive}, guest ${vb.drive}`);
     check(va.notes === 1 && vb.notes === 1, `notes: host ${va.notes}, guest ${vb.notes}`);
 
+    // chat: the friend types a line in the chat sheet; the host gets a badge, and opening the chat shows it
+    await B.click('.chatbtn'); await B.waitForSelector('.chat-sheet input[name=chat]');
+    await B.fill('.chat-sheet input[name=chat]', 'Hi from the tractor 🚜'); await B.press('.chat-sheet input[name=chat]', 'Enter');
+    await A.waitForFunction(() => document.querySelector('.chatbadge')?.textContent === '1', null, { timeout: 8000 }).catch(() => {});
+    const badge = await A.evaluate(() => document.querySelector('.chatbadge')?.textContent);
+    await A.click('.chatbtn'); await A.waitForSelector('.chat-sheet .chatlist');
+    const said = await A.evaluate(() => document.querySelector('.chat-sheet .chatlist')?.textContent ?? '');
+    check(badge === '1' && said.includes('vortex') && said.includes('Hi from the tractor'), `chat: host badge ${badge}, host sees "${said.slice(0, 80)}"`);
+    await shot(A, 'chat'); await shot(B, 'chat-guest');
+    await A.click('.chat-sheet .close'); await B.click('.chat-sheet .close');
+
     // the friend drives off: their tractor runs on their own tab and the host sees it move
     const p0 = await A.evaluate(() => { const t = window.ra.state.vehicles.find(v => v.model === 't_rusty'); return { ...t.pos }; });
     await B.evaluate(async () => { const ra = window.ra, t = ra.state.vehicles.find(v => v.model === 't_rusty'); await ra.command({ type: 'drive', by: ra.me, vehicle: t.id, steer: 0, throttle: 100 }); });
@@ -132,5 +143,5 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
   await browser.close();
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) { console.log(`✗ co-op (two tabs) ${secs} s\n  - ${fails.join('\n  - ')}`); process.exit(1); }
-  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, identical copies, team sheet, host leaves → friend runs the farm → host rejoins · ${secs} s`);
+  console.log(`✓ co-op (two tabs): join, drive (on the friend's tab), note, chat, identical copies, team sheet, host leaves → friend runs the farm → host rejoins · ${secs} s`);
 })();
