@@ -5,13 +5,15 @@ import { AdditiveBlending, BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStan
 import { glowTexture } from '../render/textures';
 import { Farmer3D } from './farmer3d';
 
-/** What he says, one line each time you come by (in turn). */
+/** What he says, one line each time you come by (in turn). The first two he gets up and shouts. */
 export const UNCLE_LINES = [
   'ભાઈ તું જા ની અહીંયા થી',
-  'હા તે મારની પણ',
+  'હા તો મારની પણ',
   'તું હું કકરવાનો',
   'કાલે હો હું અહીંયા થી જતો હતો ને પેલો આવહે એટલે આપડે એને',
 ] as const;
+/** Lines he stands up and shouts at you (he sits down again once you've gone). */
+export const SHOUT_LINES = new Set([0, 1]);
 
 /** On the front edge of the porch plank (render/keepsakes3d.ts), just left of the door and clear of the keepsake slots, facing the yard (south). */
 export const UNCLE_SPOT = { x: 567.6, y: 664.25, seat: 0.25 };
@@ -65,9 +67,12 @@ export class Uncle {
   private gapT = 0;
   private near = false;
   private talk = 0;
+  private stand = 0;
+  private standing = false;
+  private shout = 0;
   private turned = 0;
-  /** The bubble to draw (render/world.ts), or null. */
-  bubble: { text: string; x: number; y: number; z: number } | null = null;
+  /** The bubble to draw (render/world.ts), or null; `shout` draws it as a shout. */
+  bubble: { text: string; x: number; y: number; z: number; shout?: boolean } | null = null;
 
   constructor(scene: Scene, start = 0) {
     this.line = start - 1;
@@ -93,13 +98,23 @@ export class Uncle {
       // a line once started is finished, even if you walk off
       if (this.sayT > SAY_S) { this.sayT = -1; this.gapT = GAP_S; }
     }
-    const talking = this.sayT >= 0;
-    this.talk += ((talking ? 1 : 0) - this.talk) * Math.min(1, dt * 6);
-    // look at you while you're close (his facing is +y, the yard)
-    const want = this.near && who ? Math.max(-1, Math.min(1, Math.atan2(who.x - UNCLE_SPOT.x, who.y - UNCLE_SPOT.y))) : 0;
-    this.turned = want;
-    this.farmer.perch(dt, this.talk, this.turned);
-    this.bubble = talking ? { text: UNCLE_LINES[this.line], x: UNCLE_SPOT.x, y: UNCLE_SPOT.y, z: UNCLE_SPOT.seat + 1.6 } : null;
-    return talking || this.near || this.talk > 0.01;
+    const talking = this.sayT >= 0, shouting = talking && SHOUT_LINES.has(this.line);
+    // up on his feet for a shouting line; back down once you've gone and he has had his say
+    if (shouting) this.standing = true;
+    else if (!this.near && !talking) this.standing = false;
+    const k = Math.min(1, dt * 6);
+    this.talk += ((talking ? 1 : 0) - this.talk) * k;
+    this.shout += ((shouting ? 1 : 0) - this.shout) * k;
+    this.stand += ((this.standing ? 1 : 0) - this.stand) * Math.min(1, dt * 4);
+    // which way you are from him, relative to straight ahead (the yard), kept off the wall behind him
+    const rel = this.near && who ? Math.max(-1.3, Math.min(1.3, Math.atan2(who.y - UNCLE_SPOT.y, who.x - UNCLE_SPOT.x) - Math.PI / 2)) : 0;
+    this.turned += (rel - this.turned) * Math.min(1, dt * 4);
+    // sitting he turns his head; standing he turns to face you
+    const r = this.farmer.root;
+    r.position.y = UNCLE_SPOT.seat - 0.33 + this.stand * 0.33;
+    r.rotation.y = -(Math.PI / 2 + this.turned * this.stand);
+    this.farmer.perch(dt, this.talk, -this.turned * (1 - this.stand), this.stand, this.shout);
+    this.bubble = talking ? { text: UNCLE_LINES[this.line], x: UNCLE_SPOT.x, y: UNCLE_SPOT.y, z: UNCLE_SPOT.seat + 1.6 + this.stand * 0.45, shout: shouting } : null;
+    return talking || this.near || this.talk > 0.01 || Math.abs(this.stand - (this.standing ? 1 : 0)) > 0.01;
   }
 }
