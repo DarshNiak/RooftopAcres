@@ -83,6 +83,10 @@ if (SHOTS) fs.mkdirSync(out, { recursive: true });
     await A.waitForTimeout(2500);
     await shot(A, 'walkie-talk'); await shot(B, 'walkie-hear');
     const heard = await B.evaluate(async () => (await window.ra.walkie.voice.stats()).yumpri ?? null);
+    // walkie-talkie quality: the radio filter is on the host's mic, and it's a low-rate stream in long packets
+    const shaped = await A.evaluate(() => !!window.ra.walkie.voice.out);
+    check(shaped, 'walkie-talkie: the radio filter is not on the mic');
+    check(heard && heard.bytes < 3500 && heard.packets < 70, `walkie-talkie sends too much: ${JSON.stringify(heard)} in 2.5 s`);
     await A.mouse.up();
     await B.waitForFunction(() => !document.querySelector('.talkpill.open'), null, { timeout: 5000 }).catch(() => {});
     const after = await B.evaluate(() => document.querySelector('.talkpill.open')?.textContent ?? '');

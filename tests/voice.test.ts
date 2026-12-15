@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { micTrouble, Voice } from '../src/net/voice';
+import { micTrouble, radioSdp, Voice, VOICE_BPS, VOICE_PTIME } from '../src/net/voice';
 
 const err = (name: string, message = '') => Object.assign(new Error(message), { name });
 const track = () => ({ enabled: false, stop: vi.fn() });
@@ -50,5 +50,28 @@ describe('walkie-talkie mic', () => {
     expect(micTrouble(err('NotFoundError'))).toBe('No microphone found');
     expect(micTrouble(err('NotReadableError'))).toMatch(/busy/);
     expect(micTrouble(err('InvalidStateError', 'Not active'))).toBe('The microphone didn’t start (InvalidStateError: Not active)');
+  });
+});
+
+describe('walkie-talkie quality', () => {
+  const chrome = [
+    'v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9', 'c=IN IP4 0.0.0.0',
+    'a=rtpmap:111 opus/48000/2', 'a=rtcp-fb:111 transport-cc', 'a=fmtp:111 minptime=10;useinbandfec=1', 'a=rtpmap:63 red/48000/2', 'a=rtpmap:9 G722/8000', '',
+  ].join('\r\n');
+  it('asks for narrowband Opus at a low rate, in long packets, with pauses left out', () => {
+    const out = radioSdp(chrome);
+    const fmtp = /a=fmtp:111 (.*)\r\n/.exec(out)![1];
+    const p = Object.fromEntries(fmtp.split(';').map(kv => kv.split('=')));
+    expect(p).toMatchObject({ minptime: '10', useinbandfec: '1', maxaveragebitrate: String(VOICE_BPS), maxplaybackrate: '8000', stereo: '0', usedtx: '1' });
+    expect(out).toContain(`a=ptime:${VOICE_PTIME}\r\na=maxptime:${VOICE_PTIME}\r\n`);
+    // the rest is untouched, and doing it twice changes nothing more
+    expect(out).toContain('a=rtpmap:9 G722/8000');
+    expect(radioSdp(out)).toBe(out);
+  });
+  it('adds the settings line when the description had none, and leaves non-Opus descriptions alone', () => {
+    const bare = chrome.replace('a=fmtp:111 minptime=10;useinbandfec=1\r\n', '');
+    expect(radioSdp(bare)).toMatch(/a=rtpmap:111 opus\/48000\/2\r\na=fmtp:111 .*maxaveragebitrate=12000.*\r\na=ptime:60/);
+    const g722 = 'v=0\r\nm=audio 9 RTP/AVP 9\r\na=rtpmap:9 G722/8000\r\n';
+    expect(radioSdp(g722)).toBe(g722);
   });
 });
