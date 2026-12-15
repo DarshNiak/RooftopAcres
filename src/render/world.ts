@@ -136,8 +136,8 @@ export class WorldRenderer {
   walkTags: { user: string; x: number; y: number; z: number; self: boolean }[] = [];
   /** A speech bubble over someone's head (the porch uncle, walk/uncle.ts). */
   bubble: { text: string; x: number; y: number; z: number; shout?: boolean } | null = null;
-  /** 🧭 the way to a machine (ui/fleet.ts): its spot, where the farmer is (or null), and "name · 120 m" */
-  nav: { x: number; y: number; from: { x: number; y: number } | null; label: string; dist: string } | null = null;
+  /** 🧭 the machine the farmer is being guided to (ui/fleet.ts): a marker bobs over it */
+  nav: { x: number; y: number } | null = null;
   /** the row the straight-line assist holds (ui/autosteer.ts): a faint line along it on the field */
   guide: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
   private guideMesh: Mesh | null = null;
@@ -666,62 +666,25 @@ export class WorldRenderer {
     this.fx.drawText(ctx, cam);
   }
 
-  /** 🧭 A bouncing marker over the machine, an arrow beside the farmer pointing the way, and (machine off
-   *  screen) an arrow at the edge of the screen toward it — all with the distance. */
+  /** 🧭 Screen direction (radians: 0 = right, clockwise) of the way from (x, y) to (tx, ty) on the ground —
+   *  what the HUD compass (ui/navhud.ts) points along; null when they're on the same spot. */
+  screenAngle(x: number, y: number, tx: number, ty: number): number | null {
+    const cam = this.cam, dx = tx - x, dy = ty - y, l = Math.hypot(dx, dy);
+    if (l < 0.01) return null;
+    const [ax, ay] = cam.toScreen(x, y, 0), [bx, by] = cam.toScreen(x + dx / l * 3, y + dy / l * 3, 0);
+    return Math.hypot(bx - ax, by - ay) < 1e-6 ? null : Math.atan2(by - ay, bx - ax);
+  }
+  /** 🧭 A marker bobbing over the machine the farmer is being guided to (the compass is on the HUD). */
   private drawNav(ctx: CanvasRenderingContext2D, n: NonNullable<WorldRenderer['nav']>) {
-    const cam = this.cam, t = performance.now() / 1000;
-    const ORANGE = '#FF7A1A';
-    /** screen direction of the world direction from (x, y) toward the machine */
-    const dirAt = (x: number, y: number): [number, number] | null => {
-      const dx = n.x - x, dy = n.y - y, l = Math.hypot(dx, dy);
-      if (l < 0.01) return null;
-      const [ax, ay] = cam.toScreen(x, y, 0), [bx, by] = cam.toScreen(x + dx / l * 3, y + dy / l * 3, 0);
-      const sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy);
-      return sl < 1e-6 ? null : [sx / sl, sy / sl];
-    };
-    const arrow = (x: number, y: number, ux: number, uy: number, size: number) => {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(uy, ux));
-      ctx.beginPath(); ctx.moveTo(size, 0); ctx.lineTo(-size * 0.7, size * 0.75); ctx.lineTo(-size * 0.35, 0); ctx.lineTo(-size * 0.7, -size * 0.75); ctx.closePath();
-      ctx.fillStyle = ORANGE; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill();
-      ctx.restore();
-    };
-    const tag = (x: number, y: number, text: string) => {
-      ctx.save(); ctx.font = '700 12px -apple-system, "Segoe UI", Roboto, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const w = ctx.measureText(text).width + 14;
-      const bx = Math.max(4, Math.min(cam.W - w - 4, x - w / 2));
-      ctx.fillStyle = ORANGE; ctx.beginPath(); ctx.roundRect(bx, y - 10, w, 20, 10); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(text, bx + w / 2, y + 0.5); ctx.restore();
-    };
-    // the machine: a marker bobbing over it
-    const onScreen = cam.inFront(n.x, n.y, 3);
+    const cam = this.cam;
+    if (!cam.inFront(n.x, n.y, 3)) return;
     const [mx, my] = cam.toScreen(n.x, n.y, 3);
-    const visible = onScreen && mx > 0 && my > 0 && mx < cam.W && my < cam.H;
-    if (visible) {
-      const bob = Math.sin(t * 5) * 5;
-      arrow(mx, my - 22 + bob, 0, 1, 13);
-      tag(mx, my - 52 + bob, n.label);
-    }
-    // beside the farmer (on foot or in the cab): which way, how far
-    if (n.from) {
-      const u = dirAt(n.from.x, n.from.y);
-      const [px, py] = cam.toScreen(n.from.x, n.from.y, 0.5);
-      if (u && cam.inFront(n.from.x, n.from.y, 0.5)) {
-        const pulse = 52 + Math.sin(t * 4) * 4;
-        arrow(px + u[0] * pulse, py + u[1] * pulse, u[0], u[1], 15);
-        if (!visible) tag(px + u[0] * (pulse + 34), py + u[1] * (pulse + 34), n.dist);
-        return;
-      }
-    }
-    // just looking at the map, machine off screen: an arrow at the edge of the screen toward it
-    if (!visible) {
-      const u = dirAt(cam.x, cam.y);
-      if (!u) return;
-      const cx = cam.W / 2, cy = cam.H / 2, m = 46;
-      const k = Math.min(Math.abs((cam.W / 2 - m) / (u[0] || 1e-6)), Math.abs((cam.H / 2 - m - 40) / (u[1] || 1e-6)));
-      const ex = cx + u[0] * k, ey = cy + u[1] * k;
-      arrow(ex, ey, u[0], u[1], 15);
-      tag(ex - u[0] * 30, ey - u[1] * 30, n.label);
-    }
+    if (mx < 0 || my < 0 || mx > cam.W || my > cam.H) return;
+    const bob = Math.sin(performance.now() / 1000 * 4) * 5, y = my - 22 + bob, size = 13;
+    ctx.save(); ctx.translate(mx, y);
+    ctx.beginPath(); ctx.moveTo(0, size); ctx.lineTo(-size * 0.75, -size * 0.7); ctx.lineTo(0, -size * 0.35); ctx.lineTo(size * 0.75, -size * 0.7); ctx.closePath();
+    ctx.fillStyle = '#FF7A1A'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill();
+    ctx.restore();
   }
 
   /** A white speech bubble with a tail, over the speaker; long lines wrap. */
