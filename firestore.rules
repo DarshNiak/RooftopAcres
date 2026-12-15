@@ -1,4 +1,4 @@
-// Rooftop Acres — Firestore rules (M8.5; users/ and admins/ for the admin page, v0.46). Paste into Firebase console → Firestore Database → Rules → Publish.
+// Rooftop Acres — Firestore rules (M8.5; users/ and admins/ for the admin page, v0.46; join by code, v0.49.4). Paste into Firebase console → Firestore Database → Rules → Publish.
 // A farmer's account is "<username>@rooftop-acres.farm" (see src/net/cloud.ts); `me()` is the username.
 rules_version = '2';
 service cloud.firestore {
@@ -13,17 +13,29 @@ service cloud.firestore {
       allow read: if signedIn() && (me() in resource.data.members || isAdmin());
       allow create: if signedIn() && me() == request.resource.data.owner
                     && me() in request.resource.data.members;
-      // the owner may change who the farmers are; everyone else just saves the farm
-      allow update: if signedIn() && me() in resource.data.members
-                    && request.resource.data.owner == resource.data.owner
-                    && (me() == resource.data.owner || request.resource.data.members == resource.data.members);
+      // the owner may change who the farmers are; everyone else saves the farm and may only add farmers
+      // (someone who joined by code stays on even if this phone's copy has not heard of them yet).
+      // Not on the farm yet: the farm's code is the invitation — with it, a farmer may put themselves on
+      // the list and change nothing else (no other farmer has to be online).
+      allow update: if signedIn() && (
+        (me() in resource.data.members
+          && request.resource.data.owner == resource.data.owner
+          && (me() == resource.data.owner || request.resource.data.members.hasAll(resource.data.members)))
+        || (!(me() in resource.data.members)
+          && resource.data.code is string && resource.data.code != ''
+          && request.resource.data.joinCode == resource.data.code
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'joinCode'])
+          && request.resource.data.members == resource.data.members.concat([me()])
+          && resource.data.members.size() < 16));
       // only the owner can delete a farm
       allow delete: if signedIn() && me() == resource.data.owner;
     }
 
-    // A farm code → its farm. Any signed-in farmer can look a code up (the farm itself stays private).
+    // A farm code → its farm. A signed-in farmer can look up a code they know, but not list them all
+    // (knowing the code is what lets you join).
     match /codes/{code} {
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if false;
       allow create: if signedIn() && me() == request.resource.data.owner;
       allow update: if false;
       allow delete: if signedIn() && me() == resource.data.owner;

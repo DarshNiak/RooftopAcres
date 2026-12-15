@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFarm } from '../src/sim/state';
 import { makeBlob, metaOf, MemoryProvider, type SaveBlob } from '../src/save/store';
-import { CloudPusher, fetchByCode, reconcile, removeFarm, type CloudStore } from '../src/save/cloudsync';
+import { CloudPusher, dropFarmer, fetchByCode, newFarmers, PendingDrops, reconcile, removeFarm, type CloudStore } from '../src/save/cloudsync';
 import { Cloud, CloudError, fromBase64, toBase64, type CloudMeta } from '../src/net/cloud';
 import { FIREBASE_CONFIG } from '../src/net/firebase-config';
 
@@ -24,6 +24,11 @@ class FakeCloud implements CloudStore {
   async claimCode(c: string, id: string) { if (!this.codes.has(c)) this.codes.set(c, id); }
   fail = false;
   async deleteFarm(id: string, code?: string) { if (this.fail) throw new Error('offline'); this.farms.delete(id); if (code) this.codes.delete(code); }
+  async joinFarm(id: string, code: string) {
+    const b = this.farms.get(id);
+    if (!b || b.state.netCode !== code) throw Object.assign(new Error('denied'), { status: 403 });
+    if (!b.state.members.includes(this.me)) { b.state.members.push(this.me); b.meta.members.push(this.me); }
+  }
 }
 
 describe('reconcile (device ↔ cloud)', () => {
@@ -67,14 +72,37 @@ describe('reconcile (device ↔ cloud)', () => {
     const r = await reconcile(local, cloud, 'yumpri');
     expect(r.pushed).toEqual(['mine']);
   });
-  it('opens a farm by its code on a phone without a copy — but only for its farmers', async () => {
+  it('opens a farm by its code on a phone without a copy — the code is the invitation', async () => {
     const cloud = new FakeCloud('vortex'), local = new MemoryProvider();
     const b = blobOf('a', 'yumpri', 4); b.state.netCode = 'ABCDE'; b.state.members.push('vortex');
     cloud.farms.set('a', b); cloud.codes.set('ABCDE', 'a');
     expect(await fetchByCode(local, cloud, 'ABCDE', 'vortex')).toBe('a');
     expect(await local.load('a')).not.toBeNull();
-    expect(await fetchByCode(new MemoryProvider(), cloud, 'ABCDE', 'stranger')).toBeNull();
     expect(await fetchByCode(local, cloud, 'ZZZZZ', 'vortex')).toBeNull();
+    // someone the owner never added joins with the code, with nobody else online
+    const stranger = Object.assign(new FakeCloud('newbie'), { farms: cloud.farms, codes: cloud.codes }), l2 = new MemoryProvider();
+    expect(await fetchByCode(l2, stranger, 'ABCDE', 'newbie')).toBe('a');
+    expect((await l2.load('a'))!.state.members).toContain('newbie');
+    // a cloud without joining (older clients): still only its farmers
+    const old = Object.assign(new FakeCloud('other'), { farms: cloud.farms, codes: cloud.codes, joinFarm: undefined });
+    expect(await fetchByCode(new MemoryProvider(), old, 'ABCDE', 'other')).toBeNull();
+  });
+});
+
+describe('farmers who joined by code while nobody was online', () => {
+  const kv = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  it('the phone that runs the farm finds them; a removal that did not reach the cloud is retried, never re-added', async () => {
+    let list = ['yumpri', 'vortex', 'newbie', 'kicked'], offline = true;
+    const cloud = { members: async () => [...list], dropMember: async (_: string, u: string) => { if (offline) throw new Error('offline'); list = list.filter(x => x !== u); } };
+    const drops = new PendingDrops(kv());
+    const st = { farmId: 'a', owner: 'yumpri', members: ['vortex'] };
+    expect(await dropFarmer(cloud, drops, 'a', 'kicked')).toBe(false);          // offline: kept for later
+    expect(await newFarmers(cloud, drops, st, 'yumpri')).toEqual(['newbie']);   // not 'kicked'
+    offline = false;
+    expect(await newFarmers(cloud, drops, st, 'yumpri')).toEqual(['newbie']);
+    expect(list).toEqual(['yumpri', 'vortex', 'newbie']);                       // the retry went through
+    expect(drops.list('a')).toEqual([]);
+    expect(await newFarmers({ ...cloud, members: async () => { throw new Error('x'); } }, drops, st, 'vortex')).toEqual([]);
   });
 });
 
@@ -106,7 +134,8 @@ describe('CloudPusher', () => {
 // A just-enough Firebase over fetch: checks the requests the Cloud client makes.
 function fakeFirebase() {
   const docs = new Map<string, any>(); const log: string[] = [];
-  const users = new Map<string, string>(); let tokenN = 0;
+  const users = new Map<string, string>(), who = new Map<string, string>(); let tokenN = 0;
+  const S2 = (v: string) => ({ stringValue: v });
   const f = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const u = new URL(url); const body = init.body && typeof init.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : null;
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
@@ -116,12 +145,42 @@ function fakeFirebase() {
       if (!signUp && users.get(email) !== password) return json({ error: { message: 'INVALID_LOGIN_CREDENTIALS' } }, 400); // same answer for unknown name and wrong PIN
       if (signUp && users.has(email)) return json({ error: { message: 'EMAIL_EXISTS' } }, 400);
       if (signUp) users.set(email, password);
-      return json({ idToken: `id${++tokenN}`, refreshToken: 'r1', expiresIn: '3600' });
+      const t = `id${++tokenN}`; who.set(t, email.split('@')[0]); who.set(`r:${email}`, email.split('@')[0]);
+      return json({ idToken: t, refreshToken: `r:${email}`, expiresIn: '3600' });
     }
-    if (u.pathname.endsWith('/token')) return json({ id_token: `id${++tokenN}`, refresh_token: 'r2', expires_in: '3600' });
+    if (u.pathname.endsWith('/token')) {
+      const t = `id${++tokenN}`; who.set(t, who.get(decodeURIComponent(String(init.body).split('refresh_token=')[1])) ?? '?');
+      return json({ id_token: t, refresh_token: decodeURIComponent(String(init.body).split('refresh_token=')[1]), expires_in: '3600' });
+    }
     const auth = (init.headers as Record<string, string>)?.authorization;
     if (!auth) return json({ error: { message: 'no auth' } }, 403);
+    const me = who.get(auth.slice(7)) ?? '?';
     const path = decodeURIComponent(u.pathname.split('/documents/')[1] ?? '');
+    const membersOf = (d: any): string[] => (d?.fields?.members?.arrayValue?.values ?? []).map((v: any) => v.stringValue);
+    if (u.pathname.endsWith(':commit')) {
+      for (const w of body.writes) {
+        const docPath = String(w.update?.name ?? w.transform?.document).split('/documents/')[1];
+        const old = docs.get(docPath), next = { fields: { ...(old?.fields ?? {}) } } as any;
+        if (w.currentDocument?.exists && !old) return json({ error: { message: 'not found' } }, 404);
+        if (w.update) for (const k of w.updateMask.fieldPaths) next.fields[k] = w.update.fields[k];
+        for (const t of [...(w.updateTransforms ?? []), ...(w.transform?.fieldTransforms ?? [])]) {
+          const cur = membersOf(next).map(S2);
+          if (t.appendMissingElements) next.fields[t.fieldPath] = { arrayValue: { values: [...cur, ...t.appendMissingElements.values.filter((v: any) => !cur.some(c => c.stringValue === v.stringValue))] } };
+          if (t.removeAllFromArray) next.fields[t.fieldPath] = { arrayValue: { values: cur.filter(c => !t.removeAllFromArray.values.some((v: any) => v.stringValue === c.stringValue)) } };
+        }
+        // firestore.rules, farms/{id} update and create
+        const was = membersOf(old), now = membersOf(next), owner = old?.fields.owner.stringValue;
+        const ok = !old ? next.fields.owner.stringValue === me && now.includes(me)
+          : was.includes(me) ? next.fields.owner.stringValue === owner && (me === owner || was.every(m => now.includes(m)))
+          : !!old.fields.code?.stringValue && next.fields.joinCode?.stringValue === old.fields.code.stringValue
+            && Object.keys({ ...old.fields, ...next.fields }).every(k => ['members', 'joinCode'].includes(k) || JSON.stringify(old.fields[k]) === JSON.stringify(next.fields[k]))
+            && JSON.stringify(now) === JSON.stringify([...was, me]) && was.length < 16;
+        if (!ok) return json({ error: { message: 'PERMISSION_DENIED' } }, 403);
+        docs.set(docPath, next);
+      }
+      return json({ writeResults: [] });
+    }
+    if (path.startsWith('farms/') && (init.method ?? 'GET') === 'GET' && docs.has(path) && !membersOf(docs.get(path)).includes(me)) return json({ error: { message: 'PERMISSION_DENIED' } }, 403);
     if (u.pathname.endsWith(':runQuery')) {
       const who = body.structuredQuery.where.fieldFilter.value.stringValue;
       return json([...docs].filter(([k, d]) => k.startsWith('farms/') && d.fields.members.arrayValue.values.some((v: any) => v.stringValue === who)).map(([k, d]) => ({ document: { name: k, fields: d.fields } })));
@@ -171,6 +230,31 @@ describe('Cloud client (Firebase over REST)', () => {
     expect(again.signedIn).toBe(true);
     expect((await again.getFarm('a'))?.rev).toBe(b.rev);
     expect(fb.log.some(l => l.endsWith('/token'))).toBe(true);
+  });
+  it('joins a farm by its code with nobody else online, and later saves keep the new farmer', async () => {
+    const fb = fakeFirebase();
+    const owner = new Cloud(FIREBASE_CONFIG, fb.f, mem()); await owner.signIn('yumpri', '1234');
+    const b = blobOf('a', 'yumpri', 3); b.state.netCode = 'ABCDE'; b.state.members.push('vortex'); b.meta.members.push('vortex');
+    await owner.putFarm(b); await owner.claimCode('ABCDE', 'a', 'yumpri');
+    const newbie = new Cloud(FIREBASE_CONFIG, fb.f, mem()); await newbie.signIn('newbie', '1234');
+    await expect(newbie.getFarm('a')).rejects.toMatchObject({ status: 403 });          // the farm itself stays private
+    await expect(newbie.joinFarm('a', 'WRONG')).rejects.toMatchObject({ status: 403 }); // only with its code
+    const local = new MemoryProvider();
+    expect(await fetchByCode(local, newbie, 'ABCDE', 'newbie')).toBe('a');
+    expect((await local.load('a'))!.state.members).toEqual(['vortex', 'newbie']);
+    // the owner's phone never heard of newbie: its next save keeps them, and its next download adds them
+    const b2 = blobOf('a', 'yumpri', 4, b); b2.state.netCode = 'ABCDE'; b2.state.members.push('vortex'); b2.meta.members.push('vortex');
+    await owner.putFarm(b2);
+    expect((await newbie.myFarms()).map(m => m.farmId)).toEqual(['a']);
+    expect((await owner.getFarm('a'))!.state.members).toEqual(['vortex', 'newbie']);
+    // a friend who is not the owner can save too (and may not take anyone off)
+    const vortex = new Cloud(FIREBASE_CONFIG, fb.f, mem()); await vortex.signIn('vortex', '1234');
+    await vortex.putFarm(blobOf('a', 'yumpri', 5, b2, 'vortex'));
+    await expect(vortex.dropMember('a', 'newbie')).rejects.toMatchObject({ status: 403 });
+    // the owner takes newbie off
+    await owner.dropMember('a', 'newbie');
+    expect(await newbie.myFarms()).toEqual([]);
+    expect((await owner.getFarm('a'))!.meta.members).toEqual(['vortex']);
   });
   it('refuses a farm over the size limit and base64 round-trips', async () => {
     const fb = fakeFirebase(); const c = new Cloud(FIREBASE_CONFIG, fb.f, mem()); await c.signIn('yumpri', '1234');

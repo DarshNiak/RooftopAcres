@@ -119,20 +119,41 @@ export class Cloud {
     return { farmId: str(f.farmId), name: str(f.name), owner: str(f.owner), members: arr(f.members), day: num(f.day), rev: num(f.rev), revBy: str(f.revBy), lineage, savedAt: num(f.savedAt) };
   }
 
-  /** Save the farm online (creates it the first time). */
+  /** Save the farm online (creates it the first time). The farmers list is only ever added to here
+   *  (a friend who joined by code since this phone last looked stays on it); the owner takes a farmer
+   *  off with dropMember. */
   async putFarm(blob: SaveBlob): Promise<void> {
     const data = toBase64(await encodeFarm(blob));
     if (data.length > MAX_DATA) throw new CloudError('This farm is too big to keep online yet');
     const m = blob.meta, st = blob.state;
     const members = [...new Set([m.owner, ...m.members])];
-    await this.api(`farms/${blob.farmId}`, { method: 'PATCH', body: { fields: {
-      farmId: S(blob.farmId), name: S(m.name), owner: S(m.owner), members: A(members), day: N(m.day), rev: N(blob.rev), revBy: S(blob.revBy),
+    const fields: Record<string, FsVal> = {
+      farmId: S(blob.farmId), name: S(m.name), owner: S(m.owner), day: N(m.day), rev: N(blob.rev), revBy: S(blob.revBy),
       lineage: S(JSON.stringify(blob.lineage)), savedAt: N(blob.wallClockSavedAt), data: S(data),
       // a few numbers for the admin page, so it can list farms without downloading every save
       money: N(st.money ?? 0), fields: N((st.fields ?? []).filter(f => f.owned).length),
       machines: N((st.vehicles ?? []).filter(v => !MACHINES[v.model]?.npc).length), build: S(this.build), code: S(st.netCode ?? ''),
-    } } });
+    };
+    await this.commit({ update: { name: this.doc(`farms/${blob.farmId}`), fields }, updateMask: { fieldPaths: Object.keys(fields) },
+      updateTransforms: [{ fieldPath: 'members', appendMissingElements: { values: members.map(S) } }] });
   }
+  /** Join a farm by its code, with nobody else online: put this farmer on its list (the rules check the code). */
+  async joinFarm(farmId: string, code: string): Promise<void> {
+    if (!this.user) throw new CloudError('Not signed in online');
+    await this.commit({ update: { name: this.doc(`farms/${farmId}`), fields: { joinCode: S(code) } }, updateMask: { fieldPaths: ['joinCode'] },
+      updateTransforms: [{ fieldPath: 'members', appendMissingElements: { values: [S(this.user)] } }], currentDocument: { exists: true } });
+  }
+  /** The owner took a farmer off the farm: take them off the online list too. */
+  async dropMember(farmId: string, user: string): Promise<void> {
+    await this.commit({ transform: { document: this.doc(`farms/${farmId}`), fieldTransforms: [{ fieldPath: 'members', removeAllFromArray: { values: [S(user)] } }] } });
+  }
+  /** Just the farm's online farmers list (null if there is no such farm). */
+  async members(farmId: string): Promise<string[] | null> {
+    const d = await this.api(`farms/${farmId}?mask.fieldPaths=members`);
+    return d ? arr(d.fields?.members) : null;
+  }
+  private doc(path: string) { return `${this.base.split('/v1/')[1]}/${path}`; }
+  private commit(write: unknown) { return this.api(`${this.base}:commit`, { method: 'POST', body: { writes: [write] } }); }
   /** This game's version, saved beside the farm and on the farmer's sign-in record. */
   build = '';
   /** Note this farmer's sign-in (users/<name>: first / last seen, build, how many sign-ins). Never throws. */
@@ -203,10 +224,12 @@ export class Cloud {
     const data = d && str(d.fields?.data);
     return data ? { blob: await decodeFarm(fromBase64(data)), bytes: data.length } : null;
   }
+  /** The farm's save, with everyone on the online list as its farmers (friends who joined by code
+   *  while this copy was saved elsewhere). */
   async getFarm(farmId: string): Promise<SaveBlob | null> {
     const d = await this.api(`farms/${farmId}`);
     const data = d && str(d.fields?.data);
-    return data ? decodeFarm(fromBase64(data)) : null;
+    return data ? withMembers(await decodeFarm(fromBase64(data)), arr(d.fields?.members)) : null;
   }
   /** Delete a farm online (owner only, by the rules), and its code so the code cannot lead nowhere. */
   async deleteFarm(farmId: string, code?: string): Promise<void> {
@@ -224,4 +247,16 @@ export class Cloud {
       await this.api(`codes/${code}?currentDocument.exists=false`, { method: 'PATCH', body: { fields: { farmId: S(farmId), owner: S(owner) } } });
     } catch (e) { if (!(e instanceof CloudError) || (e.status !== 409 && e.status !== 400 && e.status !== 403)) throw e; }
   }
+}
+
+/** Add the online farmers list to a save (up to 16 farmers, the owner included). */
+export function withMembers(b: SaveBlob, online: string[]): SaveBlob {
+  const st = b.state;
+  if (!st || !Array.isArray(st.members)) return b;
+  for (const u of online) {
+    if (!u || u === st.owner || st.members.includes(u) || st.members.length >= 15) continue;
+    st.members.push(u);
+    if (b.meta && !b.meta.members.includes(u)) b.meta.members.push(u);
+  }
+  return b;
 }

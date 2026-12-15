@@ -12,7 +12,7 @@ import { penRect } from './data/animals';
 import { BOOK_BY_ID } from './data/book';
 import { PLANTS, PLANT_SPOTS } from './data/production';
 import { Cloud } from './net/cloud';
-import { CloudPusher, fetchByCode, reconcile, removeFarm } from './save/cloudsync';
+import { CloudPusher, dropFarmer, fetchByCode, newFarmers, PendingDrops, reconcile, removeFarm } from './save/cloudsync';
 import { GuestSession, HostSession, MOVED, NET_VERSION, PULL, UPDATE, type Copy, type FootMsg, type GuestHooks, type Hello, type NetSim, type StateMsg } from './net/session';
 import { emptyCabs } from './sim/manual';
 import { cleanCode, codeForFarm, openTransport, TrysteroTransport, type Transport } from './net/transport';
@@ -87,6 +87,7 @@ const saves: SaveProvider = typeof indexedDB !== 'undefined' ? new IndexedDbProv
 const CLOUD_ON = !TEST_MODE && !['local', 'nocloud'].some(k => new URLSearchParams(location.search).has(k));
 const cloud = new Cloud();
 cloud.build = VERSION;
+const drops = new PendingDrops();
 const within = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => undefined), new Promise<undefined>(r => setTimeout(() => r(undefined), ms))]);
 /** Bring this phone and the cloud level: download farms we lack or that moved on, upload ours that did. */
 async function cloudSync(me: string) {
@@ -166,12 +167,20 @@ async function joinFarm(raw: string, status: (text: string, err?: boolean) => vo
     const b = await saves.load(m.farmId).catch(() => null);
     if (b?.state?.netCode === code && canAccess(b.state, me)) { menu.root.remove(); if (await openGame(b.farmId, me)) return; app.append(menu.root); }
   }
+  let online = false, refused = '';
   if (CLOUD_ON && cloud.signedIn && cloud.user === me) { // no copy on this phone: fetch it from the cloud
+    online = true;
     status('☁️ Looking for the farm online…');
-    const id = await within(fetchByCode(saves, cloud, code, me), 8000);
-    if (id) { menu.root.remove(); if (await openGame(id, me)) return; app.append(menu.root); }
+    const id = await within(fetchByCode(saves, cloud, code, me).catch(e => {
+      // the farm exists but would not take us: full, or the online rules are older than this game
+      refused = (e as { status?: number }).status === 403 ? 'The farm is full (16 farmers) or its online rules need updating.' : 'Couldn’t reach the online farm.';
+      return null;
+    }), 12000);
+    if (id) { status('☁️ Joined! Opening the farm…'); menu.root.remove(); if (await openGame(id, me)) return; app.append(menu.root); }
   }
-  status('🔎 Looking for the farm…');
+  status(refused ? `${refused} Looking for a friend who has it open… (up to 30 s)`
+    : online ? '🔎 No farm online with that code — looking for a friend who has it open… (up to 30 s)'
+    : '🔎 Looking for the farm… one of its farmers has to have it open (up to 30 s)');
   const hello: Hello = { k: 'hello', v: NET_VERSION, game: String(FORMAT_VERSION), user: me, key: await netKeyOf(me), copies: await myCopies(), build: VERSION };
   let timer = 0;
   const hooks: GuestHooks = {
@@ -602,7 +611,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     command: c => command(c),
     toast: t => hud.toast(t),
     showField: num => { const f = state.fields.find(f => f.num === num); if (f) { world.follow = null; world.cam.x = f.rect.x + f.rect.w / 2; world.cam.y = f.rect.y + f.rect.h / 2; world.cam.zoom = Math.max(world.cam.zoom, 0.8); select(num); } },
-    farmersChanged: () => hud.updateFarmers(),
+    farmersChanged: removed => {
+      hud.updateFarmers();
+      // off the online list too, or the farm would still show up on their phone
+      if (removed && CLOUD_ON && cloud.signedIn && cloud.user === state.owner) void dropFarmer(cloud, drops, state.farmId, removed).then(ok => { if (!ok) hud.toast('☁️ Offline — they come off the online list when you’re back online'); });
+    },
     follow: user => {
       const v = state.vehicles.find(v => v.drive?.by === user) ?? state.vehicles.find(v => v.user === user);
       if (!v) { hud.toast(`${user} isn’t driving anything right now`); return; }
@@ -643,7 +656,19 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   // ---- offline catch-up (§4.4): the farm moves on by the real time it sat closed
   // presence (§17): tell the farm who is here and what time it is, now and every minute
   void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() });
-  const helloTimer = setInterval(() => { if (!stopped) void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() }); }, 60_000);
+  // friends who joined by code while nobody was online are on the online list only: the phone that runs the farm adds them
+  const syncFarmers = () => {
+    if (stopped || net?.role === 'guest' || !CLOUD_ON || !cloud.signedIn || cloud.user !== me) return;
+    void newFarmers(cloud, drops, state, me).then(names => {
+      for (const user of names) if (!stopped && net?.role !== 'guest') void command({ type: 'codeJoin', by: me, user }).then(r => { if (!r) { hud.toast(`🤝 ${user} joined the farm with its code`); hud.updateFarmers(); } });
+    });
+  };
+  syncFarmers();
+  const helloTimer = setInterval(() => {
+    if (stopped) return;
+    void command({ type: 'hello', by: me, now: Date.now(), tz: new Date().getTimezoneOffset() });
+    syncFarmers();
+  }, 60_000);
   // idle on an online farm for 5 minutes: leave the session (saved), so friends or another window carry on
   const IDLE_MS = Number(new URLSearchParams(location.search).get('idle')) || 5 * 60_000;
   let lastInput = Date.now();
