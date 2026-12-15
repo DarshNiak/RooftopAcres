@@ -381,7 +381,10 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   const swing = { x: (v.dir.x - dir.x) * po, y: (v.dir.y - dir.y) * po };
   const pos = { x: v.pos.x + vx * dt + swing.x, y: v.pos.y + vy * dt + swing.y };
   const moving = vx * vx + vy * vy > 1e-6;
-  const n = moving && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
+  // already overlapping something where it stands (a hand-over, a laggy friend's pose, something parked on
+  // it): every move would count as a crash and it could never leave, so it drives out through it instead
+  const wedged = moving && machineHit(s, v, v.pos, v.dir);
+  const n = moving && !wedged && machineHit(s, v, pos, dir) ? machineContact(s, v, pos, dir, { x: vx, y: vy }) : null;
   if (n) {
     // bounce off the head-on part, slide along the rest (scrape); bumps count the head-on speed only
     const b = bounce(vx, vy, n);
