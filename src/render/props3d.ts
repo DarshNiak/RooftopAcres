@@ -331,7 +331,7 @@ export class Props3D {
       g.fillStyle = '#fff'; g.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
       g.fillStyle = '#000';
       g.fillRect(0, 0, MAP_SIZE, 36);
-      for (const f of FIELDS) g.fillRect(f.rect.x - 3.5, f.rect.y - 3.5, f.rect.w + 7, f.rect.h + 7);
+      for (const f of FIELDS) g.fillRect(f.rect.x - 0.5, f.rect.y - 0.5, f.rect.w + 1, f.rect.h + 1);
       for (const pp of POIS) g.fillRect(pp.rect.x - 1, pp.rect.y - 1, pp.rect.w + 2, pp.rect.h + 2);
       for (const pd of PONDS) { g.beginPath(); g.ellipse(pd.x, pd.y, pd.rx + 3, pd.ry + 3, 0, 0, Math.PI * 2); g.fill(); }
       g.strokeStyle = '#000'; g.lineCap = 'round'; g.lineJoin = 'round';

@@ -122,10 +122,9 @@ function macroTexture(): CanvasTexture {
     g.strokeStyle = 'rgba(140,120,90,0.5)'; g.lineWidth = 2; g.stroke();
   }
   for (const p of PASTURES) { g.fillStyle = PAL.pasture; g.fillRect(p.rect.x, p.rect.y, p.rect.w, p.rect.h); }
-  // hedgerow grass around every field
+  // bare soil under every field (no frame round it: the meadow runs right up to the field)
   for (const f of FIELDS) {
     const r = f.rect;
-    g.fillStyle = '#5E9E45'; g.beginPath(); g.roundRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 3); g.fill();
     g.fillStyle = '#7A6040'; g.fillRect(r.x, r.y, r.w, r.h);
   }
   const t = new CanvasTexture(c);
