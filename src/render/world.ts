@@ -33,8 +33,9 @@ import { Fields3D, LOOKS } from './fields3d';
 import { Props3D } from './props3d';
 import { Weather3D } from './weather3d';
 import { applyLook, lookOf } from './seasonlook';
+import { applyAtmos, atmosOf } from './atmos';
 import { Particles3D, type ExtraPoint } from './particles3d';
-import { ROUGH, VehicleObj, selectionRing } from './vehicles3d';
+import { HALOS, ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { crewOf, farmerCrew } from './crew';
 import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
@@ -200,6 +201,8 @@ export class WorldRenderer {
   readonly quality: QualityLadder;
   /** the last rAF drew nothing (idle), so the next frame time says nothing about speed */
   private gap = true;
+  /** tests and screenshots: force parts of the season/weather look */
+  lookOverride: Partial<import('./seasonlook').Look> = {};
   /** frames per second over the last second */
   fps = 60;
   /** last frame's draw calls and triangles (debug) */
@@ -402,10 +405,13 @@ export class WorldRenderer {
     }
 
     // sky, light, fog
-    const look = lookOf(s.farmId, s.clock.day, s.clock.minute);
+    const look = { ...lookOf(s.farmId, s.clock.day, s.clock.minute), ...this.lookOverride };
     applyLook(look);
     this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9, look);
     const day = this.sky.state;
+    // cloud shadows, wind, puddles (atmos.ts); the lightest steps drop cloud shadows, the two lightest the lamp halos
+    applyAtmos(atmosOf(look, day.night), t, this.sky.fog.color, this.quality.level > 0);
+    HALOS.on = this.quality.level >= 2;
     this.renderer.toneMappingExposure = day.exposure;
     (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
     this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
@@ -414,7 +420,7 @@ export class WorldRenderer {
     // weather (M14): fog closes in; rain and snow shorten the view a little
     { const k = 1 - 0.8 * look.fog - 0.25 * Math.max(look.rain, look.snowfall); this.sky.fog.near *= Math.max(0.12, k * k); this.sky.fog.far *= Math.max(0.25, k); }
     this.weather.update(t, look.rain, look.snowfall, cam.x, cam.y, this.chase !== null ? 60 : cam.dist, this.renderer.getPixelRatio());
-    this.terrain.update(t, day);
+    this.terrain.update(t, day, look.rain);
     if (this.chase !== null) {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner
       const p = cam.three.position, fx = cam.x - p.x, fy = cam.y - p.z, n = Math.hypot(fx, fy) || 1;

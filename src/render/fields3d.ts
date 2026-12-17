@@ -11,6 +11,7 @@ import type { FieldLook, FieldView } from './world';
 import { paintField } from './ground';
 import { PAL, shade } from './palette';
 import { detailTexture, maxAniso, noiseTexture, patch } from './textures';
+import { ATMOS_U, CLOUD_GLSL, PUDDLE_GLSL } from './atmos';
 
 const FT = 4; // texture px per metre
 const LAYERS = 14;
@@ -111,12 +112,12 @@ export class Fields3D {
     fertMap.magFilter = LinearFilter; fertMap.minFilter = LinearFilter; fertMap.needsUpdate = true;
     const rect = { value: [r.x, r.y, r.w, r.h] };
     // ---- soil
-    const gu = { map0: { value: null }, map1: { value: null }, map2: { value: null }, map3: { value: null }, maskMap: { value: mask }, fertMap: { value: fertMap }, uRect: rect, detailMap: { value: detailTexture() },
+    const gu = { ...ATMOS_U, map0: { value: null }, map1: { value: null }, map2: { value: null }, map3: { value: null }, maskMap: { value: mask }, fertMap: { value: fertMap }, uRect: rect, detailMap: { value: detailTexture() },
       uSoil: { value: [new Color(), new Color(), new Color(), new Color()] }, uSoilAmt: { value: [0, 0, 0, 0] }, uFade: fade };
     const soilMat = new MeshLambertMaterial({ color: '#ffffff' });
     patch(soilMat, {
       key: 'fieldSoil4', uniforms: gu,
-      fragPre: 'uniform sampler2D map0, map1, map2, map3, maskMap, fertMap, detailMap; uniform float uFade; uniform vec4 uRect; uniform vec3 uSoil[4]; uniform float uSoilAmt[4];',
+      fragPre: 'uniform sampler2D map0, map1, map2, map3, maskMap, fertMap, detailMap; uniform float uFade; uniform vec4 uRect; uniform vec3 uSoil[4]; uniform float uSoilAmt[4];' + CLOUD_GLSL + PUDDLE_GLSL,
       frag: `
         vec2 fuv = (vWPos.xz - uRect.xy) / uRect.zw;
         vec2 tuv = vec2(fuv.x, 1.0 - fuv.y);
@@ -133,7 +134,10 @@ export class Fields3D {
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.55, 0.52), fw);
         vec2 pg = vWPos.xz * 9.0;
         float pel = step(0.8, fract(sin(dot(floor(pg), vec2(12.9898, 78.233))) * 43758.5453)) * step(length(fract(pg) - 0.5), 0.22);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.88), pel * fw * (0.35 + 0.65 * near));`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.88), pel * fw * (0.35 + 0.65 * near));
+        float pud = puddleAt(vWPos.xz, 1.0);
+        diffuseColor.rgb *= cloudShade(vWPos.xz);`,
+      fragEnd: 'gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * 0.6);',
     });
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array([r.x, 0, r.y, r.x + r.w, 0, r.y, r.x + r.w, 0, r.y + r.h, r.x, 0, r.y + r.h]), 3));
@@ -159,6 +163,7 @@ export class Fields3D {
     sg.setDrawRange(0, this.layers * 6);
     sg.boundingSphere = new Sphere(new Vector3(r.x + r.w / 2, 0.5, r.y + r.h / 2), Math.hypot(r.w, r.h) / 2 + 2);
     const su = {
+      ...ATMOS_U,
       uRect: rect, maskMap: { value: mask }, fertMap: { value: fertMap }, uLush: { value: [0, 0, 0, 0] }, noiseMap: { value: noiseTexture() }, uTime: time, uFade: fade, uMaxH: { value: 0 },
       // per look: x height, y coverage, z rows, w along-x (1) or along-y (0)
       uLook: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] },
@@ -170,7 +175,7 @@ export class Fields3D {
       vertPre: 'attribute float aLayer; varying float vLayer; uniform float uMaxH;',
       vertMain: 'vLayer = aLayer; transformed.y += aLayer * uMaxH;',
       fragPre: `uniform sampler2D maskMap, noiseMap, fertMap; uniform vec4 uRect; uniform vec4 uLook[4]; uniform float uTime, uFade, uMaxH, uLush[4];
-        uniform vec3 uBase[4], uTip[4]; varying float vLayer;`,
+        uniform vec3 uBase[4], uTip[4]; varying float vLayer; uniform float uWind;` + CLOUD_GLSL,
       replaceMap: true,
       frag: `
         float camD = distance(cameraPosition, vWPos);
@@ -183,7 +188,7 @@ export class Fields3D {
         // wind: upper layers lean with travelling gusts
         vec2 wp = vWPos.xz;
         float gust = sin(wp.x * 0.09 + wp.y * 0.05 - uTime * 1.6) * 0.5 + 0.5;
-        vec2 lean = vec2(0.9, 0.35) * (0.25 + gust * 0.55) * L * L * (P.x / 0.9) * 0.22;
+        vec2 lean = vec2(0.9, 0.35) * (0.25 + gust * 0.55) * L * L * (P.x / 0.9) * 0.22 * uWind;
         vec2 q = (wp - lean) * vec2(8.0, 8.0);
         float n = texture2D(noiseMap, q / 128.0).r;
         float n2 = texture2D(noiseMap, q / 128.0 * 0.37 + 0.31).r;
@@ -203,7 +208,7 @@ export class Fields3D {
         col *= mix(vec3(1.0), uLush[lk] > 0.75 ? vec3(0.62, 0.92, 0.5) : vec3(1.02, 0.86, 0.5), fz);
         col *= 0.86 + 0.28 * n2;             // plant-to-plant variation
         col *= 1.0 + gust * 0.14 * t;        // light rolling over the crop
-        diffuseColor.rgb *= col;`,
+        diffuseColor.rgb *= col * cloudShade(wp);`,
     });
     const shell = new Mesh(sg, shellMat);
     shell.receiveShadow = true;

@@ -2,6 +2,7 @@
 // map edge, a soft macro colour texture, detail texture close up, real road ribbons,
 // a bridge, and an animated river and ponds.
 import { SEASON_U } from './seasonlook';
+import { ATMOS_U, CLOUD_GLSL, PUDDLE_GLSL } from './atmos';
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry,
   ShaderMaterial, SRGBColorSpace, UniformsLib, UniformsUtils, Vector3, type Scene, BoxGeometry, CylinderGeometry,
@@ -145,7 +146,7 @@ void main() {
   #include <fog_vertex>
 }`;
 const waterFrag = /* glsl */`
-uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uFlow;
+uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uFlow; uniform float uRain;
 varying vec2 vUv; varying vec3 vW;
 #include <fog_pars_fragment>
 float h(vec2 p) {
@@ -162,6 +163,16 @@ void main() {
   col = mix(col, uSky, fres * 0.55);
   vec3 r = reflect(-uSunDir, n);
   col += uSunCol * pow(max(dot(r, v), 0.0), 120.0) * 1.4;
+  // rain: rings spreading where drops land (one drop per 1.6 m cell, each on its own beat)
+  if (uRain > 0.01) {
+    vec2 cell = floor(vW.xz / 1.6), f = fract(vW.xz / 1.6) - 0.5;
+    float ph = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+    float age = fract(uTime * 0.9 + ph);
+    vec2 off = vec2(fract(ph * 7.3), fract(ph * 3.1)) * 0.5 - 0.25;
+    float d = length(f - off);
+    float ring = smoothstep(0.05, 0.0, abs(d - age * 0.42)) * (1.0 - age);
+    col += vec3(0.85, 0.9, 1.0) * ring * 0.35 * uRain;
+  }
   // foam line along the bank
   col = mix(col, vec3(0.95, 0.98, 1.0), smoothstep(0.86, 1.0, edge) * (0.55 + 0.25 * sin(vW.x * 0.7 + uTime * 2.0)));
   gl_FragColor = vec4(col, 0.92);
@@ -199,8 +210,8 @@ export class Terrain {
     const groundMat = new MeshLambertMaterial({ map: macro, vertexColors: true });
     patch(groundMat, {
       key: 'ground',
-      uniforms: { detailMap: { value: detailTexture() }, ...SEASON_U },
-      fragPre: 'uniform sampler2D detailMap; uniform float uSnow, uAutumn, uWet;',
+      uniforms: { detailMap: { value: detailTexture() }, ...SEASON_U, ...ATMOS_U },
+      fragPre: 'uniform sampler2D detailMap; uniform float uSnow, uAutumn, uWet;' + CLOUD_GLSL + PUDDLE_GLSL,
       frag: `
         vec2 gw = vWPos.xz;
         float inside = step(0.0, gw.x) * step(gw.x, ${M}.0) * step(0.0, gw.y) * step(gw.y, ${M}.0);
@@ -214,7 +225,11 @@ export class Terrain {
         gc = mix(gc, vec3(0.6, 0.5, 0.22) * (gl / 0.55), gr * uAutumn * 0.75);
         gc = mix(gc, vec3(dot(gc, vec3(0.3, 0.59, 0.11))), uWet * 0.4) * (1.0 - uWet * 0.18);
         gc = mix(gc, vec3(0.9, 0.93, 0.98) * (0.92 + 0.16 * dA.g), uSnow * (0.8 + 0.2 * dB.g));
-        diffuseColor.rgb = gc;`,
+        // weather touches: drifting cloud shadows; puddles on bare ground in the rain
+        float bareG = (1.0 - gr) * inside * (1.0 - uSnow);
+        float pud = puddleAt(gw, bareG);
+        diffuseColor.rgb = gc * cloudShade(gw);`,
+      fragEnd: 'gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * bareG);',
     });
     const ground = new Mesh(geo, groundMat);
     ground.receiveShadow = true;
@@ -223,6 +238,14 @@ export class Terrain {
     // ---- roads (continue out of the valley over the hills)
     const asphalt = new MeshLambertMaterial({ map: roadTexture('asphalt'), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const gravel = new MeshLambertMaterial({ map: roadTexture('gravel'), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    // roads under cloud shadows; in the rain they darken, shine and hold puddles
+    for (const [m, key, sheen] of [[asphalt, 'road-asphalt', '1.0'], [gravel, 'road-gravel', '0.7']] as const) {
+      patch(m, {
+        key, uniforms: { ...ATMOS_U }, fragPre: CLOUD_GLSL + PUDDLE_GLSL,
+        frag: 'float pud = puddleAt(vWPos.xz, 1.0) * 0.8; diffuseColor.rgb *= cloudShade(vWPos.xz);',
+        fragEnd: `gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * ${sheen}); gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyCol * 0.6, uPuddle * 0.18 * ${sheen});`,
+      });
+    }
     ROADS.forEach((r, i) => {
       let pts = r.pts.slice();
       // extend edge roads off the map
@@ -267,7 +290,7 @@ export class Terrain {
       vertexShader: waterVert, fragmentShader: waterFrag, transparent: true, fog: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
       uniforms: UniformsUtils.merge([UniformsLib.fog, {
         uTime: { value: 0 }, uDeep: { value: new Color('#2E86C8') }, uShallow: { value: new Color('#62C2EE') },
-        uSky: { value: new Color('#CFEAFB') }, uSunDir: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color('#fff') }, uFlow: { value: 0.9 },
+        uSky: { value: new Color('#CFEAFB') }, uSunDir: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color('#fff') }, uFlow: { value: 0.9 }, uRain: { value: 0 },
       }]),
     });
     const river = new Mesh(ribbon(smoothLine(RIVER.pts), RIVER.width, 0.07, 30), this.water);
@@ -294,10 +317,11 @@ export class Terrain {
   }
   private pondMat: ShaderMaterial;
 
-  update(t: number, sky: { hor: Color; sun: Color; sunDir: Vector3; night: number }) {
+  update(t: number, sky: { hor: Color; sun: Color; sunDir: Vector3; night: number }, rain = 0) {
     for (const m of [this.water, this.pondMat]) {
       const u = m.uniforms;
       u.uTime.value = t;
+      u.uRain.value = rain;
       u.uSky.value.copy(sky.hor);
       u.uSunCol.value.copy(sky.sun).multiplyScalar(1 - sky.night * 0.8);
       u.uSunDir.value.copy(sky.sunDir);
