@@ -1,7 +1,7 @@
 // Local accounts (username + 4-digit PIN). Not real security: it only keeps
 // careers apart on a device and identifies farmers by their exact username.
 // Profiles and the current session live in localStorage.
-import { FARMER_COLOURS } from '../render/palette';
+import { FARMER_COLOURS, FARMER_COLOURS_CB, FARMER_PALETTE } from '../render/palette';
 
 export interface Profile { id: string; name: string; pinHash: string; colour: string; createdAt: number }
 export interface Session { profileId: string; lastFarmId: string | null }
@@ -15,11 +15,12 @@ export const PIN_RE = /^\d{4}$/;
 /** Usernames are case-insensitive: "Yumpri" and "yumpri" are the same farmer. */
 export function userId(name: string): string { return name.trim().toLowerCase(); }
 
-/** Stable colour for a username (CB-safe farmer palette). */
+/** Stable colour for a username (the colour-blind safe set when that setting is on). */
 export function colourFor(id: string): string {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return FARMER_COLOURS[(h >>> 0) % FARMER_COLOURS.length];
+  const set = FARMER_PALETTE.cb ? FARMER_COLOURS_CB : FARMER_COLOURS;
+  return set[(h >>> 0) % set.length];
 }
 
 export async function hashPin(id: string, pin: string): Promise<string> {

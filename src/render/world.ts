@@ -345,7 +345,8 @@ export class WorldRenderer {
       const p = this.followPoint?.();
       if (!p) return;
       cam.tracking = true;
-      const far = Math.abs(p.x - cam.x) + Math.abs(p.y - cam.y) > 160, t = far ? 1 : ease(6);
+      // Settings → Reduce motion: the camera keeps up at once instead of gliding
+      const far = Math.abs(p.x - cam.x) + Math.abs(p.y - cam.y) > 160, t = far || settings.reduceMotion ? 1 : ease(6);
       cam.x += (p.x - cam.x) * t; cam.y += (p.y - cam.y) * t;
       cam.sync();
       return;
@@ -354,7 +355,7 @@ export class WorldRenderer {
     if (!v) { this.follow = null; cam.tracking = false; return; }
     const p = this.pose(v).pos;
     const far = Math.abs(p.x - cam.x) + Math.abs(p.y - cam.y) > 160;
-    const t = far ? 1 : ease(5);
+    const t = far || settings.reduceMotion ? 1 : ease(5);
     cam.x += (p.x - cam.x) * t; cam.y += (p.y - cam.y) * t;
     cam.sync();
   }
@@ -422,7 +423,7 @@ export class WorldRenderer {
     // sky, light, fog
     const look = { ...lookOf(s.farmId, s.clock.day, s.clock.minute), ...this.lookOverride };
     applyLook(look);
-    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9, look);
+    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9, look, 1 - settings.nightDark);
     const day = this.sky.state;
     // cloud shadows, wind, puddles (atmos.ts); the lightest steps drop cloud shadows, the two lightest the lamp halos
     applyAtmos(atmosOf(look, day.night), t, this.sky.fog.color, this.quality.level > 0);
@@ -599,7 +600,8 @@ export class WorldRenderer {
     const ctx = this.octx, cam = this.cam, dpr = this.dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cam.W, cam.H);
-    const fs = Math.round(Math.max(10, Math.min(15, 9 + cam.zoom * 2.5)));
+    // Settings → Text size scales the field and place names too
+    const fs = Math.round(Math.max(10, Math.min(15, 9 + cam.zoom * 2.5)) * settings.textScale);
     ctx.font = `700 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     // field labels

@@ -432,6 +432,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
     navigating: () => navTarget,
     arrangeDrive: () => drive.arrange(),
+    redraw: () => { world.dirty = true; },
     album: {
       store: albumStore,
       take: async () => {

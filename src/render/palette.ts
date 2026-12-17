@@ -19,6 +19,11 @@ export const PAL = {
 
 /** Farmer colours (CB-safe 12, Appendix C). */
 export const FARMER_COLOURS = ['#E6194B', '#3CB44B', '#FFE119', '#4363D8', '#F58231', '#911EB4', '#42D4F4', '#F032E6', '#BFEF45', '#FABED4', '#469990', '#9A6324'];
+/** Colour-blind safe set (Settings → Colour-blind friendly): Okabe–Ito and Paul Tol colours that stay apart
+ *  for red-green and blue-yellow colour blindness, alternating light and dark so neighbours differ in brightness too. */
+export const FARMER_COLOURS_CB = ['#D55E00', '#56B4E9', '#009E73', '#E69F00', '#0072B2', '#CC79A7', '#332288', '#B8A040', '#882255', '#44AA99', '#5D5D5D', '#117733'];
+/** which set colourFor uses (set from the settings) */
+export const FARMER_PALETTE = { cb: false };
 
 /** Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. */
 export function shade(hex: string, amt: number): string {
