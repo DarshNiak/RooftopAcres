@@ -87,7 +87,7 @@ describe('hand driving (§1a.2)', () => {
     const early = t.speed;
     expect(early).toBeGreaterThan(0.5);
     expect(early).toBeLessThan(MACHINES.t_rusty.roadSpeed!); // weight: no instant top speed
-    for (let i = 0; i < 60; i++) step(s);
+    for (let i = 0; i < 80; i++) step(s); // an old crash box: three gear changes on the way up
     expect(t.speed).toBeCloseTo(MACHINES.t_rusty.roadSpeed!, 1);
     step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 0 }]);
     step(s);
@@ -160,7 +160,7 @@ describe('hand driving (§1a.2)', () => {
     expect(uniform(f, 'PLOUGHED')).toBe(true);
     const secs = ticks / 10;
     expect(secs).toBeGreaterThan(60);
-    expect(secs).toBeLessThan(180);
+    expect(secs).toBeLessThan(190); // about 3 minutes: Old Rusty's crash box loses a little at each lane start
     const done = events.find(e => e.k === 'fieldDone')!;
     expect(done).toMatchObject({ k: 'fieldDone', hand: true, perfect: true });
     expect(f.perfect).toBe(true);

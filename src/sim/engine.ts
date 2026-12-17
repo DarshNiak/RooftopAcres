@@ -26,11 +26,16 @@ export function heavyTool(s: GameState, v: Vehicle): Vehicle | undefined {
   return tool === 'plough' || tool === 'cultivator' ? t : undefined;
 }
 
-/** Is this driven machine lugging: in D, pushing on, with a heavy tool down in a field's soil? */
+/** Is this driven machine lugging: in D, pushing on, with a heavy tool down in a field's soil, and the
+ *  engine (sim/drivetrain.ts) at full torque under its torque peak? A tractor with power to spare
+ *  pulls a small plough in D; one matched to its plough can't. (Without engine data — an older
+ *  friend's pose — any heavy tool in D counts, as it used to.) */
 export function lugging(s: GameState, v: Vehicle): boolean {
   if (!v.drive || (v.drive.gear ?? 'D') !== 'D' || v.drive.throttle <= 20) return false;
   const t = heavyTool(s, v);
-  return !!t && s.fields.some(f => inRect(t.pos.x, t.pos.y, f.rect));
+  if (!t || !s.fields.some(f => inRect(t.pos.x, t.pos.y, f.rect))) return false;
+  const e = v.drive.eng;
+  return e ? e.lug > 0.5 && e.range === 'D' : true;
 }
 
 /** One stretch of driving: build up (or ease off) the strain; blow the engine when it's too much. */

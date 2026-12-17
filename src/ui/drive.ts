@@ -8,6 +8,7 @@ import { DriveLayout } from './drivelayout';
 import type { Command } from '../sim/commands';
 import type { GameState, Gear, Vehicle } from '../sim/state';
 import { GEARS, heavyTool } from '../sim/engine';
+import { gearLabel, specOf } from '../sim/drivetrain';
 import { FERT_PRICE, MACHINES, OP_VERB, pivotOffset, turnRadius } from '../data/machines';
 import { pipeTarget } from '../sim/grain';
 import { TOW_FEE, towable, towStrongEnough } from '../sim/mud';
@@ -101,10 +102,21 @@ function gaugeSvg(): string {
     <circle cx="50" cy="50" r="47" fill="rgba(24,20,17,.78)" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
     <path d="M${(50 + Math.cos(-210 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(-210 * Math.PI / 180) * 41).toFixed(1)} A41 41 0 1 1 ${(50 + Math.cos(30 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(30 * Math.PI / 180) * 41).toFixed(1)}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/>
     <path class="arc" d="M${(50 + Math.cos(-210 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(-210 * Math.PI / 180) * 41).toFixed(1)} A41 41 0 1 1 ${(50 + Math.cos(30 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(30 * Math.PI / 180) * 41).toFixed(1)}" fill="none" stroke="#7CD657" stroke-width="6" stroke-linecap="round" pathLength="240" stroke-dasharray="0 240"/>
+    ${revArc('rpmbg', 'rgba(255,255,255,.1)')}${revArc('rpm', '#CFE3F2')}
     <g stroke="#FFF4DE" stroke-linecap="round">${ticks}</g>
     <g class="needle"><path d="M50 50 L50 15" stroke="#F06B5A" stroke-width="3" stroke-linecap="round"/></g>
     <circle cx="50" cy="50" r="5" fill="#F06B5A" stroke="#2A2622" stroke-width="1.5"/>
-  </svg><b>0</b><small>km/h</small><em></em>`;
+  </svg><i class="gr"></i><b>0</b><small>km/h</small><em></em>`;
+}
+/** The rev counter: a thin inner arc, as long as the revs are high, coloured by how hard the engine works. */
+function revArc(cls: string, stroke: string): string {
+  const p = (deg: number) => `${(50 + Math.cos(deg * Math.PI / 180) * 28).toFixed(1)} ${(50 + Math.sin(deg * Math.PI / 180) * 28).toFixed(1)}`;
+  return `<path class="${cls}" d="M${p(-210)} A28 28 0 1 1 ${p(30)}" fill="none" stroke="${stroke}" stroke-width="3.5" stroke-linecap="round" pathLength="240"${cls === 'rpm' ? ' stroke-dasharray="0 240"' : ''}/>`;
+}
+/** Rev-counter colour by load: cool when cruising, warm working hard, red when it lugs. */
+function loadColour(load: number, lug: number): string {
+  if (lug > 0.5) return '#F0584A';
+  return load > 0.85 ? '#F2A33A' : load > 0.55 ? '#F2D36B' : '#CFE3F2';
 }
 
 /** Big round game button: icon + label. */
@@ -113,7 +125,7 @@ export const gbtn = (cls: string, icon: string, label: string) => h('button', `g
 type HideMode = 'none' | 'controls';
 
 const GEAR_NAME: Record<Gear, string> = { D: 'drive', N: 'neutral', R: 'reverse', L: 'low' };
-const GEAR_TOAST: Record<Gear, string> = { D: 'Drive ⏩', N: 'Neutral — the gas only revs the engine', R: 'Reverse ⏪', L: 'Low gear 🐢 — slow and strong, for ploughing' };
+const GEAR_TOAST: Record<Gear, string> = { D: 'Drive ⏩ — the road gears', N: 'Neutral — the gas only revs the engine', R: 'Reverse ⏪', L: 'Low range 🐢 — the field gears: strong pull for ploughing' };
 
 export class DriveUI {
   readonly root = h('div', 'drive');
@@ -164,7 +176,7 @@ export class DriveUI {
   private get cruise() { return this.cc.target; }
   private hide: HideMode = 'none';
   // what the dash last showed (DOM writes only on change)
-  private lastHtml = ''; private lastKmh = -1; private lastCruise = '';
+  private lastHtml = ''; private lastKmh = -1; private lastCruise = ''; private lastEng = '';
   private wheelShown = '';
   private get wheelRot() { return this.wheel.querySelector('.rot')!; }
 
@@ -277,7 +289,7 @@ export class DriveUI {
     this.sent = { steer: 0, throttle: 0, at: 0 };
     this.cc = newCruise();
     this.gear = 'D'; this.paintGear();
-    this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = '';
+    this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = ''; this.lastEng = '';
     if (this.preview) this.layout.stop();
     this.root.classList.add('open');
     document.body.classList.add('driving');
@@ -368,7 +380,7 @@ export class DriveUI {
     void this.cmd({ type: 'lowerTool', by: this.me, vehicle: this.id, down }).then(r => {
       // a plough or cultivator needs the low gear: say so before the engine finds out
       const v2 = this.v();
-      if (!r && down && v2 && heavyTool(this.state(), v2) && this.gear === 'D') this.act.toast('🐢 Heavy work — shift to L, or the engine will struggle');
+      if (!r && down && v2 && heavyTool(this.state(), v2) && this.gear === 'D') this.act.toast('🐢 Heavy work — L (low range) pulls best; in D the engine may lug');
     });
   }
   private doPower() {
@@ -615,9 +627,23 @@ export class DriveUI {
   }
   private label(b: HTMLElement, text: string) { b.querySelector('small')!.textContent = text; }
 
-  /** Needle, arc, number, reverse / cruise read-out: touched only when they change. */
+  /** Needle, arc, number, reverse / cruise read-out, rev counter and gear: touched only when they change. */
   private gauge(v: Vehicle, kmh: number) {
-    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : this.gear !== 'D' ? this.gear : v.speed < -0.1 ? 'R' : '';
+    // the real engine (sim/drivetrain.ts): revs on the inner arc, coloured by load; the gear it's in ("D3", "L5")
+    const e = v.drive?.eng, sp = specOf(v.model);
+    const rev = e ? Math.max(0, Math.min(1, e.rpm / (sp.hi * 1.05))) : 0;
+    const col = e ? loadColour(e.load, e.lug) : '';
+    const gr = e ? gearLabel(e, this.gear, sp.hydro) : this.gear;
+    const eng = `${Math.round(rev * 120)}|${col}|${gr}`;
+    if (eng !== this.lastEng) {
+      this.lastEng = eng;
+      const arc = this.speedo.querySelector<SVGPathElement>('.rpm')!;
+      arc.setAttribute('stroke-dasharray', `${(rev * 240).toFixed(1)} 240`);
+      if (col) arc.setAttribute('stroke', col);
+      this.speedo.querySelector('.gr')!.textContent = gr;
+      this.speedo.classList.toggle('lug', !!e && e.lug > 0.5);
+    }
+    const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 ? 'R' : '';
     if (kmh === this.lastKmh && cr === this.lastCruise) return;
     this.lastKmh = kmh; this.lastCruise = cr;
     const f = Math.min(1, kmh / GAUGE);

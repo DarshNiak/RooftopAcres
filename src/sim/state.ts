@@ -10,6 +10,7 @@ import type { DayBook } from './economy';
 import type { Daily, MarketEvent } from './daily';
 import { refillOrders, type Order } from './deliveries';
 import { emptyStats, type FarmStats } from '../data/milestones';
+import type { Eng } from './drivetrain';
 import type { MilestoneRec } from './milestones';
 import type { Goal } from './goals';
 import type { CrewState } from './workers';
@@ -77,7 +78,9 @@ export interface Vehicle {
   tipping?: { good: GoodId; sofar: number };
   /** hand driving (§1a.2): who is in the cab and their controls (-100..100) */
   /** remote: a guest in a live session drives it on their own phone and sends `pose` (M8) */
-  drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean; gear?: Gear };
+  drive?: { by: FarmerId; steer: number; throttle: number; remote?: boolean; gear?: Gear;
+    /** the engine and gearbox as they run (sim/drivetrain.ts): revs, gear, load — not part of the farm check */
+    eng?: Eng };
   /** ride along (M8.6): a second farmer sitting in the cab; they work the tool, the driver steers */
   rider?: FarmerId;
   /** errand (M8.7): a parked tractor driving itself to an implement to hitch it (drop = first leave its old one at home) */

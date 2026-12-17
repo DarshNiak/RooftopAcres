@@ -295,6 +295,12 @@ body.driving .tabbar, body.driving .cambtns, body.driving .card, body.driving .j
 .speedo .needle { transition: transform 120ms; }
 .speedo b { position: absolute; left: 0; right: 0; top: 52%; text-align: center; font-size: 19px; line-height: 1; }
 .speedo small { position: absolute; left: 0; right: 0; top: 72%; text-align: center; font-size: 8.5px; font-weight: 800; opacity: .7; letter-spacing: .4px; }
+.speedo i.gr { position: absolute; left: 0; right: 0; top: 29%; text-align: center; font-style: normal; font-size: 10.5px; font-weight: 900; letter-spacing: .6px; color: #FFE3A0; line-height: 1; }
+.speedo .rpm { transition: stroke-dasharray 90ms linear, stroke 250ms; }
+.speedo.lug i.gr { color: #FF8A7A; }
+.speedo.lug .rpm { animation: lugpulse .32s ease-in-out infinite alternate; }
+@keyframes lugpulse { from { opacity: 1; } to { opacity: .35; } }
+body.reduce-motion .speedo.lug .rpm { animation: none; }
 .speedo em { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); font-style: normal; font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 8px; display: none; }
 .speedo em.cr { display: block; background: #2E6324; box-shadow: 0 0 0 1.5px #7CD657; }
 .speedo em.rev { display: block; background: #8E2D24; }

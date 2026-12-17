@@ -15,8 +15,9 @@ import { fieldFinished, workCells } from './fieldwork';
 import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
-import { GEARS, LOW_LOADED, LOW_TOP, LOW_TORQUE, strainStep } from './engine';
-import { bounce, lateral, longitudinal, rigOf, surfaceAt } from './physics';
+import { GEARS, LOW_TOP, strainStep } from './engine';
+import { bounce, lateral, rigOf, surfaceAt } from './physics';
+import { driveStep, engFromPose, newEng, ptoPower, specOf } from './drivetrain';
 import { park, planJob, startJob, stopErrand } from './jobs';
 import { pipeFlow, useHopper } from './grain';
 import { mudDrag, mudStep, towLimit, towStep } from './mud';
@@ -335,29 +336,35 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   // steering follows the wheel with a little lag (power steering)
   v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
 
-  // speed: real mass, engine power, grip, rolling resistance and tool draft (physics.ts)
-  let top = topSpeed(s, v);
-  let rig = rigOf(s, v);
-  // low gear: slow, but twice the pull (still only as much as the tyres can grip)
-  if (gear === 'L') {
-    // the gear's own top speed; a lowered tool loads the engine and holds it a little below that (never faster than the tool may go)
-    const road = MACHINES[v.model].roadSpeed ?? 6, free = (onRoad(v.pos.x, v.pos.y, 1) ? road : road * HAND_OFFROAD) * LOW_TOP;
-    top = toolOf(s, v)?.lowered ? Math.min(top, free * LOW_LOADED) : free;
-    rig = { ...rig, hp: rig.hp * LOW_TORQUE };
-  }
+  // speed: real mass, grip, rolling resistance and tool draft (physics.ts) through a real engine and gearbox
+  // (drivetrain.ts): torque curve, road and field ranges, automatic powershift, clutch, engine braking, PTO
+  const top = topSpeed(s, v);
+  const rig = rigOf(s, v);
   const surf = surfaceAt(s, v.pos.x, v.pos.y);
+  const spec = specOf(v.model);
+  const eng = v.drive!.eng ??= newEng(spec);
   // a mud hole drags on the whole rig (sim/mud.ts); stuck, or being dragged out, it doesn't drive at all
   const drag = mudDrag(s, v, rig.mass);
-  if (drag) rig = { ...rig, draft: rig.draft + drag };
+  const tool = v.kind === 'harvester' ? v : toolOf(s, v);
+  const tdef = tool ? MACHINES[tool.model] : undefined;
+  // a running PTO tool (mower, seeder, combine header…) takes its power from the engine
+  const pto = tool && toolWorking(s, v) && needsPower(tdef!.tool) ? ptoPower(tdef!.tool, tdef!.hpNeeded ?? (tool === v ? (MACHINES[v.model].hp ?? 0) : 0)) : 0;
+  const load = { mass: rig.mass, driven: rig.driven, braked: rig.braked, draft: rig.draft + drag, pto };
   if (v.mud?.stuck || v.mud?.towed) {
     v.steerA = approach(v.steerA ?? 0, v.drive!.steer / 100, dt * 3.2);
     v.speed = 0; v.slip = 0;
+    // the engine still runs: gas only spins the wheels in the hole
+    driveStep(0, 0, 0, 'N', Math.abs(v.drive!.throttle) / 100, eng, spec, load, surf, dt);
     return 0;
   }
+  // a combine's field range is a slower hydrostat setting: the pedal asks for less
+  const hydroL = spec.hydro && gear === 'L';
+  const fwd = hydroL ? Math.min(top, (onRoad(v.pos.x, v.pos.y, 1) ? MACHINES[v.model].roadSpeed ?? 6 : (MACHINES[v.model].roadSpeed ?? 6) * HAND_OFFROAD) * LOW_TOP) : top;
   let sp = v.speed;
-  if (thr > 0.02) sp = sp < -0.2 ? longitudinal(sp, 0, thr, rig, surf, dt) : longitudinal(sp, top * thr, 0, rig, surf, dt);
-  else if (thr < -0.02) sp = sp > 0.2 ? longitudinal(sp, 0, -thr, rig, surf, dt) : longitudinal(sp, -REVERSE_MAX * -thr, 0, rig, surf, dt);
-  else sp = longitudinal(sp, 0, 0, rig, surf, dt);
+  const rev = Math.abs(v.drive!.throttle) / 100;
+  if (thr > 0.02) sp = sp < -0.2 ? driveStep(sp, 0, thr, gear, rev, eng, spec, load, surf, dt) : driveStep(sp, fwd * thr, 0, gear, rev, eng, spec, load, surf, dt);
+  else if (thr < -0.02) sp = sp > 0.2 ? driveStep(sp, 0, -thr, gear, rev, eng, spec, load, surf, dt) : driveStep(sp, -REVERSE_MAX * -thr, 0, gear, rev, eng, spec, load, surf, dt);
+  else sp = driveStep(sp, 0, 0, gear, rev, eng, spec, load, surf, dt);
 
   // a tow rope that is tight: pull slowly — or, too heavy, it holds you where you are
   const rope = towLimit(s, v);
@@ -419,7 +426,8 @@ function driveEffects(s: GameState, v: Vehicle, dt: number) {
   handWork(s, v, dt);
 }
 
-/** Where a guest's machine is (pose command): [x, y, dirX, dirY, speed, slip, steerA, steer, throttle, bump, implX, implY, implDirX, implDirY]. */
+/** Where a guest's machine is (pose command): [x, y, dirX, dirY, speed, slip, steerA, steer, throttle, bump, implX, implY, implDirX, implDirY, struck,
+ *  rpm, gear, range, load, lug, clutch slipping, shift, accel] (the engine: drivetrain.ts engToPose). */
 export type Pose = number[];
 /** Seconds of driving one pose stands for (the guest sends one per 10 Hz frame of its own). */
 export const POSE_DT = 0.1;
@@ -442,6 +450,9 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   v.speed = p[4]; v.slip = p[5]; v.steerA = p[6];
   const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
   v.drive!.steer = q(p[7]); v.drive!.throttle = q(p[8]);
+  // p[15..22]: the engine as it ran on the driver's phone (an older app sends none: lugging falls back to the gear rule)
+  const eng = engFromPose(p, 15);
+  if (eng) v.drive!.eng = eng; else delete v.drive!.eng;
   const impl = byId(s, v.implement);
   if (impl) {
     if (p.length >= 14 && p[12] * p[12] + p[13] * p[13] > 0.98 && p[12] * p[12] + p[13] * p[13] < 1.02) {
