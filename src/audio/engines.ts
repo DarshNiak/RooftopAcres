@@ -42,6 +42,7 @@ export interface SimEngine {
   /** lugging 0..1 */ lug: number;
   /** a gear change going through */ shifting: boolean;
   /** an old crash box (clunks and grinds) / a combine's hydrostat (whines, no steps) */ old: boolean; hydro: boolean;
+  /** a torque-converter automatic (the pickup): its changes are a soft shove, no clunk */ auto?: boolean;
 }
 
 /** How an engine is built: cylinders, firing offsets (fractions of a cycle), exhaust resonances, grit, revs. */
@@ -51,6 +52,8 @@ export function characterOf(model: string, size: number): Character {
   const even = (n: number) => Array.from({ length: n }, (_, i) => i / n);
   if (model === 't_rusty') // an old two-cylinder thumper: uneven 180°/540° firing, low and loose
     return { cyl: 2, offsets: [0, 0.25], res: 74, res2: 190, grit: 0.32, idle: 600, rated: 1500, turbo: 0 };
+  if (model.startsWith('ut_')) // the pickup's 2.8 L four-cylinder common-rail turbo diesel: a smaller, busier, higher-revving voice
+    return { cyl: 4, offsets: even(4), res: 150, res2: 380, grit: 0.13, idle: 750, rated: 3400, turbo: 0.85 };
   const big = Math.min(1, Math.max(0, (size - 4) / 3));
   const six = size >= 5 || model.startsWith('h_') || model === 'npc_truck';
   return {
@@ -250,7 +253,7 @@ class Voice {
     // ---- a big machine coming to rest lets out a hiss of air from its brakes
     this.peakSpd = Math.max(this.peakSpd, Math.abs(e.spd));
     if (Math.abs(e.spd) < 0.12 && this.peakSpd > 2) {
-      if (e.size >= 4.5 || this.model.startsWith('h_') || this.model === 'npc_truck') airHiss(this.pan, e.gain * (e.mine ? 1 : 0.7));
+      if ((e.size >= 4.5 && !this.model.startsWith('ut_')) || this.model.startsWith('h_') || this.model === 'npc_truck') airHiss(this.pan, e.gain * (e.mine ? 1 : 0.7));
       this.peakSpd = 0;
     }
     // ---- feed the loops
@@ -303,6 +306,8 @@ class Voice {
     const g = e.gain * (e.mine ? 1 : 0.45);
     if (g < 0.03 || !ctx) return;
     if (E.hydro) { if (range) tone(this.pan, 62, 0.1, 'sine', g * 0.08, 0, 44); return; }
+    // an automatic: a soft shove through the body, nothing to hear but the revs (4L going in clunks in the transfer case)
+    if (E.auto) { tone(this.pan, 58, 0.09, 'sine', g * (range ? 0.08 : 0.025), 0, 40); return; }
     if (E.old) {
       tone(this.pan, 92 + Math.random() * 24, 0.1, 'triangle', g * 0.1, 0, 58);
       noise(this.pan, 0.05, g * 0.07, 1300 + Math.random() * 700, 2.2, 0.012, 'bandpass');

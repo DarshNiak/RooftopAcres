@@ -310,7 +310,7 @@ export class Juice {
       const en = v.drive?.eng, sp = en ? specOf(v.model) : null;
       engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working: lowered && !drawn, drag: drawn,
         gear: v.drive?.gear, strain: Math.min(1, (v.strain ?? 0) / STRAIN_BLOW),
-        eng: en && sp ? { rpm: (en.rpm - sp.idle) / (sp.rated - sp.idle), load: en.load, gear: en.gi, range: en.range, lug: en.lug, shifting: shifting(en), old: v.model === 't_rusty', hydro: sp.hydro } : undefined,
+        eng: en && sp ? { rpm: (en.rpm - sp.idle) / (sp.rated - sp.idle), load: en.load, gear: en.gi, range: en.range, lug: en.lug, shifting: shifting(en), old: v.model === 't_rusty', hydro: sp.hydro, auto: !!sp.tc } : undefined,
         layer, gain: pl.gain, pan: pl.pan, running: true, mine: this.world.chase === v.id });
       // how hard it works (0..1), how badly it lugs, and a black puff when the pedal is stamped on (the turbo still to catch up)
       const load = en ? en.load : working ? 0.7 : moving ? 0.35 : 0.15;

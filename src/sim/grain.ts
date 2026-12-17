@@ -3,14 +3,14 @@
 // the farmyard silo; a trailer tips its load into the silo; seeders, planters and
 // spreaders carry a hopper that empties as they work and is filled again in the yard.
 // Deterministic: integer litres for grain, plain arithmetic for hoppers (§3.4).
-import { FERT_PRICE, HOPPER_RATE, MACHINES, newTank } from '../data/machines';
+import { FERT_PRICE, HOPPER_RATE, MACHINES, PICKUP_BED, newTank } from '../data/machines';
 import { GOODS } from '../data/goods';
 import { CELL } from '../data/map';
 import { book } from './economy';
 import { emit } from './events';
 import { SILO_SPOT } from './jobs';
 import { store } from './market';
-import { byId } from './vehicles';
+import { binName, byId, carriesLoad, haulerOf } from './vehicles';
 import type { FarmerId, GameState, Vehicle } from './state';
 
 /** Harvester → silo: within this distance of the silo's unloading spot (m). */
@@ -37,13 +37,16 @@ export function pipeTarget(s: GameState, h: Vehicle): Vehicle | 'silo' | undefin
   const lx = -h.dir.y, ly = h.dir.x;
   let best: Vehicle | undefined, bestD = Infinity;
   for (const tr of s.vehicles) {
-    if (tr.kind !== 'trailer' || tr.loading || tr.tipping) continue;
+    if (!carriesLoad(tr) || tr.loading || tr.tipping) continue;
     if (tr.tank && tr.tank.litres > 0 && tr.tank.good !== good) continue;
     if (room(tr) <= 0) continue;
-    const dx = tr.pos.x - h.pos.x, dy = tr.pos.y - h.pos.y;
+    // a pickup: aim at its tub, behind the cab
+    const pk = tr.kind === 'pickup';
+    const tx = pk ? tr.pos.x + tr.dir.x * PICKUP_BED.at : tr.pos.x, ty = pk ? tr.pos.y + tr.dir.y * PICKUP_BED.at : tr.pos.y;
+    const dx = tx - h.pos.x, dy = ty - h.pos.y;
     const side = dx * lx + dy * ly, along = dx * h.dir.x + dy * h.dir.y;
     const aside = side < 0 ? -side : side, ahead = along < 0 ? -along : along;
-    if (aside < 2.5 || aside > 10 || ahead > 4 + MACHINES[tr.model].length * 0.5) continue;
+    if (aside < 2.5 || aside > 10 || ahead > 4 + (pk ? PICKUP_BED.len : MACHINES[tr.model].length) * 0.5) continue;
     const d = dx * dx + dy * dy;
     if (d < bestD) { bestD = d; best = tr; }
   }
@@ -103,10 +106,10 @@ export function pipeFlow(s: GameState, h: Vehicle, dt: number): boolean {
   return true;
 }
 
-/** The trailer a driven tractor is pulling and whether it stands by the silo. */
+/** The trailer a driven tractor is pulling (or a pickup's own tub) and whether it stands by the silo. */
 function trailerAtSilo(s: GameState, v: Vehicle): Vehicle | string {
-  const tr = byId(s, v.implement);
-  if (!tr || tr.kind !== 'trailer') return 'Hitch a trailer first';
+  const tr = v.kind === 'pickup' ? v : byId(s, v.implement);
+  if (!tr || tr.kind !== 'trailer' && tr.kind !== 'pickup') return 'Hitch a trailer first';
   const near = (x: Vehicle) => { const dx = x.pos.x - SILO_SPOT.x, dy = x.pos.y - SILO_SPOT.y; return dx * dx + dy * dy < 16 * 16; };
   if (!near(v) && !near(tr)) return 'Drive to the silo to tip';
   return tr;
@@ -121,7 +124,7 @@ export function tipTrailer(s: GameState, by: FarmerId, id: number): string | nul
   if (v.speed > 0.5 || v.speed < -0.5) return 'Stop to tip';
   if (tr.loading) return 'It’s loading from the silo';
   if (tr.tipping) return 'Already tipping';
-  if (!tr.tank?.good || tr.tank.litres <= 0) return 'The trailer is empty';
+  if (!tr.tank?.good || tr.tank.litres <= 0) return `The ${binName(tr)} is empty`;
   if (GOODS[tr.tank.good].store !== 'silo') return 'That doesn’t go in the silo';
   tr.tipping = { good: tr.tank.good, sofar: 0 };
   return null;
@@ -132,7 +135,7 @@ export function tickTipping(s: GameState, dt: number) {
   for (const tr of s.vehicles) {
     const tp = tr.tipping;
     if (!tp) continue;
-    const tractor = s.vehicles.find(v => v.implement === tr.id);
+    const tractor = haulerOf(s, tr);
     const ok = tractor?.drive && typeof trailerAtSilo(s, tractor) !== 'string' && tractor.speed < 0.5 && tractor.speed > -0.5;
     const cur = tr.tank?.good === tp.good ? tr.tank.litres : 0;
     const n = ok ? Math.min(cur, Math.round(TIP_RATE * dt)) : 0;

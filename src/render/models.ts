@@ -491,7 +491,7 @@ function harvester(body: string, trim: string, header: number, len: number): Pri
 // ------------------------------------------------------------------ implements & trailers
 const BRAND: Record<Brand, [string, string]> = {
   Bramble: ['#4F9A3C', '#F2D640'], Ironoak: ['#C8463A', '#E8E0D0'], Sunvale: ['#E8B931', '#3E3A36'], Northfjord: ['#3E7FB8', '#E8E0D0'],
-  CoopGold: ['#D4A72C', '#3B2F1E'],
+  CoopGold: ['#D4A72C', '#3B2F1E'], Koyota: ['#E9ECEE', '#2E3236'],
 };
 
 /** Hitch headstock at the front of an implement. */
@@ -623,6 +623,8 @@ function mower(L: number, w: number, col: string, trim: string): Prim[] {
 /** The load bed of a trailer model (model coordinates): centre x, length, width, floor height and wall height. */
 export function trailerBed(id: string): { x: number; l: number; w: number; floor: number; h: number } | null {
   const m = MACHINES[id];
+  // the pickup's tub (pickup() above): grain heaps between the sides, over the wheel arches
+  if (m?.kind === 'pickup') return { x: -1.79, l: 1.5, w: 1.55, floor: 0.87, h: 0.42 };
   if (!m || m.tool !== 'trailer') return null;
   const cap = m.capacity ?? 6000, auger = id === 'tr_big', tandem = cap >= 16000;
   const R = auger ? 0.68 : tandem ? 0.55 : 0.5;
@@ -714,7 +716,79 @@ const TRUCK: Prim[] = [
   box(-1.0, 0, 3.25, 4.84, 2.44, 0.06, '#D9D2C2'),
 ];
 
+// ------------------------------------------------------------------ the farm pickup
+/** A double-cab farm pickup (the Koyota Haulux — no real badges, no real grille): 5.3 m long, 3.085 m wheelbase,
+ *  265/65 R17 tyres, a steel tub behind the cab (1.53 × 1.52 m inside, 0.42 m deep, wheel arches in it).
+ *  Its axles: front x = +1.73, rear x = −1.355 (the pivot, machines.ts). */
+const PK = { body: '#E9ECEE', trim: '#3A3D40', liner: '#2F3134', rim: '#B9BEC2', fa: 1.73, ra: -1.355, R: 0.388, tw: 0.265, ty: 0.77 };
+function pickup(): Prim[] {
+  const { body, trim, liner, rim, fa, ra, R, tw, ty } = PK;
+  const bedX = -1.79, bedL = 1.62, floor = 0.86, rail = 1.28;
+  return [
+    ...wheel(fa, ty, R, tw, rim), ...wheel(fa, -ty, R, tw, rim), ...wheel(ra, ty, R, tw, rim), ...wheel(ra, -ty, R, tw, rim),
+    // ladder frame, axles, diff
+    ...both(k => [box(0.05, k * 0.42, 0.3, 4.9, 0.1, 0.16, DARK)]),
+    rod(ra, 0, R, 0.05, 1.45, DARK, 'y'), rod(ra, 0, R, 0.15, 0.24, DARK, 'y'), rod(fa, 0, R, 0.045, 1.3, DARK, 'y'),
+    // body: front clip and cab, one smooth side profile (bumper, grille face, bonnet, scuttle)
+    ext([[2.6, 0.46], [2.66, 0.8], [2.6, 1.0], [2.38, 1.08], [1.0, 1.15], [-0.96, 1.16], [-0.96, 0.5], [-0.6, 0.46]], 0, 1.72, body, { bevel: 0.05 }),
+    // the glasshouse (windscreen, side and back windows), the roof and pillars
+    ext([[1.0, 1.15], [0.28, 1.76], [-0.86, 1.76], [-0.93, 1.16]], 0, 1.56, GLASS, { bevel: 0.02 }),
+    box(-0.3, 0, 1.17, 1.16, 1.5, 0.55, GLASS),
+    ext([[0.36, 1.74], [0.24, 1.82], [-0.84, 1.82], [-0.9, 1.74]], 0, 1.6, body, { bevel: 0.03 }),
+    ...both(k => [
+      boxC(0.64, k * 0.78, 1.46, 0.94, 0.06, 0.07, body, { a: -0.70 }),
+      box(-0.24, k * 0.785, 1.15, 0.09, 0.05, 0.62, body), box(-0.9, k * 0.785, 1.15, 0.09, 0.05, 0.62, body),
+      // door seams and handles
+      box(0.56, k * 0.862, 0.56, 0.02, 0.01, 0.58, '#C9CDD0'), box(-0.27, k * 0.862, 0.56, 0.02, 0.01, 0.58, '#C9CDD0'),
+      box(0.12, k * 0.866, 0.98, 0.16, 0.02, 0.04, trim), box(-0.6, k * 0.866, 0.98, 0.16, 0.02, 0.04, trim),
+      // mirrors, side steps, wheel-arch flares
+      box(0.82, k * 0.97, 1.16, 0.14, 0.2, 0.16, trim), box(0.86, k * 0.87, 1.2, 0.06, 0.1, 0.04, trim),
+      box(0.1, k * 0.86, 0.33, 1.7, 0.18, 0.05, trim),
+      fender(fa, R, R + 0.07, k * 0.83, 0.2, trim, 0.25, 2.9, 0.07, 14),
+      fender(ra, R, R + 0.07, k * 0.86, 0.16, trim, 0.25, 2.9, 0.07, 14),
+      // headlights swept back into the wings, indicators, fog lamps
+      boxC(2.5, k * 0.6, 0.9, 0.22, 0.4, 0.12, LAMP, { lamp: true, yw: k * 0.18 }),
+      box(2.42, k * 0.82, 0.86, 0.12, 0.08, 0.06, AMBER),
+      box(2.68, k * 0.62, 0.5, 0.04, 0.16, 0.08, LAMP, { lamp: true }),
+    ]),
+    // grille and bumper: plain bars, no badge
+    box(2.64, 0, 0.66, 0.06, 0.9, 0.3, BLACK),
+    ...fine([0.72, 0.8, 0.88].map(z => box(2.68, 0, z, 0.02, 0.84, 0.03, '#8C9196'))),
+    box(2.6, 0, 0.36, 0.2, 1.78, 0.2, trim), box(2.72, 0, 0.4, 0.04, 0.34, 0.12, PLATE),
+    box(2.55, 0, 0.26, 0.4, 0.9, 0.04, DARK),
+    // ---- the tub
+    box(bedX, 0, 0.56, bedL, 1.72, floor - 0.56, body),
+    box(bedX, 0, floor, bedL - 0.12, 1.6, 0.012, liner),
+    ...both(k => [
+      box(bedX, k * 0.83, floor, bedL, 0.06, rail - floor, body),
+      box(bedX + 0.02, k * 0.83, 0.5, bedL - 0.02, 0.06, floor - 0.5, body),
+      box(bedX, k * 0.83, rail, bedL + 0.02, 0.1, 0.035, trim),
+      // the wheel arches inside the tub
+      box(ra, k * 0.66, floor, 0.86, 0.28, 0.22, liner),
+      // tail lights, upright in the corners
+      box(-2.62, k * 0.8, 0.82, 0.06, 0.12, 0.36, TAIL),
+    ]),
+    box(-0.99, 0, floor, 0.06, 1.72, rail - floor + 0.02, body),
+    box(-2.6, 0, 0.56, 0.06, 1.72, rail - 0.56, body),
+    box(-2.64, 0, 1.0, 0.02, 0.24, 0.05, trim),
+    // rear bumper step, number plate, tow hitch, exhaust
+    box(-2.68, 0, 0.36, 0.16, 1.7, 0.16, trim), box(-2.73, 0, 0.56, 0.02, 0.36, 0.12, PLATE),
+    box(-2.8, 0, 0.34, 0.2, 0.08, 0.06, DARK), rod(-2.88, 0, 0.42, 0.035, 0.08, STEEL),
+    rod(-2.4, -0.5, 0.3, 0.035, 0.3, '#6B645D', 'x'),
+    // a snorkel up the passenger-side pillar (it fords and breathes clean air on the dusty tracks)
+    rod(1.32, -0.9, 0.95, 0.05, 0.5, BLACK), boxC(0.72, -0.84, 1.48, 0.9, 0.08, 0.09, BLACK, { a: -0.7 }), box(0.32, -0.84, 1.78, 0.14, 0.12, 0.1, BLACK),
+    // inside: seats, dashboard, steering wheel (seen through the glass)
+    ...fine([
+      ...both(k => [box(0.06, k * 0.38, 0.74, 0.5, 0.5, 0.18, '#4A4B4D'), boxC(-0.2, k * 0.38, 1.25, 0.12, 0.48, 0.62, '#4A4B4D', { a: 0.12 })]),
+      box(-0.6, 0, 0.82, 0.46, 1.4, 0.18, '#4A4B4D'), box(-0.84, 0, 1.0, 0.1, 1.4, 0.5, '#4A4B4D'),
+      box(0.72, 0, 1.0, 0.36, 1.5, 0.18, '#2A2B2D'),
+      rod(0.42, 0.38, 1.2, 0.17, 0.035, BLACK, 'x'),
+    ]),
+  ];
+}
+
 const HAND: Record<string, Prim[]> = {
+  ut_haulux: pickup(),
   h_small: harvester('#4F9A3C', '#F2D640', 4, 6.4),
   // the farm's old combine: sun-faded green, cream trim
   h_starter: harvester('#6F8F55', '#D9CDA4', 4, 6.0),
@@ -773,6 +847,8 @@ const SEATS: Record<string, Seat> = {
   h_small: seatComb(6.4), h_starter: seatComb(6.0), h_mid: seatComb(7.4), h_big: seatComb(8.4), h_contract: seatComb(7.4),
   h_pickers: seatComb(6.4), h_root: seatComb(7.0), h_gold: seatComb(7.6),
   npc_truck: { x: 2.85, y: 0.45, z: 1.82, wheel: 3.25, s: 1, ride: { x: 2.85, y: -0.45, z: 1.82 } },
+  // a real-height cab (1.8 m roof): the cartoon crew sit a size smaller to keep their caps under it
+  ut_haulux: { x: 0.04, y: 0.38, z: 0.92, wheel: 0.42, s: 0.72, ride: { x: 0.04, y: -0.38, z: 0.92 } },
 };
 /** The driver's seat of a machine someone drives, or null (implements, trailers). */
 export function seatOf(id: string): Seat | null { return SEATS[id] ?? null; }

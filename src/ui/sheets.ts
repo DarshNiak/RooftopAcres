@@ -94,20 +94,26 @@ export const head = (title: string, sub: string) => `<div class="card-head"><div
 
 // ------------------------------------------------------------------ shop
 type ShopTab = 'tractor' | 'harvester' | 'implement' | 'trailer';
-const SHOP_TABS: [ShopTab, string][] = [['tractor', '🚜 Tractors'], ['implement', '🛠️ Tools'], ['harvester', '🌾 Harvesters'], ['trailer', '🛻 Trailers']];
+// the Haulage tab: trailers, and the farm pickup with its own tub
+const SHOP_TABS: [ShopTab, string][] = [['tractor', '🚜 Tractors'], ['implement', '🛠️ Tools'], ['harvester', '🌾 Harvesters'], ['trailer', '🛻 Haulage']];
+const inTab = (m: MachineDef, t: ShopTab) => m.kind === t || (t === 'trailer' && m.kind === 'pickup');
 
 function spec(m: MachineDef): string {
   if (m.kind === 'tractor') return `${m.hp} hp · ${Math.round(m.roadSpeed! * 3.6)} km/h`;
   if (m.kind === 'harvester') return `${m.width} m header · ${fmt(m.tank!)} L tank`;
   if (m.kind === 'trailer') return `${fmt(m.capacity!)} L · needs ${m.hpNeeded} hp`;
+  if (m.kind === 'pickup') return `${m.hp} hp · 500 Nm · 6-speed auto · 4×4 · ${fmt(m.capacity!)} L tub`;
   return `${m.width} m · needs ${m.hpNeeded} hp${m.hopper ? ` · ${fmt(m.hopper)} L ${m.tool === 'spreader' ? 'fertiliser' : 'seed'}` : ''}`;
 }
 
-const KIND_ICON: Record<string, string> = { tractor: '🚜', harvester: '🌾', trailer: '🛻', implement: '🛠️' };
+const KIND_ICON: Record<string, string> = { tractor: '🚜', harvester: '🌾', trailer: '🛻', pickup: '🛻', implement: '🛠️' };
 const TOOL_NAME: Record<string, string> = { plough: 'Plough', cultivator: 'Cultivator', seeder: 'Seeder', harvester: 'Harvester', spreader: 'Spreader', mower: 'Mower', planter: 'Planter' };
 function facts(m: MachineDef): [string, string][] {
   const out: [string, string][] = [];
-  if (m.hp) out.push(['Power', `${m.hp} hp`]);
+  if (m.hp) out.push(['Power', m.kind === 'pickup' ? `${m.hp} hp (150 kW) at 3 400 rpm` : `${m.hp} hp`]);
+  if (m.kind === 'pickup') out.push(['Engine', '2.8 L four-cylinder turbo diesel'], ['Torque', '500 Nm from 1 600 to 2 800 rpm'],
+    ['Gearbox', '6-speed automatic · 2H, or 4L low range'], ['Top speed', '100 km/h (farm governor)'], ['Tub', `${fmt(m.capacity!)} L (about 750 kg of grain)`],
+    ['Payload', '1 000 kg'], ['Weight', '2 100 kg'], ['Suspension', 'coil springs in front, leaf springs at the back']);
   if (m.kind === 'tractor' || m.kind === 'harvester') out.push(['Road speed', `${Math.round(m.roadSpeed! * 3.6)} km/h`]);
   if (m.kind === 'implement' && m.tool) out.push(['Type', TOOL_NAME[m.tool] ?? m.tool]);
   if (m.width) out.push([m.kind === 'harvester' ? 'Header' : 'Working width', `${m.width} m`]);
@@ -126,7 +132,7 @@ export function shopSheet(state: () => GameState, me: string, act: SheetActions,
   let confirm = '';
   let preview: ShopPreview | null = null;
   const pv = () => (preview ??= new ShopPreview());
-  const listOf = () => Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && m.kind === cur).sort((a, b) => a.price - b.price);
+  const listOf = () => Object.values(MACHINES).filter(m => !m.npc && m.price > 0 && inTab(m, cur)).sort((a, b) => a.price - b.price);
   const panel: Panel = new Panel(() => {
     const s = state();
     const list = listOf();
@@ -381,7 +387,7 @@ export function farmSheet(state: () => GameState, me: string, act: SheetActions,
 export function ordersSheet(state: () => GameState, act: SheetActions, onClose = () => {}): Panel {
   const panel: Panel = new Panel(() => {
     const s = state();
-    const trailer = s.vehicles.some(v => v.kind === 'trailer');
+    const trailer = s.vehicles.some(v => v.kind === 'trailer' || v.kind === 'pickup');
     return `${head('📋 Orders', 'Haul it there yourself for the best price')}
       <div class="goods">${(s.orders ?? []).map(o => {
         const have = s.storage[o.good] ?? 0;
@@ -390,7 +396,7 @@ export function ordersSheet(state: () => GameState, act: SheetActions, onClose =
           <span></span><span class="price">${coin}${fmt(o.coins)}<small>+${o.xp} ⭐</small></span></div>`;
       }).join('')}</div>
       <p class="note">${trailer
-        ? '🛻 Hitch a trailer, stop at the silo and tap 📦 Load, then drive to the place and tap 🤝 Deliver. No bumps = ⭐⭐⭐ and a bigger tip!'
+        ? '🛻 Hitch a trailer (or take the pickup), stop at the silo and tap 📦 Load, then drive to the place and tap 🤝 Deliver. No bumps = ⭐⭐⭐ and a bigger tip!'
         : '🛻 Buy a trailer in the 🛒 Shop to run deliveries.'}<br>Anything you drive to the Mill, Co-op or town without an order still sells for ${Math.round((SELF_DELIVERY - 1) * 100)}% over market.</p>
       ${trailer ? '' : '<div class="actions"><button class="primary" data-shop>🛒 Trailers</button></div>'}`;
   }, el => {

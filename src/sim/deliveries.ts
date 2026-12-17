@@ -14,7 +14,7 @@ import { price } from './market';
 import { addXp } from './progression';
 import { noteStat } from './milestones';
 import { rand } from './rng';
-import { byId } from './vehicles';
+import { binName, byId, haulerOf } from './vehicles';
 import type { FarmerId, GameState, Vehicle } from './state';
 
 export type DropId = 'mill' | 'coop' | 'town';
@@ -45,8 +45,9 @@ export function refillOrders(s: GameState) {
   }
 }
 
-/** The trailer a driven tractor is pulling, if any. */
+/** What carries a driven machine's load: the trailer a tractor is pulling, or a pickup's own tub. */
 export function trailerOf(s: GameState, v: Vehicle): Vehicle | undefined {
+  if (v.kind === 'pickup') return v;
   const t = byId(s, v.implement);
   return t && t.kind === 'trailer' ? t : undefined;
 }
@@ -71,10 +72,10 @@ export function loadTrailer(s: GameState, by: FarmerId, id: number, good: GoodId
   const have = s.storage[good] ?? 0;
   const cap = MACHINES[tr.model].capacity ?? 0;
   const cur = tr.tank?.litres ?? 0;
-  if (cur > 0 && tr.tank!.good !== good) return 'The trailer has something else in it';
+  if (cur > 0 && tr.tank!.good !== good) return `The ${binName(tr)} has something else in it`;
   if (tr.loading) return 'Already loading';
   if (tr.tipping) return 'It’s tipping into the silo';
-  if (Math.min(have, cap - cur) <= 0) return have <= 0 ? `No ${GOODS[good].name.toLowerCase()} in the silo` : 'Trailer is full';
+  if (Math.min(have, cap - cur) <= 0) return have <= 0 ? `No ${GOODS[good].name.toLowerCase()} in the silo` : `The ${binName(tr)} is full`;
   // the grain now runs from the silo into the trailer over a few seconds (tickLoading), as long as we stay put
   tr.loading = { good, sofar: 0 };
   if (!tr.tank || !tr.tank.litres) tr.tank = { good, litres: 0 };
@@ -92,7 +93,7 @@ export function tickLoading(s: GameState, dt: number) {
   for (const tr of s.vehicles) {
     const ld = tr.loading;
     if (!ld) continue;
-    const tractor = s.vehicles.find(v => v.implement === tr.id);
+    const tractor = haulerOf(s, tr);
     const cap = MACHINES[tr.model].capacity ?? 0;
     const have = s.storage[ld.good] ?? 0, cur = tr.tank?.litres ?? 0;
     const away = !tractor || !nearSilo(tractor) || Math.abs(tractor.speed) > 0.5;
@@ -117,9 +118,9 @@ export function deliver(s: GameState, by: FarmerId, id: number): string | null {
   const v = byId(s, id);
   if (!v?.drive || v.drive.by !== by) return 'You’re not driving that';
   const tr = trailerOf(s, v);
-  if (tr?.loading) return 'Wait until the trailer is loaded';
+  if (tr?.loading) return `Wait until the ${binName(tr)} is loaded`;
   if (tr?.tipping) return 'It’s tipping into the silo';
-  if (!tr || !tr.tank?.good || tr.tank.litres <= 0) return 'The trailer is empty';
+  if (!tr || !tr.tank?.good || tr.tank.litres <= 0) return `The ${tr ? binName(tr) : 'trailer'} is empty`;
   const drop = dropAt(tr.pos.x, tr.pos.y) ?? dropAt(v.pos.x, v.pos.y);
   if (!drop) return 'Drive to the Mill, the Co-op or town';
   if (v.speed > 0.5 || v.speed < -0.5) return 'Stop to unload';

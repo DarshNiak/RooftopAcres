@@ -76,7 +76,7 @@ export function sceneryHit(x: number, y: number, r: number): boolean {
 /** Circles covering a machine's footprint (centre line, radius ≈ half its width). */
 export function bodyCircles(model: string, pos: Vec, dir: Vec): { x: number; y: number; r: number }[] {
   const def = MACHINES[model];
-  const r = def.kind === 'harvester' ? 1.7 : def.kind === 'tractor' ? 1.25 : def.kind === 'utility' ? 1.4 : 1.2;
+  const r = def.kind === 'harvester' ? 1.7 : def.kind === 'tractor' ? 1.25 : def.kind === 'utility' ? 1.4 : def.kind === 'pickup' ? 0.95 : 1.2;
   const half = Math.max(0, def.length / 2 - r);
   const n = half > 0.3 ? 3 : 1;
   const out: { x: number; y: number; r: number }[] = [];

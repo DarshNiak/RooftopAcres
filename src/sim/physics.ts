@@ -33,6 +33,22 @@ const GRASS: Surface = { crr: 0.05, mu: 0.6, lat: 0.36, kind: 'grass' };
 const SOIL: Surface = { crr: 0.07, mu: 0.55, lat: 0.33, kind: 'soil' };
 const LOOSE: Surface = { crr: 0.11, mu: 0.45, lat: 0.28, kind: 'loose' };
 
+/** The pickup on its road tyres (narrow, high pressure): rolls easily and grips like a car on tarmac (0.8 g round a
+ *  bend), but sinks into soft ground and slides on it — a tractor's big lugged tyres are the other way round. */
+const CAR: Record<Surface['kind'], Surface> = {
+  road: { crr: 0.015, mu: 0.85, lat: 0.8, kind: 'road' },
+  grass: { crr: 0.06, mu: 0.5, lat: 0.45, kind: 'grass' },
+  soil: { crr: 0.09, mu: 0.45, lat: 0.42, kind: 'soil' },
+  loose: { crr: 0.15, mu: 0.38, lat: 0.34, kind: 'loose' },
+};
+/** The ground as this machine's tyres feel it. */
+export function tyresOn(model: string, surf: Surface): Surface { return MACHINES[model]?.kind === 'pickup' ? CAR[surf.kind] : surf; }
+
+/** The pickup: kerb mass with a driver and a full tank (kg), the share of it on the rear axle, the share of a load in
+ *  the tub that rests on the rear axle (the tub sits behind the axle, so a little more than all of it: it lifts the front),
+ *  the height of its centre of mass and its wheelbase (m). */
+export const PICKUP = { kerb: 2100, rear: 0.43, bedRear: 1.1, cgH: 0.75, wb: 3.085 };
+
 /** What the tyres are on at (x, y): road, grass, firm soil, or freshly worked loose soil. */
 export function surfaceAt(s: GameState, x: number, y: number): Surface {
   for (const f of s.fields) {
@@ -54,6 +70,7 @@ export function machineMass(d: MachineDef): number {
   if (d.kind === 'tractor') return 1500 + (d.hp ?? 0) * 45;
   if (d.kind === 'harvester') return 6000 + (d.hp ?? 0) * 25;
   if (d.kind === 'utility') return 7000;
+  if (d.kind === 'pickup') return PICKUP.kerb;
   if (d.kind === 'trailer') return 1500 + (d.capacity ?? 0) * 0.25;
   const w = d.width ?? 3;
   return d.tool === 'plough' ? 450 * w : d.tool === 'seeder' || d.tool === 'planter' ? 400 + 300 * w : 300 * w;
@@ -66,6 +83,20 @@ export function massOf(v: Vehicle): number {
   // a load drags on whoever pulls it (trailers, full hoppers); a combine is built to carry its own tank
   if (v.tank && v.tank.litres > 0 && d.kind !== 'harvester' && (d.capacity ?? d.hopper ?? 0) < 1e8) m += v.tank.litres * KG_PER_L;
   return m;
+}
+
+/**
+ * Weight on the pickup's driving wheels (kg). In D (2H) only the rear wheels drive: 43% of the truck, nearly all of
+ * what's in the tub (and then some), and what accelerating (`acc`, m/s²) shifts back onto them (m·a·h / wheelbase) — so an empty
+ * pickup spins its rear wheels on soft ground where a loaded one pulls. In L (4L) all four drive.
+ */
+export function pickupDriven(v: Vehicle, fourWheel: boolean, acc: number): number {
+  const m = massOf(v);
+  if (fourWheel) return m;
+  const load = m - PICKUP.kerb;
+  const shift = m * acc * PICKUP.cgH / PICKUP.wb / G;
+  const r = PICKUP.kerb * PICKUP.rear + load * PICKUP.bedRear + shift;
+  return r < m * 0.2 ? m * 0.2 : r > m ? m : r;
 }
 
 /** Resistance of a lowered tool pulled through the ground (N). */

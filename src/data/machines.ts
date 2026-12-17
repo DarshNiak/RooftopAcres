@@ -1,12 +1,12 @@
 // Machines (§6.2). Starter tools are 4 m and quick so early field jobs take 2–3 min (§1a.2). Speeds are simulation m/s (already gamified). Upkeep per game day.
-export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
+export type MachineKind = 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility' | 'pickup';
 export type ToolType = 'harvester' | 'plough' | 'cultivator' | 'seeder' | 'planter' | 'potato_planter' | 'spreader' | 'mower' | 'baler' | 'forage' | 'trailer';
-export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold';
+export type Brand = 'Bramble' | 'Ironoak' | 'Sunvale' | 'Northfjord' | 'CoopGold' | 'Koyota';
 export type MachineId = string;
 
 export interface MachineDef {
   id: MachineId; name: string; kind: MachineKind; brand: Brand;
-  hp?: number; roadSpeed?: number; // tractors / harvesters / utility
+  hp?: number; roadSpeed?: number; // tractors / harvesters / utility / pickup (pickup: its governed top speed)
   tool?: ToolType; width?: number; hpNeeded?: number; workSpeed?: number; capacity?: number;
   /** harvesters: grain tank (L) and unload rate (L/s); npc: not owned, not for sale */
   tank?: number; unloadRate?: number; npc?: boolean;
@@ -66,6 +66,10 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
   { ...I('f_big', 'Fertiliser spreader 24 m', 'spreader', 24, 110, 7.0, 19000, 9, 'Sunvale', 2.2), hopper: 400 },
   I('m_small', 'Mower 3 m', 'mower', 3, 50, 5.5, 6000, 1, 'Bramble', 1.6),
   I('m_big', 'Triple mower 9 m', 'mower', 9, 140, 6.0, 32000, 8, 'Bramble', 2.2),
+  // the farm pickup (§1a.2): a real road vehicle — 2.8 L four-cylinder turbo diesel, 150 kW, 500 Nm, six-speed automatic,
+  // part-time four-wheel drive with low range, coil springs at the front and leaf springs at the back; its tub carries
+  // 1 000 L (≈ 750 kg of grain, inside its 1 t payload). Governed at 100 km/h on the farm (sim/drivetrain.ts)
+  { id: 'ut_haulux', name: 'Koyota Haulux', kind: 'pickup', brand: 'Koyota', hp: 201, roadSpeed: 27.8, capacity: 1000, price: 21000, upkeep: 12, tier: 3, length: 5.3 },
   { ...I('tr_small', 'Trailer 6 000 L', 'trailer', 0, 50, 0, 0, 1, 'Bramble', 4.4), kind: 'trailer', capacity: 6000 },
   { ...I('tr_mid', 'Trailer 16 000 L', 'trailer', 0, 100, 0, 14000, 4, 'Bramble', 6.0), kind: 'trailer', capacity: 16000 },
   { ...I('tr_big', 'Auger wagon 24 000 L', 'trailer', 0, 160, 0, 38000, 10, 'Northfjord', 6.4), kind: 'trailer', capacity: 24000 },
@@ -77,7 +81,8 @@ export const MACHINES: Record<MachineId, MachineDef> = Object.fromEntries(([
  */
 export function turnRadius(model: MachineId): number {
   const d = MACHINES[model];
-  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : 3.4 + d.length * 0.2;
+  // a pickup: a 12.6 m turning circle, like the real thing
+  return d.kind === 'harvester' ? 7 : d.kind === 'utility' ? 9 : d.kind === 'pickup' ? 6.3 : 3.4 + d.length * 0.2;
 }
 
 /**
@@ -88,7 +93,7 @@ export function turnRadius(model: MachineId): number {
  */
 export function pivotOffset(model: MachineId): number {
   const d = MACHINES[model];
-  return d.kind === 'harvester' ? d.length * 0.18 : d.kind === 'tractor' || d.kind === 'utility' ? -d.length * 0.26 : 0;
+  return d.kind === 'harvester' ? d.length * 0.18 : d.kind === 'tractor' || d.kind === 'utility' || d.kind === 'pickup' ? -d.length * 0.26 : 0;
 }
 
 /** The tool a sowing job needs: a planter for root crops, a seeder for the rest. */
@@ -114,5 +119,7 @@ export const CONTRACTOR_FEE = 0.25;
 /** The picking crew keeps a bigger share: berries are fiddly (M12). */
 export const PICKER_FEE = 0.3;
 export const feeOf = (crop: string | null | undefined): number => (crop === 'strawberry' ? PICKER_FEE : CONTRACTOR_FEE);
+/** Where a pickup's tub is: its middle, along the heading from the pickup's centre (m), and its inside length (m). */
+export const PICKUP_BED = { at: -1.8, len: 1.53 };
 /** Vehicles drive 1.6× faster on roads (§4.2): off-road speed = road speed / 1.6. */
 export const OFFROAD_FACTOR = 1 / 1.6;

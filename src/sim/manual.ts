@@ -16,7 +16,7 @@ import { rotSmall, dot } from './fixed';
 import { machineContact, machineHit } from './collide';
 import { crash, struckMachine } from './wreck';
 import { GEARS, LOW_TOP, strainStep } from './engine';
-import { bounce, lateral, rigOf, surfaceAt } from './physics';
+import { bounce, lateral, pickupDriven, rigOf, surfaceAt, tyresOn } from './physics';
 import { driveStep, engFromPose, newEng, ptoPower, specOf } from './drivetrain';
 import { park, planJob, startJob, stopErrand } from './jobs';
 import { pipeFlow, useHopper } from './grain';
@@ -63,10 +63,19 @@ export function toolWorking(s: GameState, v: Vehicle): boolean {
 /** Driving by hand with the tool up: grass and bare soil are almost as quick as the road (only working a field is slow). */
 export const HAND_OFFROAD = 0.92;
 
+/** The pickup off the tarmac: the speed its springs and road tyres take on each ground (share of its 100 km/h). */
+const PICKUP_GROUND = { road: 1, grass: 0.7, soil: 0.55, loose: 0.4 } as const;
+/** …and in low range (4L): a crawl gear, 40 km/h at most. */
+const PICKUP_4L = 11.1;
+
 /** Top speed forward right now (m/s). */
 export function topSpeed(s: GameState, v: Vehicle): number {
   const d = MACHINES[v.model];
   const road = d.roadSpeed ?? 6;
+  if (d.kind === 'pickup') {
+    const top = road * PICKUP_GROUND[surfaceAt(s, v.pos.x, v.pos.y).kind];
+    return v.drive?.gear === 'L' && top > PICKUP_4L ? PICKUP_4L : top;
+  }
   const t = toolOf(s, v);
   if (t && t.lowered) return (MACHINES[t.model].workSpeed || road * OFFROAD_FACTOR) * HAND_WORK_SPEED;
   return onRoad(v.pos.x, v.pos.y, 1) ? road : road * HAND_OFFROAD;
@@ -96,7 +105,7 @@ export function enterDrive(s: GameState, by: FarmerId, id: number): string | nul
   if (!v) return 'No such machine';
   const d = MACHINES[v.model];
   if (d.npc) return 'That machine isn’t ours';
-  if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick the tractor to drive';
+  if (v.kind !== 'tractor' && v.kind !== 'harvester' && v.kind !== 'pickup') return 'Pick the tractor to drive';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
   if (v.wreck) return 'It’s in bits — walk up to it and repair it 🔧';
   if (v.engineOut) return 'Its engine is lying in the grass — walk up to it and fix it 🔧';
@@ -158,7 +167,7 @@ export function exitDrive(s: GameState, by: FarmerId, id: number): string | null
 export function autoDrive(s: GameState, by: FarmerId, id: number): string | null {
   const v = byId(s, id);
   if (!v || MACHINES[v.model].npc) return 'No such machine';
-  if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Pick a tractor or harvester';
+  if (v.kind !== 'tractor' && v.kind !== 'harvester') return v.kind === 'pickup' ? 'Hired hands drive tractors and combines' : 'Pick a tractor or harvester';
   if (v.drive && v.drive.by !== by) return `${v.drive.by} is driving it`;
   if (v.errand) return 'It’s fetching a tool';
   if (v.mud?.stuck) return 'It’s stuck in the mud — tow it out first';
@@ -193,7 +202,7 @@ function crew(s: GameState, by: FarmerId, id: number): Vehicle | string {
 export function enterRide(s: GameState, by: FarmerId, id: number): string | null {
   const v = byId(s, id);
   if (!v?.drive) return 'Nobody is driving it';
-  if (v.kind !== 'tractor' && v.kind !== 'harvester') return 'Ride in a tractor or harvester';
+  if (v.kind !== 'tractor' && v.kind !== 'harvester' && v.kind !== 'pickup') return 'Ride in a tractor, harvester or pickup';
   if (v.drive.by === by) return 'You’re the driver';
   if (v.rider && v.rider !== by) return `${v.rider} is already riding`;
   for (const o of s.vehicles) { if (o.rider === by) o.rider = undefined; if (o.drive?.by === by) leaveCab(s, o); }
@@ -316,7 +325,8 @@ export function tickManual(s: GameState, dt: number) {
 function hitBump(s: GameState, v: Vehicle, impact: number) {
   if (!(impact > 1.2)) return;
   emit({ k: 'bump', vehicle: v.id, strength: impact });
-  const tr = byId(s, v.implement);
+  // a trailer's load (or what's in a pickup's tub) felt the knock
+  const tr = v.kind === 'pickup' ? v : byId(s, v.implement);
   if (tr?.trip) tr.trip.bumps++;
 }
 
@@ -340,9 +350,11 @@ export function moveDriven(s: GameState, v: Vehicle, dt: number): number {
   // (drivetrain.ts): torque curve, road and field ranges, automatic powershift, clutch, engine braking, PTO
   const top = topSpeed(s, v);
   const rig = rigOf(s, v);
-  const surf = surfaceAt(s, v.pos.x, v.pos.y);
+  const surf = tyresOn(v.model, surfaceAt(s, v.pos.x, v.pos.y));
   const spec = specOf(v.model);
   const eng = v.drive!.eng ??= newEng(spec);
+  // the pickup drives its rear wheels in D (2H) — the weight on them is what grips — and all four in L (4L)
+  if (v.kind === 'pickup') rig.driven = pickupDriven(v, gear === 'L', eng.acc);
   // a mud hole drags on the whole rig (sim/mud.ts); stuck, or being dragged out, it doesn't drive at all
   const drag = mudDrag(s, v, rig.mass);
   const tool = v.kind === 'harvester' ? v : toolOf(s, v);

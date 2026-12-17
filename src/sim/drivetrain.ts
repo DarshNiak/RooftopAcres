@@ -10,7 +10,13 @@
 // turns lugging a heavy tool in D into strain and a blown engine; the sound and smoke follow it too.
 //
 // Combines drive hydrostatically: no gear steps, the engine holds its revs and the pump trades speed
-// for pull. Deterministic: + - * / and comparisons only, so every phone computes the same bits.
+// for pull.
+//
+// The pickup is a road vehicle: a 2.8 L turbo diesel with its real torque curve, a torque converter (it
+// slips and multiplies torque pulling away, a lock-up clutch ties the engine to the wheels when cruising),
+// a six-speed automatic with a car's shift map and kickdown, a turbo that needs a moment to build boost,
+// air drag, and part-time four-wheel drive: D is rear-wheel drive (2H), L is four-wheel drive low range (4L).
+// Deterministic: + - * / and comparisons only, so every phone computes the same bits.
 import { MACHINES, type ToolType } from '../data/machines';
 import type { Gear } from './state';
 
@@ -36,6 +42,12 @@ export interface Spec {
   shiftT: number; shiftTq: number;
   /** hydrostatic drive (combines): no gear steps */
   hydro: boolean;
+  /** full-load torque as points (rpm, Nm) — a real engine's curve — instead of the farm diesel's parabola */
+  curve?: [number, number][];
+  /** torque converter automatic (the pickup): stall revs, torque ratio at stall, the first gear (index) with lock-up */
+  tc?: { stall: number; tr: number; lockGear: number };
+  /** air drag ½·ρ·Cd·A (N per (m/s)²) */
+  aero?: number;
 }
 
 /** The engine as it runs right now (kept on the driven machine; not part of the farm check). */
@@ -52,11 +64,31 @@ export interface Eng {
 
 const cache = new Map<string, Spec>();
 
+/** The pickup's 2.8 L four-cylinder turbo diesel at full load: 500 Nm from 1 600 to 2 800 rpm, 150 kW (201 hp) at
+ *  3 400 rpm, the fuel cut off at 4 400. Off boost, low down, it has little more than half of that. */
+const PICKUP_CURVE: [number, number][] = [[500, 0], [750, 230], [1000, 300], [1200, 370], [1400, 450], [1600, 500], [2800, 500],
+  [3000, 477], [3400, 421], [3800, 345], [4200, 200], [4400, 0]];
+/** Its six-speed automatic, reverse, final drive, rolling radius of its 265/65 R17 tyres (m) and the low range of its transfer case. */
+const AT6 = [3.6, 2.09, 1.488, 1.0, 0.687, 0.58], AT_REV = 3.732, FINAL = 3.909, TYRE_R = 0.375, LOW_RANGE = 2.566;
+function pickupSpec(): Spec {
+  const rated = 3400, at = rated * W * TYRE_R / FINAL; // ground speed (m/s) at rated revs in a 1:1 gear
+  return {
+    idle: 750, rated, peak: 2200, hi: 4400, tRated: 421, tPeak: 500, inertia: 0.25,
+    road: AT6.map(r => at / r), field: AT6.map(r => at / r / LOW_RANGE), rev: at / AT_REV,
+    // a converter automatic changes gear smoothly: a short torque dip, no clunk
+    shiftT: 0.35, shiftTq: 0.6, hydro: false,
+    curve: PICKUP_CURVE, tc: { stall: 2200, tr: 1.9, lockGear: 2 },
+    // ½ × air 1.2 kg/m³ × Cd 0.42 × frontal area 2.75 m²
+    aero: 0.5 * 1.2 * 0.42 * 2.75,
+  };
+}
+
 /** Engine and gearbox of a model (built once). */
 export function specOf(model: string): Spec {
   const hit = cache.get(model);
   if (hit) return hit;
   const d = MACHINES[model];
+  if (d?.kind === 'pickup') { const p = pickupSpec(); cache.set(model, p); return p; }
   const hp = d?.hp ?? 100, road = d?.roadSpeed ?? 8;
   const old = model === 't_rusty', hydro = d?.kind === 'harvester';
   const big = hp >= 200;
@@ -80,6 +112,12 @@ export function specOf(model: string): Spec {
 
 /** Full-load torque at these revs (Nm): rises to the peak, falls to rated, then the governor cuts it to nothing at high idle. */
 export function torqueAt(s: Spec, rpm: number): number {
+  if (s.curve) {
+    const c = s.curve;
+    if (rpm <= c[0][0] || rpm >= c[c.length - 1][0]) return 0;
+    for (let i = 1; i < c.length; i++) if (rpm <= c[i][0]) return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * (rpm - c[i - 1][0]) / (c[i][0] - c[i - 1][0]);
+    return 0;
+  }
   if (rpm <= s.idle * 0.5 || rpm >= s.hi) return 0;
   if (rpm >= s.rated) return s.tRated * (s.hi - rpm) / (s.hi - s.rated);
   const a = (s.tPeak - s.tRated) / ((s.rated - s.peak) * (s.rated - s.peak));
@@ -141,7 +179,7 @@ function gearForSpeed(gears: number[], v: number): number {
 export function driveStep(sp: number, target: number, brake: number, box: Gear, rev: number,
   e: Eng, s: Spec, L: Load, g: Ground, dt: number): number {
   const m = L.mass;
-  const resist = g.crr * m * G + L.draft;
+  const resist = s.aero ? g.crr * m * G + L.draft + s.aero * sp * sp : g.crr * m * G + L.draft;
   const grip = g.mu * L.driven * G;
   const span = s.rated - s.idle;
   const ptoOn = L.pto > 0;
@@ -153,7 +191,7 @@ export function driveStep(sp: number, target: number, brake: number, box: Gear, 
     e.load = want > e.rpm + 60 ? 0.3 + 0.5 * rev : 0.06 + (ptoOn ? 0.3 : 0);
     e.rpm = ease(e.rpm, want, dt, want > e.rpm ? 0.35 : 0.6);
     e.lug = ease(e.lug, 0, dt, 0.4);
-    return coast(sp, (resist / m + DRIVELINE_DRAG) * dt);
+    return coast(sp, (resist / m + (s.tc ? CAR_DRAG : DRIVELINE_DRAG)) * dt);
   }
 
   const range: Eng['range'] = target < 0 ? 'R' : box === 'L' ? 'L' : 'D';
@@ -176,6 +214,7 @@ export function driveStep(sp: number, target: number, brake: number, box: Gear, 
   }
 
   if (s.hydro) return hydroStep(sp, target, e, s, L, g, dt, resist, grip, range, sgn, v);
+  if (s.tc) return tcStep(sp, target, e, s, L, dt, resist, grip, range, sgn, v, gears);
 
   const vt = target * sgn; // asked-for speed along the drive direction (0 = off the gas)
   const d = vt > 0 ? clamp01((vt - v) / (0.25 * vt > 0.6 ? 0.25 * vt : 0.6)) : 0;
@@ -305,6 +344,121 @@ function hydroStep(sp: number, target: number, e: Eng, s: Spec, L: Load, g: Grou
   const pnow = full * e.rpm * W || 1;
   e.load = vt > 0 ? clamp01((drive * (v > vMin ? v : vMin) / 0.75 + ptoT * e.rpm * W) / pnow) : ptoOn ? clamp01(ptoT / (full || 1)) : 0.04;
   const lugNow = vt > 0 && d > 0.3 && drive >= fMax * 0.99 && fMax < grip && (drive - resist) / m < 0.3;
+  e.lug = ease(e.lug, lugNow ? 1 : 0, dt, lugNow ? 0.5 : 0.6);
+  return out;
+}
+
+/** Speed ratio (turbine / engine revs) where the converter stops multiplying torque and just couples. */
+const TC_COUPLE = 0.85;
+/** Seconds for the turbo to build full boost: the throttle the engine can use rises no faster than this. */
+const TURBO_LAG = 0.45;
+/** A car's driveline and wheel bearings when nothing pushes (m/s²): far freer than a tractor's. */
+const CAR_DRAG = 0.08;
+/** Torque the converter multiplies by at this speed ratio. */
+function tcRatio(tr: number, sr: number): number { return sr < TC_COUPLE ? tr - (tr - 1) * sr / TC_COUPLE : 1; }
+/** Torque the converter's pump takes from the engine (Nm): about c0·rpm² (its "K factor") until the turbine nearly
+ *  catches up, then less and less — at equal revs nothing passes. */
+function tcPump(c0: number, n: number, nt: number): number {
+  const sr = nt / n;
+  const cap = sr < 0.6 ? 1 : sr >= 1 ? 0 : 1 - (sr - 0.6) * (sr - 0.6) / 0.16;
+  return c0 * cap * n * n;
+}
+/** Engine revs where the converter takes exactly what the engine gives at throttle u (bisection); never under idle —
+ *  the idle governor gives what it takes to hold it there. */
+function tcBalance(s: Spec, c0: number, nt: number, u: number): number {
+  let lo = nt > s.idle ? nt : s.idle, hi = s.hi;
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) * 0.5; if (u * torqueAt(s, mid) > tcPump(c0, mid, nt)) lo = mid; else hi = mid; }
+  return (lo + hi) * 0.5;
+}
+/** Engine revs where the converter's turbine gives torque tt (it rises with the revs; bisection). */
+function tcRevsFor(tr: number, c0: number, nt: number, tt: number, lo: number, hi: number): number {
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) * 0.5; if (tcRatio(tr, nt / mid) * tcPump(c0, mid, nt) < tt) lo = mid; else hi = mid; }
+  return (lo + hi) * 0.5;
+}
+
+/**
+ * Torque-converter automatic (the pickup). The shift map changes up later the harder you press and kicks down
+ * (several gears at once) when you press for more; the converter slips and multiplies torque up to 1.9× pulling
+ * away, and its lock-up clutch ties the engine to the wheels from 3rd when cruising. e.load is the throttle the
+ * engine runs at; e.slip means the converter is unlocked.
+ */
+function tcStep(sp: number, target: number, e: Eng, s: Spec, L: Load, dt: number,
+  resist: number, grip: number, range: Eng['range'], sgn: number, v: number, gears: number[]): number {
+  const tc = s.tc!, m = L.mass;
+  const c0 = torqueAt(s, tc.stall) / (tc.stall * tc.stall);
+  const vt = target * sgn;
+  const d = vt > 0 ? clamp01((vt - v) / (0.25 * vt > 0.6 ? 0.25 * vt : 0.6)) : 0;
+  if (e.shift > 0) e.shift -= dt;
+  const nt = (i: number) => s.rated * v / gears[i];
+  // how hard the driver asks (the pedal, not what the engine gives: traction control may be holding it back)
+  const ud = d;
+  // ---- the shift map (turbine revs against how hard you press); standing, it waits in 1st
+  if (range !== 'R') {
+    if (v < 0.3) { if (e.gi !== 0) { e.gi = 0; e.shift = 0; } }
+    else if (e.shift <= 0) {
+      const up = 1450 + 2450 * ud, dn = 900 + 1100 * ud, i = e.gi, top = gears.length - 1;
+      if (i < top && nt(i) > up && nt(i + 1) > dn + 100) {
+        let j = i + 1;
+        while (j < top && nt(j) > up && nt(j + 1) > dn + 100) j++;
+        e.gi = j; e.shift = s.shiftT + SETTLE;
+      } else if (i > 0 && nt(i) < dn && nt(i - 1) < up - 150) {
+        let j = i - 1;
+        while (j > 0 && nt(j) < dn && nt(j - 1) < up - 150) j--;
+        e.gi = j; e.shift = s.shiftT + SETTLE;
+      }
+    }
+  }
+  const changing = e.shift > SETTLE;
+  const V = gears[e.gi], k = ETA * s.rated * W / V, ntNow = s.rated * v / V;
+  // lock-up: from 3rd in the high range, cruising; it lets go when you press hard (the converter then multiplies again)
+  const locked = range === 'D' && e.gi >= tc.lockGear && !changing && ntNow >= 1250 && (e.slip ? ud < 0.5 : ud < 0.85);
+  // engine, flywheel and converter turn with the wheels when locked; wheels, shafts and diff always (+4%)
+  const me = m * 1.04 + (locked ? s.inertia * (s.rated * W / V) * (s.rated * W / V) : 0);
+  const through = changing ? s.shiftTq : 1;
+  // the turbo builds boost over a moment: the engine can open up no faster than that
+  const uMax = e.load + dt / TURBO_LAG > 1 ? 1 : e.load + dt / TURBO_LAG;
+  let out: number, drive = 0, u = 0, n: number;
+  if (vt > 0 && v <= vt + 0.01) {
+    // the governor: the torque it takes to reach the asked-for speed — and traction control: never more than the tyres take
+    const need = (vt - v) * me / dt + resist;
+    const want = need > grip ? grip : need > 0 ? need : 0;
+    const ttWant = want / (k * through);
+    if (locked) {
+      n = ntNow;
+      const full = torqueAt(s, n);
+      u = full > 0 ? (ttWant < full * uMax ? ttWant / full : uMax) : 0;
+      drive = u * full * k * through;
+    } else {
+      const nTop = tcBalance(s, c0, ntNow, uMax);
+      const ttTop = tcRatio(tc.tr, ntNow / nTop) * tcPump(c0, nTop, ntNow);
+      if (ttWant >= ttTop) { n = nTop; const tq = torqueAt(s, n); u = tq > 0 ? clamp01(tcPump(c0, n, ntNow) / tq) : 0; drive = ttTop * k * through; }
+      else {
+        n = tcRevsFor(tc.tr, c0, ntNow, ttWant, ntNow > 1 ? ntNow : 1, nTop);
+        if (n < s.idle) n = s.idle;
+        const tq = torqueAt(s, n);
+        u = tq > 0 ? clamp01(tcPump(c0, n, ntNow) / tq) : 0;
+        drive = ttWant * k * through;
+      }
+    }
+    if (drive > grip) drive = grip;
+    const net = v > 0.01 ? drive - resist : (drive > resist ? drive - resist : 0);
+    let nv = v + net / me * dt;
+    if (nv < 0) nv = 0;
+    out = sp * sgn < -0.01 ? coast(sp, (resist / m + CAR_DRAG) * dt) : nv * sgn;
+  } else {
+    // off the gas, or over the asked-for speed: the engine drags through the lock-up clutch, weakly through the converter
+    n = locked ? ntNow : ntNow * 0.97 > s.idle ? ntNow * 0.97 : s.idle;
+    const eb = (locked ? 1 : 0.35) * s.tRated * (0.1 + 0.08 * n / s.rated) * k;
+    const dv = ((resist + eb) / me + CAR_DRAG) * dt;
+    if (vt > 0) { const t2 = v - dv; out = (t2 < vt ? vt : t2) * sgn; } else out = coast(sp, dv);
+  }
+  e.slip = !locked;
+  e.rpm = ease(e.rpm, n, dt, n > e.rpm ? 0.15 : 0.1);
+  e.load = vt > 0 && v <= vt + 0.01 ? u : 0.02;
+  const nvAbs = out * sgn > 0 ? out * sgn : 0;
+  e.acc = (nvAbs - v) / dt;
+  // can't get going: flat out (the converter at stall) or the tyres spinning, and the pickup hardly moves
+  const lugNow = d > 0.3 && (u > 0.9 || drive >= grip * 0.99) && v < 3 && (drive - resist) / me < 0.2;
   e.lug = ease(e.lug, lugNow ? 1 : 0, dt, lugNow ? 0.5 : 0.6);
   return out;
 }

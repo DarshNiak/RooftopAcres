@@ -3,14 +3,14 @@ import { MACHINES, type ToolType } from '../data/machines';
 import { POIS, inRect } from '../data/map';
 import type { GameState, Vehicle } from '../sim/state';
 
-export const KINDS: [Vehicle['kind'], string][] = [['tractor', '🚜 Tractors'], ['harvester', '🌾 Harvesters'], ['implement', '🛠️ Tools'], ['trailer', '🛻 Trailers'], ['utility', '🚚 Other']];
+export const KINDS: [Vehicle['kind'], string][] = [['tractor', '🚜 Tractors'], ['harvester', '🌾 Harvesters'], ['implement', '🛠️ Tools'], ['trailer', '🛻 Trailers'], ['pickup', '🛻 Pickups'], ['utility', '🚚 Other']];
 const TOOL_ICON: Partial<Record<ToolType, string>> = {
   plough: '⛏️', cultivator: '🪮', seeder: '🌱', planter: '🌱', potato_planter: '🥔', spreader: '🧪', mower: '✂️', baler: '🧶', forage: '🌿', trailer: '🛻', harvester: '🌾',
 };
 export function machineIcon(v: Vehicle): string {
   if (v.kind === 'tractor') return '🚜';
   if (v.kind === 'harvester') return '🌾';
-  if (v.kind === 'trailer') return '🛻';
+  if (v.kind === 'trailer' || v.kind === 'pickup') return '🛻';
   const t = MACHINES[v.model]?.tool;
   return (t && TOOL_ICON[t]) || '🛠️';
 }
