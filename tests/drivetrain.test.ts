@@ -87,6 +87,29 @@ describe('drivetrain', () => {
     }
   });
 
+  it('a full trailer on a harvested field: L pulls it away, D lugs (the driver is told to shift to L); on the road D is fine', () => {
+    const go = (gear: 'D' | 'L', road: boolean) => {
+      const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
+      const f = s.fields.find(f => f.num === 1)!;
+      Object.assign(f, { cells: undefined, state: 'STUBBLE', crop: null, growth: 0 });
+      const t = s.vehicles.find(v => v.model === 't_rusty')!, tr = s.vehicles.find(v => v.model === 'tr_small')!;
+      step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+      t.pos = road ? { x: 460, y: 300 } : { x: f.rect.x + 14, y: f.rect.y + f.rect.h / 2 }; t.dir = road ? { x: 0, y: 1 } : { x: 1, y: 0 }; t.speed = 0;
+      tr.tank = { litres: MACHINES.tr_small.capacity!, good: 'wheat' } as Vehicle['tank'];
+      attach(s, t, tr); pullImplement(s, t);
+      step(s, [{ type: 'gear', by: ME, vehicle: t.id, gear }]);
+      step(s, [{ type: 'drive', by: ME, vehicle: t.id, steer: 0, throttle: 100 }]);
+      let lug = 0;
+      for (let i = 0; i < 100; i++) { step(s); lug = Math.max(lug, t.drive!.eng!.lug); }
+      return { kmh: t.speed * 3.6, lug, blown: !!t.engineOut, strain: t.strain ?? 0 };
+    };
+    const d = go('D', false), l = go('L', false), road = go('D', true);
+    expect(d.kmh).toBeLessThan(4); expect(d.lug).toBeGreaterThan(0.6);
+    expect(d.blown).toBe(false); expect(d.strain).toBe(0);              // a trailer is no plough: it lugs, it doesn't blow
+    expect(l.kmh).toBeGreaterThan(10); expect(l.lug).toBeLessThan(0.6);
+    expect(road.kmh).toBeGreaterThan(12);
+  });
+
   it('the plough down: the engine works flat out and the rig runs slower than with it up', () => {
     const up = run('t_mid', null, 'L', 150), down = run('t_mid', 'p_mid', 'L', 150);
     expect(down.kmh).toBeLessThan(up.kmh * 0.85);

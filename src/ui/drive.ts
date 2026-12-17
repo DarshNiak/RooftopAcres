@@ -176,7 +176,7 @@ export class DriveUI {
   private get cruise() { return this.cc.target; }
   private hide: HideMode = 'none';
   // what the dash last showed (DOM writes only on change)
-  private lastHtml = ''; private lastKmh = -1; private lastCruise = ''; private lastEng = '';
+  private lastHtml = ''; private lastKmh = -1; private lastCruise = ''; private lastEng = ''; private lugHintAt = -1e9;
   private wheelShown = '';
   private get wheelRot() { return this.wheel.querySelector('.rot')!; }
 
@@ -573,6 +573,13 @@ export class DriveUI {
       : load ? `🛻 ${fmt(load.litres)} L ${GOODS[load.good!].name.toLowerCase()}${tr!.trip ? ` · ${'★'.repeat(tr!.trip.bumps === 0 ? 3 : tr!.trip.bumps <= 2 ? 2 : 1)}` : ''}`
       : `${m.name}${impl ? ' + ' + MACHINES[impl.model].name : ''}`;
     this.gauge(v, kmh);
+    // too heavy for the road range (a full trailer on soft ground): the engine lugs and the rig won't get going — say why
+    // (a plough or cultivator in D has its own warning when the strain builds)
+    const en = v.drive?.eng;
+    if (en && en.range === 'D' && en.lug > 0.6 && !heavyTool(this.state(), v) && performance.now() - this.lugHintAt > 20000) {
+      this.lugHintAt = performance.now();
+      this.act.toast('🐢 Too heavy to get going in D — shift to L (low range): it pulls far harder');
+    }
     // fill bars: the combine's grain tank, the trailer's load (and its weight), the hopper
     const bars: string[] = [];
     const bar = (cls: string, l: number, cap: number, label: string) =>
