@@ -20,7 +20,7 @@ import { Animals3D } from './animals3d';
 import { Plants3D } from './plants3d';
 import { Mud3D } from './mud3d';
 import { Fx } from './fx';
-import { MACHINES } from '../data/machines';
+import { MACHINES, PICKUP_BED } from '../data/machines';
 import { GOODS, type GoodId } from '../data/goods';
 import { SILO_TOP } from '../sim/jobs';
 import { colourFor } from '../account/profiles';
@@ -530,12 +530,14 @@ export class WorldRenderer {
         }
       }
       // grain pouring from the silo into a trailer that is being loaded — or tipped from the trailer into the silo
-      if (v.kind === 'trailer' && (v.loading || v.tipping)) {
+      if ((v.kind === 'trailer' || v.kind === 'pickup') && (v.loading || v.tipping)) {
         const g = (v.loading ?? v.tipping)!.good;
         const col = new Color(GOODS[g]?.colour ?? '#E8C35A'), dark = col.clone().multiplyScalar(0.72);
         const up = !!v.tipping;
-        const ax = up ? p.pos.x : SILO_TOP.x, ay = up ? p.pos.y : SILO_TOP.y, az = up ? 1.6 : SILO_TOP.z;
-        const bx = up ? SILO_TOP.x : p.pos.x, by = up ? SILO_TOP.y : p.pos.y, bz = up ? SILO_TOP.z : 1.4;
+        // a pickup's tub sits behind its cab, and lower than a trailer's
+        const pk = v.kind === 'pickup', tx = pk ? p.pos.x + p.dir.x * PICKUP_BED.at : p.pos.x, ty = pk ? p.pos.y + p.dir.y * PICKUP_BED.at : p.pos.y;
+        const ax = up ? tx : SILO_TOP.x, ay = up ? ty : SILO_TOP.y, az = up ? (pk ? 1.1 : 1.6) : SILO_TOP.z;
+        const bx = up ? SILO_TOP.x : tx, by = up ? SILO_TOP.y : ty, bz = up ? SILO_TOP.z : pk ? 1.0 : 1.4;
         const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = Math.max(az, bz) + 1.5;
         for (let i = 0; i < 70; i++) {
           const u = ((i / 70) + t * 1.5) % 1;

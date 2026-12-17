@@ -54,7 +54,7 @@ export interface Vec { x: number; y: number }
 export type Gear = 'D' | 'N' | 'R' | 'L';
 
 export interface Vehicle {
-  id: Id; model: string; kind: 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility';
+  id: Id; model: string; kind: 'tractor' | 'harvester' | 'implement' | 'trailer' | 'utility' | 'pickup';
   pos: Vec; dir: Vec; speed: number;
   mode: 'parked' | 'driving' | 'working' | 'unloading';
   path: PathPt[]; pathIdx: number;

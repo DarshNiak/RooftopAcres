@@ -27,9 +27,9 @@ export function struckMachine(s: GameState, v: Vehicle, pos: { x: number; y: num
   return best;
 }
 
-/** Can this machine fall apart? Our own tractors, harvesters and utility machines, not on a hired job. */
+/** Can this machine fall apart? Our own tractors, harvesters, pickups and utility machines, not on a hired job. */
 export function canWreck(s: GameState, v: Vehicle): boolean {
-  if (v.kind !== 'tractor' && v.kind !== 'harvester' && v.kind !== 'utility') return false;
+  if (v.kind !== 'tractor' && v.kind !== 'harvester' && v.kind !== 'utility' && v.kind !== 'pickup') return false;
   if (MACHINES[v.model]?.npc) return false;
   return !s.jobs.some(j => j.tractor === v.id && j.phase !== 'manual');
 }

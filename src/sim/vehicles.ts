@@ -18,6 +18,15 @@ export function byId(s: GameState, id: number | undefined): Vehicle | undefined 
   return undefined;
 }
 
+/** What moves a load carrier: a pickup carries its own tub; a trailer goes with the tractor pulling it. */
+export function haulerOf(s: GameState, tr: Vehicle): Vehicle | undefined {
+  return tr.kind === 'pickup' ? tr : s.vehicles.find(v => v.implement === tr.id);
+}
+/** Can this hold a load of grain (a trailer, a pickup's tub)? */
+export const carriesLoad = (v: Vehicle) => v.kind === 'trailer' || v.kind === 'pickup';
+/** What to call it: "trailer" or "tub". */
+export const binName = (v: Vehicle) => (v.kind === 'pickup' ? 'tub' : 'trailer');
+
 /** Speed the vehicle wants for the current waypoint class. */
 function targetSpeed(s: GameState, v: Vehicle): number {
   const def = MACHINES[v.model];

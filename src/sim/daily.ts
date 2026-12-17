@@ -60,7 +60,7 @@ function makeTasks(s: GameState, by: FarmerId, date: number): DailyTask[] {
   if (tools.has('plough') || tools.has('cultivator')) drive.push('handTill');
   if (tools.has('seeder')) drive.push('handSow');
   if (tools.has('harvester')) drive.push('handHarvest');
-  if (tools.has('trailer')) drive.push('deliver');
+  if (tools.has('trailer') || tools.has('pickup')) drive.push('deliver');
   const crops = s.fields.some(f => f.owned && f.crop && f.crop !== 'grass') || Object.values(s.storage).some(n => (n ?? 0) > 0);
   const other: TaskKind[] = crops ? ['sellL', 'earn'] : ['earn'];
   if (s.animals?.pens.some(p => p.count > 0)) other.push('animals');

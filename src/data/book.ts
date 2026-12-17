@@ -46,7 +46,7 @@ for (const a of ANIMAL_IDS) add({ id: `pen_${a}`, page: 'animals', icon: ANIMALS
 // machines: own each one that is for sale to everyone (co-op gold and the contractors are not in the book)
 for (const m of Object.values(MACHINES)) {
   if (m.npc || m.gold || m.price <= 0) continue;
-  add({ id: `mach_${m.id}`, page: 'machines', icon: m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' ? '🛻' : '🛠️', name: m.name, text: `Owned the ${m.name}`, coins: 100, done: s => s.vehicles.some(v => v.model === m.id) });
+  add({ id: `mach_${m.id}`, page: 'machines', icon: m.kind === 'tractor' ? '🚜' : m.kind === 'harvester' ? '🌾' : m.kind === 'trailer' || m.kind === 'pickup' ? '🛻' : '🛠️', name: m.name, text: `Owned the ${m.name}`, coins: 100, done: s => s.vehicles.some(v => v.model === m.id) });
 }
 // products: first batch at each plant
 for (const id of PLANT_IDS) add({ id: `made_${id}`, page: 'products', icon: PLANTS[id].icon, name: `${PLANTS[id].name} at work`, text: `The ${PLANTS[id].name.toLowerCase()} finished its first batch`, coins: 150, done: s => (s.production?.plants.find(p => p.id === id)?.made ?? 0) >= 1 });

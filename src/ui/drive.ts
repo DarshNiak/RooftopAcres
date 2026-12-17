@@ -35,8 +35,9 @@ export const h = (tag: string, cls = '', html = '') => { const e = document.crea
 export const STEER_LOCKS = [90, 180, 360, 720];
 /** Full lock is this many degrees of wheel turn either way (half of the lock-to-lock setting). */
 const lockDeg = () => (STEER_LOCKS.includes(settings.steerLock) ? settings.steerLock : 360) / 2;
-/** The gauge reads 0…GAUGE km/h over a 240° sweep. */
-const GAUGE = 40;
+/** The gauge reads 0…GAUGE km/h over a 240° sweep (the pickup's reads to 120). */
+const GAUGE = 40, GAUGE_ROAD = 120;
+const gaugeOf = (model: string) => (MACHINES[model]?.kind === 'pickup' ? GAUGE_ROAD : GAUGE);
 
 // line icons (24 × 24, drawn with currentColor)
 const svg = (d: string, extra = '') => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" ${extra}>${d}</svg>`;
@@ -90,14 +91,15 @@ function wheelSvg(): string {
   </svg>`;
 }
 
-/** Round gauge: ticks every 5 km/h, a needle, the number in the middle. */
-function gaugeSvg(): string {
+/** Round gauge: ticks every 5 km/h (every 10 on a road vehicle's), a needle, the number in the middle. */
+function gaugeSvg(max = GAUGE): string {
+  const step = max > 60 ? 10 : 5;
   const tick = (k: number) => {
-    const a = (-210 + (k / GAUGE) * 240) * Math.PI / 180, big = k % 10 === 0;
+    const a = (-210 + (k / max) * 240) * Math.PI / 180, big = k % (step * 2) === 0;
     const r0 = big ? 33 : 36, c = Math.cos(a), s = Math.sin(a);
     return `<line x1="${(50 + c * r0).toFixed(1)}" y1="${(50 + s * r0).toFixed(1)}" x2="${(50 + c * 41).toFixed(1)}" y2="${(50 + s * 41).toFixed(1)}" stroke-width="${big ? 2.6 : 1.4}"/>`;
   };
-  const ticks = Array.from({ length: GAUGE / 5 + 1 }, (_, i) => tick(i * 5)).join('');
+  const ticks = Array.from({ length: max / step + 1 }, (_, i) => tick(i * step)).join('');
   return `<svg viewBox="0 0 100 100" aria-hidden="true">
     <circle cx="50" cy="50" r="47" fill="rgba(24,20,17,.78)" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
     <path d="M${(50 + Math.cos(-210 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(-210 * Math.PI / 180) * 41).toFixed(1)} A41 41 0 1 1 ${(50 + Math.cos(30 * Math.PI / 180) * 41).toFixed(1)} ${(50 + Math.sin(30 * Math.PI / 180) * 41).toFixed(1)}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/>
@@ -126,6 +128,8 @@ type HideMode = 'none' | 'controls';
 
 const GEAR_NAME: Record<Gear, string> = { D: 'drive', N: 'neutral', R: 'reverse', L: 'low' };
 const GEAR_TOAST: Record<Gear, string> = { D: 'Drive ⏩ — the road gears', N: 'Neutral — the gas only revs the engine', R: 'Reverse ⏪', L: 'Low range 🐢 — the field gears: strong pull for ploughing' };
+/** …in the pickup: D is two-wheel drive on the high range (2H), L is four-wheel drive on the low range (4L). */
+const PICKUP_TOAST: Partial<Record<Gear, string>> = { D: 'Drive ⏩ — 2H: rear-wheel drive, six automatic gears', L: '4L 🐢 — four-wheel drive, low range: soft ground, mud, a full tub (40 km/h at most)' };
 
 export class DriveUI {
   readonly root = h('div', 'drive');
@@ -177,6 +181,8 @@ export class DriveUI {
   private hide: HideMode = 'none';
   // what the dash last showed (DOM writes only on change)
   private lastHtml = ''; private lastKmh = -1; private lastCruise = ''; private lastEng = ''; private lugHintAt = -1e9;
+  /** what the speedometer reads to (km/h): built for the machine you're in */
+  private gaugeMax = GAUGE;
   private wheelShown = '';
   private get wheelRot() { return this.wheel.querySelector('.rot')!; }
 
@@ -290,6 +296,8 @@ export class DriveUI {
     this.cc = newCruise();
     this.gear = 'D'; this.paintGear();
     this.lastHtml = ''; this.lastKmh = -1; this.lastCruise = ''; this.lastEng = '';
+    const gm = gaugeOf(this.v()?.model ?? '');
+    if (gm !== this.gaugeMax) { this.gaugeMax = gm; this.speedo.innerHTML = gaugeSvg(gm); }
     if (this.preview) this.layout.stop();
     this.root.classList.add('open');
     document.body.classList.add('driving');
@@ -355,7 +363,8 @@ export class DriveUI {
     this.cc = newCruise();
     this.paintGear();
     void this.act.command({ type: 'gear', by: this.me, vehicle: this.id, gear: g });
-    this.act.toast(GEAR_TOAST[g]);
+    const pk = MACHINES[this.v()?.model ?? '']?.kind === 'pickup';
+    this.act.toast((pk && PICKUP_TOAST[g]) || GEAR_TOAST[g]);
   }
   private paintGear() {
     this.bGear.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === this.gear));
@@ -578,7 +587,8 @@ export class DriveUI {
     const en = v.drive?.eng;
     if (en && en.range === 'D' && en.lug > 0.6 && !heavyTool(this.state(), v) && performance.now() - this.lugHintAt > 20000) {
       this.lugHintAt = performance.now();
-      this.act.toast('🐢 Too heavy to get going in D — shift to L (low range): it pulls far harder');
+      this.act.toast(v.kind === 'pickup' ? '🛞 The rear wheels can’t get a grip — shift to L (4L: four-wheel drive, low range)'
+        : '🐢 Too heavy to get going in D — shift to L (low range): it pulls far harder');
     }
     // fill bars: the combine's grain tank, the trailer's load (and its weight), the hopper
     const bars: string[] = [];
@@ -653,7 +663,7 @@ export class DriveUI {
     const cr = this.cruise !== null ? `${Math.round(this.cruise * 3.6)}` : v.speed < -0.1 ? 'R' : '';
     if (kmh === this.lastKmh && cr === this.lastCruise) return;
     this.lastKmh = kmh; this.lastCruise = cr;
-    const f = Math.min(1, kmh / GAUGE);
+    const f = Math.min(1, kmh / this.gaugeMax);
     this.speedo.querySelector('.needle')!.setAttribute('transform', `rotate(${(-120 + f * 240).toFixed(1)} 50 50)`);
     this.speedo.querySelector('.arc')!.setAttribute('stroke-dasharray', `${(f * 240).toFixed(1)} 240`);
     this.speedo.querySelector('b')!.textContent = String(kmh);

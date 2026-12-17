@@ -525,13 +525,13 @@ export class Hud {
     const job = s.jobs.find(j => j.tractor === v.id || j.implement === v.id);
     const other = v.implement !== undefined ? s.vehicles.find(x => x.id === v.implement) : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
     const tank = v.tank && (m.tank ?? 0) < 1e8 ? ` · tank ${fmt(v.tank.litres)} / ${fmt(m.tank!)} L` : '';
-    const spec = m.npc ? (m.kind === 'harvester' ? 'Contractor · keeps 25% of the crop' : 'Delivery to town') : m.kind === 'harvester' ? `${m.hp} hp · ${m.width} m header${tank}` : m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
+    const spec = m.npc ? (m.kind === 'harvester' ? 'Contractor · keeps 25% of the crop' : 'Delivery to town') : m.kind === 'harvester' ? `${m.hp} hp · ${m.width} m header${tank}` : m.kind === 'tractor' ? `${m.hp} hp · ${m.roadSpeed! * 3.6 | 0} km/h` : m.kind === 'pickup' ? `2.8 L turbo diesel · ${m.hp} hp · 500 Nm · 4×4 · tub ${fmt(m.capacity!)} L` : m.width ? `${m.width} m wide · needs ${m.hpNeeded} hp` : m.capacity ? `${fmt(m.capacity)} L` : '';
     const truck = s.trucks.find(t => t.vehicle === v.id);
     const errandTool = v.errand ? s.vehicles.find(x => x.id === v.errand!.implement) : undefined;
     const status = errandTool ? `Fetching the ${MACHINES[errandTool.model].name} to hitch it` : truck ? `Taking ${fmt(truck.litres)} L ${truck.good} to town · ${fmt(truck.coins)} coins on arrival` : job ? jobStatus(s, job) : v.attachedTo !== undefined ? 'Hitched' : v.drive ? `Driven by ${v.drive.by === this.me ? 'you' : v.drive.by}${v.rider ? ` · ${v.rider === this.me ? 'you ride along' : `${v.rider} rides along`}` : ''}` : 'Parked';
     const last = v.lastDriver ? ` · last driven by ${v.lastDriver === this.me ? 'you' : v.lastDriver}` : '';
     // which machine the Drive button climbs into: this one, or the tractor pulling this implement
-    const cab = v.kind === 'tractor' || v.kind === 'harvester' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
+    const cab = v.kind === 'tractor' || v.kind === 'harvester' || v.kind === 'pickup' ? v : v.attachedTo !== undefined ? s.vehicles.find(x => x.id === v.attachedTo) : undefined;
     const rideable = cab && cab.drive && cab.drive.by !== this.me && !cab.rider && (s.online ?? []).includes(this.me) ? cab.id : 0;
     const drivable = cab && !MACHINES[cab.model].npc && (!cab.drive || cab.drive.by === this.me) ? cab.id : 0;
     // hand it to a hired driver: a parked machine with a field tool on a field does the rest of it (M8.7, v0.44)
@@ -564,7 +564,7 @@ export class Hud {
         const cap = m.npc ? 0 : m.tank ?? m.capacity ?? m.hopper ?? 0;
         if (!cap || cap >= 1e8) return '';
         const l = v.tank?.litres ?? (m.hopper ? cap : 0);
-        const what = m.hopper ? (m.tool === 'spreader' ? '🧪 Fertiliser' : '🌱 Seed') : m.kind === 'trailer' ? `🛻 Load${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}` : `🌾 Grain tank${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}`;
+        const what = m.hopper ? (m.tool === 'spreader' ? '🧪 Fertiliser' : '🌱 Seed') : m.kind === 'trailer' || m.kind === 'pickup' ? `🛻 ${m.kind === 'pickup' ? 'In the tub' : 'Load'}${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}` : `🌾 Grain tank${v.tank?.good && l > 0 ? ' · ' + GOODS[v.tank.good].name.toLowerCase() : ''}`;
         return `<div class="jobprog"><p>${what} — ${fmt(Math.round(l))} / ${fmt(cap)} L</p><span class="bar"><span style="width:${Math.min(100, (l / cap) * 100)}%"></span></span></div>`;
       })()}
       ${cab?.mud?.stuck ? `<p class="note">🪢 <b>Stuck in a mud hole.</b> It won’t come out on its own: bring another tractor and tow it out — or a neighbour will pull it out for ${fmt(TOW_FEE)} coins.</p><p class="sellrow"><button data-calltow="${cab.id}">📞 Call a neighbour · ${fmt(TOW_FEE)}</button></p>` : ''}
