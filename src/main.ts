@@ -43,7 +43,7 @@ import { drainEvents } from './sim/events';
 import { MACHINES } from './data/machines';
 import { GOODS } from './data/goods';
 import { fmt } from './render/world';
-import { haptic } from './audio/core';
+import { haptic, settings } from './audio/core';
 import { sfx } from './audio/sfx';
 import { setMusicMode } from './audio/music';
 import { stopEngines } from './audio/engines';
@@ -991,11 +991,18 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
 
   window.addEventListener('resize', () => world.resize());
   // ?fps shows frame rate, resolution scale and draw calls (for checking phones)
-  if (new URLSearchParams(location.search).has('fps')) {
+  // (or ⚙️ Settings → Show frame rate); the step is the graphics quality ladder's (render/quality.ts)
+  {
+    const urlFps = new URLSearchParams(location.search).has('fps');
     const el = document.createElement('div');
     el.className = 'fps-meter';
-    document.body.append(el);
-    setInterval(() => { const st = world.stats; el.textContent = `${st.fps} fps · ×${st.pr.toFixed(2)} · ${st.calls} calls · ${Math.round(st.tris / 1000)}k tris`; }, 500);
+    setInterval(() => {
+      const on = urlFps || settings.showFps;
+      if (on !== el.isConnected) { if (on) document.body.append(el); else el.remove(); }
+      if (!on) return;
+      const st = world.stats;
+      el.textContent = `${st.fps} fps · ${st.mode} ${st.level + 1}/6 · ×${st.pr.toFixed(2)} · ${st.calls} calls · ${Math.round(st.tris / 1000)}k tris`;
+    }, 500);
   }
 
   // ---- loop: fixed 10 Hz sim, render only when something changed (§2 idle throttling)
@@ -1079,7 +1086,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       ride.update();
       guide.update();
       replay?.update(dt);
-      if (world.dirty) world.render();
+      world.frame(now);
     }
     requestAnimationFrame(frame);
   }

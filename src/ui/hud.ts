@@ -834,7 +834,7 @@ export class Hud {
     const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
@@ -845,6 +845,10 @@ export class Hud {
       <p class="hint">How far you turn the on-screen wheel from one side to the other. 720° is like a real tractor: precise, but you turn it a lot. Smaller turns are quicker. Only affects this device.</p>
       <div class="settings">${toggle('straight', '📏 Straight-line assist: holds a straight row while you plough, sow, spread or harvest by hand (let go of the wheel; turn it to take over)')}</div>
       <div class="keeps">${STEER_LOCKS.map(v => `<button type="button" class="chip ${settings.steerLock === v ? 'on' : ''}" data-lock="${v}">${v}°<br><small>${v === 90 ? 'twitchy' : v === 180 ? 'quick' : v === 360 ? 'normal' : 'real tractor'}</small></button>`).join('')}</div>
+      <h3>✨ Graphics</h3>
+      <p class="hint">Auto keeps the game smooth: when this phone struggles it first draws less grass and softer shadows, and only then lowers the sharpness — and brings them back when it can. Only affects this device.</p>
+      <div class="keeps">${([['auto', '⚖️ Auto', 'smooth'], ['best', '💎 Best', 'full detail'], ['battery', '🔋 Battery', '30 fps, lighter']] as const).map(([v, n, d]) => `<button type="button" class="chip ${settings.graphics === v ? 'on' : ''}" data-gfx="${v}">${n}<br><small>${d}</small></button>`).join('')}</div>
+      <div class="settings">${toggle('showFps', '📈 Show frame rate')}</div>
       <h3>🎮 Driving controls</h3>
       <p class="hint">Move the steering wheel, pedals, gearbox and buttons where your thumbs like them, and make them bigger or smaller. Saved on this device, separately for upright and sideways.</p>
       <div class="menu-list"><button data-arrange>✥ Arrange driving controls</button></div>
@@ -872,6 +876,9 @@ export class Hud {
       b.disabled = true; b.textContent = 'Erasing… the game restarts in a moment';
       await this.act.fresh(true);
     });
+    sheet.querySelectorAll<HTMLButtonElement>('[data-gfx]').forEach(b => b.addEventListener('click', () => {
+      settings.graphics = b.dataset.gfx as 'auto'; applySettings(); this.openSettings();
+    }));
     sheet.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach(b => b.addEventListener('click', () => {
       settings.steerLock = Number(b.dataset.lock); applySettings(); this.openSettings();
     }));
