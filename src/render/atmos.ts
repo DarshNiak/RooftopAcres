@@ -27,7 +27,7 @@ export function atmosOf(l: Look, night: number): Atmos {
 
 /** The wind's direction over the valley (where clouds drift and things lean), metres. */
 const WIND = new Vector2(0.8, 0.6);
-const CLOUD_SCALE = 640; // metres per cloud tile
+export const CLOUD_SCALE = 640; // metres per cloud tile
 const CLOUD_SPEED = 4.5; // metres per second
 
 export const ATMOS_U = {
