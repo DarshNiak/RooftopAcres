@@ -55,6 +55,31 @@ export function noiseTexture(): DataTexture {
   return noise;
 }
 
+/** Soft tileable cloud blobs (cloud shadows drifting over the valley): brighter = more cloud. */
+let clouds: CanvasTexture | null = null;
+export function cloudTexture(): CanvasTexture {
+  if (clouds) return clouds;
+  const N = 256;
+  const { c, g } = canvas(N, N);
+  g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
+  g.globalCompositeOperation = 'lighter';
+  // clusters of puffs, wrapped so the tile repeats without seams
+  for (let k = 0; k < 14; k++) {
+    const cx = Math.random() * N, cy = Math.random() * N;
+    for (let i = 0; i < 9; i++) {
+      const x = cx + (Math.random() - 0.5) * 70, y = cy + (Math.random() - 0.5) * 40, r = 14 + Math.random() * 26;
+      for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+        gr.addColorStop(0, 'rgba(255,255,255,0.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+      }
+    }
+  }
+  clouds = new CanvasTexture(c);
+  clouds.wrapS = clouds.wrapT = RepeatWrapping;
+  return clouds;
+}
+
 /** Radial glow (headlight pools, selection rings). */
 let glow: CanvasTexture | null = null;
 export function glowTexture(): CanvasTexture {
@@ -99,6 +124,7 @@ export function roadTexture(kind: 'asphalt' | 'gravel'): CanvasTexture {
 export function patch(m: Material, o: {
   uniforms?: Record<string, { value: unknown }>; vertPre?: string; vertMain?: string; fragPre?: string; frag?: string; replaceMap?: boolean; key: string;
   /** code after the vertex colours are applied */ fragColor?: string;
+  /** code after lighting, before tone mapping and fog (changes gl_FragColor, linear) */ fragEnd?: string;
 }) {
   m.onBeforeCompile = (sh: WebGLProgramParametersWithUniforms) => {
     Object.assign(sh.uniforms, o.uniforms ?? {});
@@ -114,7 +140,8 @@ export function patch(m: Material, o: {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\n${o.fragPre ?? ''}`)
       .replace('#include <map_fragment>', o.replaceMap ? (o.frag ?? '') : `#include <map_fragment>\n${o.frag ?? ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.fragColor ?? ''}`);
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.fragColor ?? ''}`)
+      .replace('#include <tonemapping_fragment>', `${o.fragEnd ?? ''}\n#include <tonemapping_fragment>`);
   };
   m.customProgramCacheKey = () => o.key;
 }

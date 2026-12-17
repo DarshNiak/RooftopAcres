@@ -2,6 +2,7 @@
 // spinning wheels, a tool that lowers into the soil, a harvester pipe that swings
 // out to unload, working lamps and headlight pools at night.
 import {
+  Sprite, SpriteMaterial,
   AdditiveBlending, BufferGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Object3D, PlaneGeometry, RingGeometry, Vector3, BoxGeometry, ExtrudeGeometry, LatheGeometry, Shape, Vector2,
 } from 'three';
@@ -26,6 +27,9 @@ const tyreMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, m
 const lampMat = new MeshStandardMaterial({ color: '#FFF4D6', emissive: '#FFE3A0', emissiveIntensity: 0.2, roughness: 0.3 });
 const beaconMat = new MeshStandardMaterial({ color: '#F29A2E', emissive: '#FF8A1E', emissiveIntensity: 0.15, roughness: 0.35 });
 const poolMat = new MeshBasicMaterial({ map: glowTexture(), color: '#FFE2A0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
+/** lamp halos at night (the soft glow round a lit lamp); off on the lightest quality steps */
+const haloMat = new SpriteMaterial({ map: glowTexture(), color: '#FFDFA0', transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, fog: false });
+export const HALOS = { on: true };
 const blobMat = new MeshBasicMaterial({ map: glowTexture(), color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 
 /** Tyre spring (ω ≈ 13 rad/s, about 2 Hz) with light damping (ζ ≈ 0.18): big air-filled tyres give a quick,
@@ -286,6 +290,7 @@ export class VehicleObj {
   private beacon: Mesh | null = null;
   private fine: Mesh | null = null;
   private pool: Mesh | null = null;
+  private halos: Sprite[] = [];
   private lamps: Mesh[] = [];
   private toolY = 0;
   private pipeOpen = 0;
@@ -371,6 +376,11 @@ export class VehicleObj {
         const lg = mergeGeometries([-1, 1].map(s => new BoxGeometry(0.12, 0.22, 0.32).translate(front, ly, s * lz)));
         const l = new Mesh(lg, lampMat.clone());
         this.body.add(l); this.lamps.push(l);
+      }
+      for (const s of [-1, 1]) {
+        const h = new Sprite(haloMat.clone());
+        h.position.set(front + 0.25, ly, s * lz); h.scale.set(2.4, 2.4, 1); h.renderOrder = 3; h.visible = false;
+        this.body.add(h); this.halos.push(h);
       }
       const pool = new Mesh(new PlaneGeometry(11, 8), poolMat);
       pool.rotation.x = -Math.PI / 2; pool.position.set(front + 5.2, 0.12, 0); pool.renderOrder = 2;
@@ -561,6 +571,7 @@ export class VehicleObj {
     const on = v.mode !== 'parked' ? night : night * 0.0;
     for (const l of this.lamps) (l.material as MeshStandardMaterial).emissiveIntensity = 0.2 + on * 3;
     if (this.pool) { this.pool.visible = on > 0.05; poolMat.opacity = 0.5; }
+    for (const h of this.halos) { h.visible = HALOS.on && on > 0.15; h.material.opacity = 0.85 * on; }
     // the engine lugging (sim/engine.ts): the whole machine shudders, harder as it nears its end
     const lug = Math.min(1, (v.strain ?? 0) / 5);
     if (lug > 0 && !this.wreckG) {

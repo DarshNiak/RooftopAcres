@@ -1,6 +1,7 @@
 // Static world in 3D: trees (instanced per 128 m chunk so off-screen ones are culled),
 // buildings with gable roofs, silos, the windmill and mill wheel (animated), fences.
 import { SEASON_U } from './seasonlook';
+import { ATMOS_U, CLOUD_GLSL, PUDDLE_GLSL } from './atmos';
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Group,
   IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Object3D, Quaternion, Vector2, Vector3, DoubleSide, CanvasTexture, type Scene,
@@ -210,8 +211,8 @@ export class Props3D {
     // ---- trees in chunks
     this.treeMat = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
     patch(this.treeMat, {
-      key: 'tree', uniforms: { uTime: this.time, ...SEASON_U }, vertPre: 'uniform float uTime;',
-      fragPre: 'uniform float uSnow, uAutumn;',
+      key: 'tree', uniforms: { uTime: this.time, ...SEASON_U, ...ATMOS_U }, vertPre: 'uniform float uTime, uWind;',
+      fragPre: 'uniform float uSnow, uAutumn;' + CLOUD_GLSL,
       // seasons (M14): leaves turn orange / gold / red in autumn; snow settles on the tops in winter
       fragColor: `
         vec3 tc = diffuseColor.rgb;
@@ -224,11 +225,11 @@ export class Props3D {
         vec3 nW = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
         float up = smoothstep(0.35, 0.75, abs(nW.y));
         tc = mix(tc, vec3(0.93, 0.95, 1.0), uSnow * max(up * 0.9, green * 0.3));
-        diffuseColor.rgb = tc;`,
+        diffuseColor.rgb = tc * cloudShade(vWPos.xz);`,
       vertMain: `
         #ifdef USE_INSTANCING
           vec3 ip = instanceMatrix[3].xyz;
-          float sway = max(0.0, position.y - 2.0) * 0.045;
+          float sway = max(0.0, position.y - 2.0) * 0.045 * uWind;
           transformed.x += sin(uTime * 1.2 + ip.x * 0.21 + ip.z * 0.13) * sway;
           transformed.z += cos(uTime * 0.9 + ip.x * 0.17) * sway * 0.6;
         #endif`,
@@ -340,14 +341,15 @@ export class Props3D {
       const maskTex = new CanvasTexture(mc);
       const carpetMat = new MeshLambertMaterial({ vertexColors: true });
       patch(carpetMat, {
-        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn, ...SEASON_U },
-        vertPre: 'uniform float uTime, uT, uOn, uSnow; uniform vec2 uCam; uniform sampler2D uMask;',
-        fragPre: 'uniform float uAutumn, uWet;',
+        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn, ...SEASON_U, ...ATMOS_U },
+        vertPre: 'uniform float uTime, uT, uOn, uSnow, uWind; uniform vec2 uCam; uniform sampler2D uMask;',
+        fragPre: 'uniform float uAutumn, uWet;' + CLOUD_GLSL,
         fragColor: `
           float cg = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 5.0, 0.0, 1.0);
           float cl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.5, 0.22) * (cl / 0.55), cg * uAutumn * 0.75);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), uWet * 0.4) * (1.0 - uWet * 0.18);`,
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), uWet * 0.4) * (1.0 - uWet * 0.18);
+          diffuseColor.rgb *= cloudShade(vWPos.xz);`,
         vertMain: `
           #ifdef USE_INSTANCING
             vec3 ip = instanceMatrix[3].xyz;
@@ -359,7 +361,7 @@ export class Props3D {
             float m = texture2D(uMask, vec2(wpos.x / ${MAP_SIZE}.0, 1.0 - wpos.y / ${MAP_SIZE}.0)).r;
             float d = distance(uCam, wpos);
             transformed *= (1.0 - smoothstep(uT * 0.3, uT * 0.48, d)) * smoothstep(0.35, 0.75, m) * uOn * (1.0 - uSnow * 0.9);
-            float sw = position.y * 0.3;
+            float sw = position.y * 0.3 * uWind;
             transformed.x += sin(uTime * 2.1 + wpos.x * 0.31 + wpos.y * 0.23) * sw;
             transformed.z += cos(uTime * 1.7 + wpos.x * 0.19) * sw * 0.6;
             transformed.xz += wpos - ip.xz;
