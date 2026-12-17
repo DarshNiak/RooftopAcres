@@ -834,7 +834,7 @@ export class Hud {
     const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps' | 'fxAo' | 'fxBloom' | 'fxGrade' | 'fxTilt', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
@@ -849,6 +849,9 @@ export class Hud {
       <p class="hint">Auto keeps the game smooth: when this phone struggles it first draws less grass and softer shadows, and only then lowers the sharpness — and brings them back when it can. Only affects this device.</p>
       <div class="keeps">${([['auto', '⚖️ Auto', 'smooth'], ['best', '💎 Best', 'full detail'], ['battery', '🔋 Battery', '30 fps, lighter']] as const).map(([v, n, d]) => `<button type="button" class="chip ${settings.graphics === v ? 'on' : ''}" data-gfx="${v}">${n}<br><small>${d}</small></button>`).join('')}</div>
       <div class="settings">${toggle('showFps', '📈 Show frame rate')}</div>
+      <h3>🎬 Premium look</h3>
+      <p class="hint">Extra polish for the picture. Each one can be switched off. On ⚖️ Auto they rest while this phone needs the speed (soft shading needs the most); 🔋 Battery turns them all off.</p>
+      <div class="settings">${toggle('fxAo', '🌑 Soft shading where things meet')}${toggle('fxBloom', '✨ Glow on lamps, windows and sunsets')}${toggle('fxGrade', '🎞️ Cinematic colour')}${toggle('fxTilt', '🔍 Miniature blur (tilt-shift)')}</div>
       <h3>🎮 Driving controls</h3>
       <p class="hint">Move the steering wheel, pedals, gearbox and buttons where your thumbs like them, and make them bigger or smaller. Saved on this device, separately for upright and sideways.</p>
       <div class="menu-list"><button data-arrange>✥ Arrange driving controls</button></div>

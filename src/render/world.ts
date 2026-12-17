@@ -34,6 +34,7 @@ import { Props3D } from './props3d';
 import { Weather3D } from './weather3d';
 import { applyLook, lookOf } from './seasonlook';
 import { applyAtmos, atmosOf } from './atmos';
+import { Post, anyFx, type PostFx } from './post';
 import { Particles3D, type ExtraPoint } from './particles3d';
 import { HALOS, ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { crewOf, farmerCrew } from './crew';
@@ -201,6 +202,17 @@ export class WorldRenderer {
   readonly quality: QualityLadder;
   /** the last rAF drew nothing (idle), so the next frame time says nothing about speed */
   private gap = true;
+  /** premium screen effects (post.ts), made the first time one is on */
+  private post: Post | null = null;
+  private gradeSrgb = new Color();
+  /** the effects in use this frame: the player's switches, limited by the quality step (auto: glow, grade and
+   *  miniature on the two finest steps, soft shading on the finest only; best: all; battery: none) */
+  get fxNow(): PostFx {
+    const q = this.quality, mode = q.mode;
+    const top = mode === 'best' || q.level >= LADDER.length - 1, high = mode === 'best' || q.level >= LADDER.length - 2;
+    const on = !TEST_MODE && mode !== 'battery' && high;
+    return { ao: on && top && settings.fxAo, bloom: on && settings.fxBloom, grade: on && settings.fxGrade, tilt: on && settings.fxTilt };
+  }
   /** tests and screenshots: force parts of the season/weather look */
   lookOverride: Partial<import('./seasonlook').Look> = {};
   /** frames per second over the last second */
@@ -549,7 +561,14 @@ export class WorldRenderer {
     const pxScale = this.renderer.domElement.height / (2 * Math.tan((cam.three.fov / 2) * Math.PI / 180));
     this.particles.update(this.fx, extra, pxScale, 0.35 + 0.65 * (1 - day.night * 0.8), { color: this.sky.fog.color, near: this.sky.fog.near, far: this.sky.fog.far });
 
-    this.renderer.render(this.scene, cam.three);
+    const fx = this.fxNow;
+    if (anyFx(fx)) {
+      this.post ??= new Post(this.renderer, mobile ? 2 : 4);
+      this.gradeSrgb.copy(day.grade).convertLinearToSRGB();
+      const gv = this.grade.visible; this.grade.visible = false;
+      this.post.render(this.scene, cam.three, fx, this.gradeSrgb, day.night);
+      this.grade.visible = gv;
+    } else this.renderer.render(this.scene, cam.three);
     this.drawOverlay(s);
   }
 
