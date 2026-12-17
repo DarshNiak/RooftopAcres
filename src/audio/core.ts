@@ -17,12 +17,19 @@ export interface AudioSettings { master: number; music: number; sfx: number; amb
   /** premium look (render/post.ts): soft shading, glow, colour grade, miniature blur */
   fxAo: boolean; fxBloom: boolean; fxGrade: boolean; fxTilt: boolean;
   /** which cinematic colour look (render/grades.ts) */
-  fxLook: string }
+  fxLook: string;
+  /** accessibility (§26): text size 0.9..1.3, colour-blind safe farmer colours, how dark nights get 0..1, walk joystick on the right */
+  textScale: number; cbSafe: boolean; nightDark: number; stickRight: boolean }
+import { FARMER_PALETTE } from '../render/palette';
+
 const KEY = 'ra.settings';
-const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360, walk: true, straight: true, graphics: 'auto', showFps: false, fxAo: true, fxBloom: true, fxGrade: true, fxTilt: false, fxLook: 'natural' };
+const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360, walk: true, straight: true, graphics: 'auto', showFps: false, fxAo: true, fxBloom: true, fxGrade: true, fxTilt: false, fxLook: 'natural', textScale: 1, cbSafe: false, nightDark: 1, stickRight: false };
 
 export const settings: AudioSettings = (() => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
+  // the phone's own "reduce motion" sets the first default
+  const os = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const base = { ...DEFAULTS, reduceMotion: os };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return base; }
 })();
 
 export let ctx: AudioContext | null = null;
@@ -74,9 +81,19 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
 });
 
+/** The settings that change the page itself (text size, motion, joystick side, farmer colours); also run at start. */
+export function applyVisual() {
+  FARMER_PALETTE.cb = settings.cbSafe;
+  if (typeof document === 'undefined' || !document.body) return;
+  document.body.classList.toggle('reduce-motion', settings.reduceMotion);
+  document.body.classList.toggle('stick-right', settings.stickRight);
+  document.documentElement?.style?.setProperty('--ts', String(settings.textScale));
+}
+applyVisual();
+
 export function applySettings() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* private mode */ }
-  document.body.classList.toggle('reduce-motion', settings.reduceMotion);
+  applyVisual();
   if (!ctx) return;
   const t = ctx.currentTime;
   bus.master.gain.setTargetAtTime(settings.muted ? 0 : settings.master, t, 0.05);

@@ -1,6 +1,9 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
 import { GRADES, GRADE_LOOKS } from '../render/grades';
+
+/** Settings → Text size (§26: 90–130 %) */
+const TEXT_SIZES = [[0.9, 'small'], [1, 'normal'], [1.15, 'large'], [1.3, 'largest']] as const;
 import { toolOf } from '../sim/manual';
 import { titleOf } from '../sim/titles';
 import { grandpaName } from '../data/grandpa';
@@ -85,6 +88,8 @@ export interface HudActions {
   navigating(): number | null;
   /** move and resize the on-screen driving controls */
   arrangeDrive(): void;
+  /** draw the world again (a look setting changed) */
+  redraw?(): void;
   /** open the team-job sheet (M8) */
   team?(): void;
   /** saves & backups (§19, M6) */
@@ -832,15 +837,26 @@ export class Hud {
   /** Sound & settings (§26, the parts that exist so far). */
   private openSettings() {
     const sheet = this.menu.querySelector('.sheet')!;
+    const keep = sheet.querySelector('.settings') ? sheet.scrollTop : 0;
+    requestAnimationFrame(() => { sheet.scrollTop = keep; });
     const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps' | 'fxAo' | 'fxBloom' | 'fxGrade' | 'fxTilt', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps' | 'fxAo' | 'fxBloom' | 'fxGrade' | 'fxTilt' | 'cbSafe' | 'stickRight', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
-        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('reduceMotion', '🧘 Reduce motion')}${toggle('walk', '🧑‍🌾 Walk around (your farmer on foot, with a joystick)')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
+        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('walk', '🧑‍🌾 Walk around (your farmer on foot, with a joystick)')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
+      </div>
+      <h3>♿ Accessibility</h3>
+      <p class="hint"><b>🔠 Text size</b> — menus, cards, tips and the names on the map. Only affects this device.</p>
+      <div class="keeps">${TEXT_SIZES.map(([v, n]) => `<button type="button" class="chip ${Math.abs(settings.textScale - v) < 0.01 ? 'on' : ''}" data-ts="${v}"><span style="font-size:${Math.round(13 * v)}px">Aa</span><br><small>${n}</small></button>`).join('')}</div>
+      <div class="settings">
+        <label class="set-row"><span>🌙 Night darkness</span><input type="range" min="0" max="100" value="${Math.round(settings.nightDark * 100)}" data-night></label>
+        ${toggle('reduceMotion', '🧘 Reduce motion: no screen shake, fewer sparkles, the camera keeps up at once')}
+        ${toggle('cbSafe', '🎨 Colour-blind friendly farmer colours (names and initials always show too)')}
+        ${toggle('stickRight', '🕹️ Walking joystick on the right')}
       </div>
       <h3>🎡 Steering</h3>
       <p class="hint">How far you turn the on-screen wheel from one side to the other. 720° is like a real tractor: precise, but you turn it a lot. Smaller turns are quicker. Only affects this device.</p>
@@ -890,6 +906,12 @@ export class Hud {
     sheet.querySelectorAll<HTMLButtonElement>('[data-gfx]').forEach(b => b.addEventListener('click', () => {
       settings.graphics = b.dataset.gfx as 'auto'; applySettings(); this.openSettings();
     }));
+    sheet.querySelectorAll<HTMLButtonElement>('[data-ts]').forEach(b => b.addEventListener('click', () => {
+      settings.textScale = Number(b.dataset.ts); applySettings(); this.act.redraw?.(); this.openSettings();
+    }));
+    sheet.querySelector<HTMLInputElement>('[data-night]')!.addEventListener('input', e => {
+      settings.nightDark = Number((e.target as HTMLInputElement).value) / 100; applySettings(); this.act.redraw?.();
+    });
     sheet.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach(b => b.addEventListener('click', () => {
       settings.steerLock = Number(b.dataset.lock); applySettings(); this.openSettings();
     }));
@@ -903,7 +925,7 @@ export class Hud {
     }));
     sheet.querySelectorAll<HTMLInputElement>('[data-vol]').forEach(i => i.addEventListener('change', () => sfx(i.dataset.vol === 'music' ? 'chime' : 'coin')));
     sheet.querySelectorAll<HTMLInputElement>('[data-tog]').forEach(i => i.addEventListener('change', () => {
-      settings[i.dataset.tog as 'muted'] = i.checked; applySettings();
+      settings[i.dataset.tog as 'muted'] = i.checked; applySettings(); this.act.redraw?.();
       if (i.dataset.tog === 'notify' && i.checked) void askNotify().then(ok => {
         if (ok) return;
         i.checked = false; settings.notify = false; applySettings();

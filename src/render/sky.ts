@@ -105,8 +105,15 @@ export class Sky {
     if (sh.map) { sh.map.dispose(); (sh as { map: unknown }).map = null; }
   }
   /** Update for the clock; place the shadow box around the view target. */
-  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number }) {
+  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number }, nightLift = 0) {
     const s = this.state = dayState(minute);
+    // Settings → Night darkness (§26): lighter nights lift the light and drop the blue tint; `night` itself stays,
+    // so lamps, headlights, windows and the night music still come on
+    if (nightLift > 0) {
+      const k = nightLift * s.night;
+      s.hemiI *= 1 + 0.9 * k; s.sunI *= 1 + 0.5 * k; s.exposure *= 1 + 0.45 * k;
+      s.grade.lerp(ca.set('#FFFFFF'), 0.65 * k);
+    }
     if (look) {
       // weather (M14): grey sky and weaker sun when overcast; snow brightens the bounce light
       const o = look.overcast, dim = 1 - s.night * 0.85, g = Math.max(o, look.fog * 0.8);

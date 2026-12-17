@@ -307,6 +307,13 @@ async function run(browser, r) {
     await page.click('[data-tog=reduceMotion]');
     check(await page.evaluate(() => document.body.classList.contains('reduce-motion')), 'reduce motion toggles');
     await page.click('[data-tog=reduceMotion]');
+    // accessibility: text size, joystick side
+    await page.click('[data-ts="1.3"]');
+    check(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ts').trim() === '1.3' && JSON.parse(localStorage.getItem('ra.settings')).textScale === 1.3), 'text size 130 % applied and saved');
+    await page.click('[data-ts="1"]');
+    await page.click('[data-tog=stickRight]');
+    check(await page.evaluate(() => document.body.classList.contains('stick-right')), 'joystick side toggles');
+    await page.click('[data-tog=stickRight]');
     check((await page.$$('[data-lock]')).length === 4, 'steering wheel turn options');
     await page.click('[data-lock="720"]');
     check(await page.evaluate(() => JSON.parse(localStorage.getItem('ra.settings')).steerLock) === 720, 'steering turn 720 saved');
