@@ -1,5 +1,6 @@
 // DOM HUD (§21.2/§21.3): top bar, presence strip, camera buttons, bottom tab bar,
 // context card for a selected field, toasts, and the ☰ menu.
+import { GRADES, GRADE_LOOKS } from '../render/grades';
 import { toolOf } from '../sim/manual';
 import { titleOf } from '../sim/titles';
 import { grandpaName } from '../data/grandpa';
@@ -851,7 +852,9 @@ export class Hud {
       <div class="settings">${toggle('showFps', '📈 Show frame rate')}</div>
       <h3>🎬 Premium look</h3>
       <p class="hint">Extra polish for the picture. Each one can be switched off. On ⚖️ Auto they rest while this phone needs the speed (soft shading needs the most); 🔋 Battery turns them all off.</p>
-      <div class="settings">${toggle('fxAo', '🌑 Soft shading where things meet')}${toggle('fxBloom', '✨ Glow on lamps, windows and sunsets')}${toggle('fxGrade', '🎞️ Cinematic colour')}${toggle('fxTilt', '🔍 Miniature blur (tilt-shift)')}</div>
+      <div class="settings">${toggle('fxAo', '🌑 Soft shading where things meet')}${toggle('fxBloom', '✨ Glow on lamps, windows and sunsets')}${toggle('fxTilt', '🔍 Miniature blur (tilt-shift)')}</div>
+      <p class="hint"><b>🎞️ Cinematic colour</b></p>
+      <div class="keeps">${[['off', '⬜ Off', 'as drawn'] as const, ...GRADE_LOOKS.map(k => [k, GRADES[k].name, GRADES[k].note] as const)].map(([v, n, d]) => `<button type="button" class="chip ${(v === 'off' ? !settings.fxGrade : settings.fxGrade && settings.fxLook === v) ? 'on' : ''}" data-look="${v}">${n}<br><small>${d}</small></button>`).join('')}</div>
       <h3>🎮 Driving controls</h3>
       <p class="hint">Move the steering wheel, pedals, gearbox and buttons where your thumbs like them, and make them bigger or smaller. Saved on this device, separately for upright and sideways.</p>
       <div class="menu-list"><button data-arrange>✥ Arrange driving controls</button></div>
@@ -879,6 +882,11 @@ export class Hud {
       b.disabled = true; b.textContent = 'Erasing… the game restarts in a moment';
       await this.act.fresh(true);
     });
+    sheet.querySelectorAll<HTMLButtonElement>('[data-look]').forEach(b => b.addEventListener('click', () => {
+      const v = b.dataset.look!;
+      if (v === 'off') settings.fxGrade = false; else { settings.fxGrade = true; settings.fxLook = v; }
+      applySettings(); this.openSettings();
+    }));
     sheet.querySelectorAll<HTMLButtonElement>('[data-gfx]').forEach(b => b.addEventListener('click', () => {
       settings.graphics = b.dataset.gfx as 'auto'; applySettings(); this.openSettings();
     }));

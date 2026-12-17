@@ -8,10 +8,12 @@
 // cost little; one full-size pass puts it all together, then tone mapping and the existing day grade.
 import {
   Camera, Color, DepthTexture, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial,
-  UnsignedIntType, Vector2, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
+  UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
 
-export interface PostFx { ao: boolean; bloom: boolean; grade: boolean; tilt: boolean }
+import { gradeOf } from './grades';
+
+export interface PostFx { ao: boolean; bloom: boolean; grade: boolean; tilt: boolean; look?: string }
 export const anyFx = (f: PostFx) => f.ao || f.bloom || f.grade || f.tilt;
 
 const quadVert = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -46,6 +48,7 @@ uniform sampler2D tScene, tDepth, tBloom, tSoft;
 uniform vec2 uTexel; uniform float uNear, uFar, uProjY;
 uniform float uAo, uBloom, uGrade, uTilt, uNight;
 uniform vec3 uDayGrade;
+uniform float uSat, uCon, uLift, uVig; uniform vec3 uShadowT, uLightT;
 varying vec2 vUv;
 float viewZ(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
 void main() {
@@ -84,11 +87,12 @@ void main() {
   vec3 g = gl_FragColor.rgb;
   if (uGrade > 0.0) {
     float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-    vec3 graded = mix(vec3(l), g, 1.12);                          // a touch more colour
-    graded = (graded - 0.5) * 1.06 + 0.5;                          // a touch more contrast
-    graded *= mix(vec3(0.98, 0.99, 1.03), vec3(1.025, 1.0, 0.975), smoothstep(0.2, 0.85, l)); // cool shadows, warm light
+    vec3 graded = mix(vec3(l), g, uSat);                           // colour
+    graded = (graded - 0.5) * uCon + 0.5;                          // contrast
+    graded *= mix(uShadowT, uLightT, smoothstep(0.2, 0.85, l));    // tint the shadows and the light
+    graded = uLift + graded * (1.0 - uLift);                       // faded blacks
     vec2 q = vUv - 0.5;
-    graded *= 1.0 - 0.22 * smoothstep(0.25, 0.85, dot(q, q) * 2.2); // soft vignette
+    graded *= 1.0 - uVig * smoothstep(0.25, 0.85, dot(q, q) * 2.2); // vignette
     g = mix(g, graded, uGrade);
   }
   gl_FragColor = vec4(clamp(g, 0.0, 1.0) * uDayGrade, 1.0);
@@ -111,6 +115,7 @@ export class Post {
     tScene: { value: null }, tDepth: { value: null }, tBloom: { value: null }, tSoft: { value: null },
     uTexel: { value: new Vector2() }, uNear: { value: 1 }, uFar: { value: 4000 }, uProjY: { value: 1 },
     uAo: { value: 0 }, uBloom: { value: 0 }, uGrade: { value: 0 }, uTilt: { value: 0 }, uNight: { value: 0 }, uDayGrade: { value: new Color(1, 1, 1) },
+    uSat: { value: 1 }, uCon: { value: 1 }, uLift: { value: 0 }, uVig: { value: 0 }, uShadowT: { value: new Vector3(1, 1, 1) }, uLightT: { value: new Vector3(1, 1, 1) },
   }, true);
   private w = 0; private h = 0;
 
@@ -166,6 +171,9 @@ export class Post {
     u.uProjY.value = pc.projectionMatrix.elements[5] * this.h / 2;
     u.uAo.value = fx.ao ? 1 : 0; u.uBloom.value = fx.bloom ? 0.55 : 0; u.uGrade.value = fx.grade ? 1 : 0; u.uTilt.value = fx.tilt ? 1 : 0;
     u.uNight.value = night;
+    const gr = gradeOf(fx.look);
+    u.uSat.value = gr.sat; u.uCon.value = gr.con; u.uLift.value = gr.lift; u.uVig.value = gr.vig;
+    (u.uShadowT.value as Vector3).set(...gr.shadow); (u.uLightT.value as Vector3).set(...gr.light);
     (u.uDayGrade.value as Color).copy(dayGrade);
     this.pass(this.fin, null);
   }

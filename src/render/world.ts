@@ -211,7 +211,7 @@ export class WorldRenderer {
     const q = this.quality, mode = q.mode;
     const top = mode === 'best' || q.level >= LADDER.length - 1, high = mode === 'best' || q.level >= LADDER.length - 2;
     const on = !TEST_MODE && mode !== 'battery' && high;
-    return { ao: on && top && settings.fxAo, bloom: on && settings.fxBloom, grade: on && settings.fxGrade, tilt: on && settings.fxTilt };
+    return { ao: on && top && settings.fxAo, bloom: on && settings.fxBloom, grade: on && settings.fxGrade, tilt: on && settings.fxTilt, look: settings.fxLook };
   }
   /** tests and screenshots: force parts of the season/weather look */
   lookOverride: Partial<import('./seasonlook').Look> = {};
