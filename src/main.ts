@@ -1133,7 +1133,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     }
   }, 30_000);
 
-  (window as any).ra = { me, uncle, walkie, chat, get navTarget() { return navTarget; }, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
+  (window as any).ra = { me, settingsObj: settings, uncle, walkie, chat, get navTarget() { return navTarget; }, command, weatherOn, coop, get net() { return net; }, drive, ride, walk, enterDrive, exitDrive, enterRide, exitRide, get state() { return state; }, set state(s: GameState) { state = s; world.invalidateFields(); }, world, save, hud, juice, step: (n = 1) => { for (let i = 0; i < n; i++) { world.snapshot(); step(state); handleEvents(); } world.dirty = true; } };
 }
 
 // ---- PWA: offline cache (production builds only)

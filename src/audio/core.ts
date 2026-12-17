@@ -13,9 +13,11 @@ export interface AudioSettings { master: number; music: number; sfx: number; amb
   /** graphics (render/quality.ts): auto keeps the frame rate steady, best always full detail, battery 30 fps and lighter */
   graphics: 'auto' | 'best' | 'battery';
   /** show the frame-rate readout */
-  showFps: boolean }
+  showFps: boolean;
+  /** premium look (render/post.ts): soft shading, glow, colour grade, miniature blur */
+  fxAo: boolean; fxBloom: boolean; fxGrade: boolean; fxTilt: boolean }
 const KEY = 'ra.settings';
-const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360, walk: true, straight: true, graphics: 'auto', showFps: false };
+const DEFAULTS: AudioSettings = { master: 0.8, music: 0.45, sfx: 0.8, ambience: 0.5, engines: 0.6, muted: false, haptics: true, reduceMotion: false, notify: false, steerLock: 360, walk: true, straight: true, graphics: 'auto', showFps: false, fxAo: true, fxBloom: true, fxGrade: true, fxTilt: false };
 
 export const settings: AudioSettings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
