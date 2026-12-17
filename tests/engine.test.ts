@@ -70,7 +70,7 @@ describe('gears and the engine', () => {
     expect(step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }])[0]).toBeNull();
   });
   it('in L the plough pulls all day without hurting the engine; easing off in D cools it down', () => {
-    const { s, t } = setup();
+    const { s, t, f } = setup();
     step(s, [{ type: 'lowerTool', by: ME, vehicle: t.id, down: true }, { type: 'gear', by: ME, vehicle: t.id, gear: 'L' }]);
     t.pos.x -= 8;
     drive(s, t, STRAIN_BLOW * 10 + 15);                                   // longer than it takes D to blow
@@ -79,7 +79,7 @@ describe('gears and the engine', () => {
     expect(t.speed).toBeGreaterThan(2);
     // a short lug in D, then lift off: the strain fades
     step(s, [{ type: 'gear', by: ME, vehicle: t.id, gear: 'D' }]);
-    t.pos = { x: t.pos.x - 30, y: t.pos.y }; pullImplement(s, t);
+    t.pos = { x: f.rect.x + 10, y: t.pos.y }; t.speed = 0; pullImplement(s, t); // back in the field, from a standstill: D can't drag it away
     drive(s, t, 20);
     expect(t.strain).toBeGreaterThan(0);
     drive(s, t, 40, 0);

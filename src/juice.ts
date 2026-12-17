@@ -8,6 +8,7 @@ import { haptic, settings } from './audio/core';
 import { needsPower, toolWorking } from './sim/manual';
 import { sfx } from './audio/sfx';
 import { STRAIN_BLOW } from './sim/engine';
+import { shifting, specOf } from './sim/drivetrain';
 import { updateEngines, type EngineInput, type Layer } from './audio/engines';
 import { updateAmbience } from './audio/ambience';
 import { lookOf } from './render/seasonlook';
@@ -25,6 +26,8 @@ const CONFETTI = ['#F06B5A', '#F2B632', '#5BAA45', '#3E7FB8', '#E07B2A', '#FFF7E
 
 export class Juice {
   private emit = new Map<number, number>(); // per-vehicle emitter accumulators
+  /** last frame's engine load and the black-smoke burst after a hard stamp on the pedal, per machine */
+  private loadWas = new Map<number, number>(); private soot = new Map<number, number>();
   private gullT = new Map<number, number>();
   private sparkT = 0;
   private plinkQueue: { at: number; n: number }[] = [];
@@ -303,20 +306,32 @@ export class Juice {
       const moving = Math.abs(v.speed) > 0.3, pedal = v.drive ? v.drive.throttle / 100 : 0;
       const against = v.drive && moving && Math.sign(pedal) !== Math.sign(v.speed) && pedal !== 0;
       const push = v.drive ? (against ? 0 : Math.abs(pedal)) : working ? 0.7 : moving ? 0.45 : 0;
+      // the real engine of a hand-driven machine (sim/drivetrain.ts): its revs, load and gear drive the sound and the smoke
+      const en = v.drive?.eng, sp = en ? specOf(v.model) : null;
       engines.push({ id: v.id, model: v.model, size: def.length, spd: v.speed, max, push, braking: !!against, working: lowered && !drawn, drag: drawn,
         gear: v.drive?.gear, strain: Math.min(1, (v.strain ?? 0) / STRAIN_BLOW),
+        eng: en && sp ? { rpm: (en.rpm - sp.idle) / (sp.rated - sp.idle), load: en.load, gear: en.gi, range: en.range, lug: en.lug, shifting: shifting(en), old: v.model === 't_rusty', hydro: sp.hydro } : undefined,
         layer, gain: pl.gain, pan: pl.pan, running: true, mine: this.world.chase === v.id });
+      // how hard it works (0..1), how badly it lugs, and a black puff when the pedal is stamped on (the turbo still to catch up)
+      const load = en ? en.load : working ? 0.7 : moving ? 0.35 : 0.15;
+      const lug = Math.max(Math.min(1, (v.strain ?? 0) / STRAIN_BLOW), en ? Math.max(0, en.lug - 0.15) / 0.85 : 0);
+      const was = this.loadWas.get(v.id) ?? load;
+      let soot = (this.soot.get(v.id) ?? 0) * Math.exp(-dt * 1.6);
+      if (load - was > 0.35 && load > 0.7) soot = 1;
+      this.loadWas.set(v.id, load); this.soot.set(v.id, soot);
 
       // emitters (rate-limited per vehicle)
       let acc = (this.emit.get(v.id) ?? 0) + dt;
       const rate = this.reduce() ? 0.12 : 0.04;
       while (acc > rate) {
         acc -= rate;
-        // exhaust: grey puffs, bigger under load; thick and black while the engine lugs (sim/engine.ts)
-        const lug = Math.min(1, (v.strain ?? 0) / STRAIN_BLOW);
-        if (Math.random() < (lug > 0 ? 0.8 : working ? 0.5 : 0.25)) {
+        // exhaust: faint at idle, thicker and greyer as the load rises; a black cloud when it's stamped on or lugs
+        const dark = Math.max(lug, soot * 0.8);
+        if (Math.random() < (dark > 0.1 ? 0.85 : 0.18 + 0.55 * load)) {
           const ex = pose.pos.x + pose.dir.x * def.length * 0.3, ey = pose.pos.y + pose.dir.y * def.length * 0.3;
-          fx.spawn('smoke', ex, ey, v.kind === 'harvester' ? 4.3 : 2.5, { vx: -pose.dir.x * 0.5, vy: -pose.dir.y * 0.5, vz: 1 + lug, size: lug > 0 ? 0.8 + lug * 0.9 : working ? 0.7 : 0.45, ...(lug > 0 ? { c: lug > 0.5 ? '#231F1C' : '#4A4440', max: 2 + lug * 1.5 } : {}) });
+          fx.spawn('smoke', ex, ey, v.kind === 'harvester' ? 4.3 : 2.5, { vx: -pose.dir.x * 0.5, vy: -pose.dir.y * 0.5, vz: 1 + dark + load * 0.5,
+            size: 0.4 + 0.45 * load + dark * 0.9,
+            ...(dark > 0.1 ? { c: dark > 0.5 ? '#231F1C' : '#4A4440', max: 2 + dark * 1.5 } : load > 0.75 ? { c: '#6E6862' } : {}) });
         }
         if (!working) continue;
         const src = v.kind === 'harvester' ? { x: pose.pos.x - pose.dir.x * def.length * 0.5, y: pose.pos.y - pose.dir.y * def.length * 0.5 } : impl ? this.world.pose(impl).pos : pose.pos;

@@ -32,6 +32,16 @@ export interface EngineInput {
   gear?: 'D' | 'N' | 'R' | 'L';
   /** 0..1: the engine lugging a plough in D, close to blowing (sim/engine.ts) */
   strain?: number;
+  /** the real engine of a hand-driven machine (sim/drivetrain.ts); without it (hired drivers) a virtual gearbox guesses from speed */
+  eng?: SimEngine;
+}
+export interface SimEngine {
+  /** revs: 0 idle … 1 rated (a little over on the governor, under 0 when lugging below idle) */ rpm: number;
+  /** share of full torque in use 0..1 */ load: number;
+  gear: number; range: 'D' | 'L' | 'R' | 'N';
+  /** lugging 0..1 */ lug: number;
+  /** a gear change going through */ shifting: boolean;
+  /** an old crash box (clunks and grinds) / a combine's hydrostat (whines, no steps) */ old: boolean; hydro: boolean;
 }
 
 /** How an engine is built: cylinders, firing offsets (fractions of a cycle), exhaust resonances, grit, revs. */
@@ -126,6 +136,8 @@ class Voice {
   private soil: { g: GainNode; stop: () => void; kind: Layer } | null = null; private nextCrumb = 0; private nextStone = 0;
   private rpm = -0.85; private load = 0.3; private boost = 0; private gear = 0; private shiftUntil = 0; private dipFrom = 0;
   private lastT = 0; private lastPush = 0; private lastBlow = 0; private born: number; private peakSpd = 0; private nextBackfire = 0; private nextKnock = 0;
+  /** the last gear the real engine was in ("D2"), to hear it change; and the gear whine (made the first time it's needed) */
+  private lastKey = ''; private whine: OscillatorNode | null = null; private whineG: GainNode | null = null; private nextPop = 0;
   dead = false;
 
   constructor(private model: string, size: number) {
@@ -171,41 +183,62 @@ class Voice {
     const c = ctx!, t = c.currentTime, dt = clamp(t - this.lastT, 0.001, 0.1);
     this.lastT = t;
     const age = t - this.born, ch = this.ch;
-    // ---- virtual gearbox: the revs climb through each gear and drop on the change
-    const box = e.gear ?? 'D';
-    let target: number;
-    if (box === 'N' || box === 'L') {
-      // N: nothing on the wheels, the pedal revs it freely · L: one low gear, high revs at a walking pace
-      this.gear = 0;
-      target = box === 'N' ? 0.04 + 0.96 * e.push : clamp(Math.abs(e.spd) / Math.max(1, e.max * 0.7), 0, 1.1) * 0.8 + e.push * 0.2;
+    const E = e.eng;
+    const box = E ? E.range : e.gear ?? 'D';
+    let target: number, loadT: number, lug: number;
+    if (E) {
+      // ---- the real engine (sim/drivetrain.ts): its revs, its load; a clunk on every gear change
+      target = E.rpm;
+      loadT = Math.max(0.04, E.load);
+      if (E.shifting) loadT = Math.min(loadT, 0.15);                     // the drive half let go for the change
+      const key = E.range + E.gear;
+      if (this.lastKey && key !== this.lastKey && age > 1.3) this.clunk(E, e, key[0] !== this.lastKey[0]);
+      this.lastKey = key;
+      lug = clamp(Math.max(e.strain ?? 0, (E.lug - 0.15) / 0.85 * 0.75), 0, 1); // (eased: ignore its tail)
+      this.pull = 0;
+      this.gearWhine(E, e, t);
+      // over-run on the old engine: off the gas in gear at speed, it pops and burbles down the exhaust
+      if (E.old && E.load < 0.05 && E.rpm > 0.45 && Math.abs(e.spd) > 1.5 && t > this.nextPop) {
+        this.nextPop = t + 0.08 + Math.random() * 0.35;
+        if (Math.random() < 0.55) noise(this.pan, 0.035, e.gain * (e.mine ? 0.05 : 0.025) * (0.5 + Math.random()), 180 + Math.random() * 260, 1.2, 0, 'lowpass');
+      }
     } else {
-      const sf = clamp(Math.abs(e.spd) / Math.max(1, e.max), 0, 1.15), G = 5, gf = sf * G;
-      if (gf > this.gear + 0.98 && this.gear < G - 1 && e.push > 0.05) this.shift(t, 1);
-      else if (gf < this.gear - 0.2 && this.gear > 0) this.shift(t, -1);
-      const within = clamp(gf - this.gear, 0, 1.1);
-      target = this.gear === 0 ? within * 0.75 + e.push * 0.3 : 0.25 + 0.68 * within;
+      // ---- virtual gearbox (hired drivers): the revs climb through each gear and drop on the change
+      if (box === 'N' || box === 'L') {
+        // N: nothing on the wheels, the pedal revs it freely · L: one low gear, high revs at a walking pace
+        this.gear = 0;
+        target = box === 'N' ? 0.04 + 0.96 * e.push : clamp(Math.abs(e.spd) / Math.max(1, e.max * 0.7), 0, 1.1) * 0.8 + e.push * 0.2;
+      } else {
+        const sf = clamp(Math.abs(e.spd) / Math.max(1, e.max), 0, 1.15), G = 5, gf = sf * G;
+        if (gf > this.gear + 0.98 && this.gear < G - 1 && e.push > 0.05) this.shift(t, 1);
+        else if (gf < this.gear - 0.2 && this.gear > 0) this.shift(t, -1);
+        const within = clamp(gf - this.gear, 0, 1.1);
+        target = this.gear === 0 ? within * 0.75 + e.push * 0.3 : 0.25 + 0.68 * within;
+      }
+      if (e.push < 0.05) target *= 0.82;                                   // coasting: the revs sag
+      if (e.working) target = Math.max(target, 0.62);                      // PTO speed while working
+      loadT = box === 'N' ? 0.04 + 0.12 * e.push : e.working ? 0.85 : e.push > 0.05 ? 0.3 + 0.7 * e.push : 0.04;
+      // a plough dragging through soil: the engine lugs — full load, the revs sag a touch. Standing still it pulls nothing.
+      const pull = e.drag ? clamp(Math.abs(e.spd) / 1.2, 0, 1) : 0;
+      if (pull > 0) { loadT = Math.max(loadT, 0.4 + 0.2 * pull); target *= 1 - 0.04 * pull; }
+      this.pull = pull;
+      lug = clamp(e.strain ?? 0, 0, 1);
+      if (lug > 0) target = Math.min(target, 0.34 - 0.2 * lug);            // too high a gear: the revs drag right down
+      if (t < this.shiftUntil) { target = this.dipFrom * 0.72; loadT = 0.1; } // clutch in: revs fall, no load
     }
-    if (e.push < 0.05) target *= 0.82;                                   // coasting: the revs sag
-    if (e.working) target = Math.max(target, 0.62);                      // PTO speed while working
-    let loadT = box === 'N' ? 0.04 + 0.12 * e.push : e.working ? 0.85 : e.push > 0.05 ? 0.3 + 0.7 * e.push : 0.04;
-    // a plough dragging through soil: the engine lugs — full load, the revs sag a touch. Standing still it pulls nothing.
-    const pull = e.drag ? clamp(Math.abs(e.spd) / 1.2, 0, 1) : 0;
-    if (pull > 0) { loadT = Math.max(loadT, 0.4 + 0.2 * pull); target *= 1 - 0.04 * pull; }
-    this.pull = pull;
-    // lugging in too high a gear: the revs drag right down at full load, and it knocks and stumbles
-    const lug = clamp(e.strain ?? 0, 0, 1);
+    // lugging: full load, and it knocks and stumbles
     if (lug > 0) {
-      target = Math.min(target, 0.34 - 0.2 * lug); loadT = 1;
+      loadT = 1;
       if (t > this.nextKnock) {
         this.nextKnock = t + 0.1 + Math.random() * 0.3 * (1.2 - lug);
         tone(this.pan, 48 + Math.random() * 14, 0.09, 'sine', e.gain * 0.2 * (0.4 + lug), 0, 30);
         noise(this.pan, 0.06, e.gain * 0.1 * (0.4 + lug), 300 + Math.random() * 300, 1, 0, 'lowpass');
       }
     }
-    if (t < this.shiftUntil) { target = this.dipFrom * 0.72; loadT = 0.1; } // clutch in: revs fall, no load
     if (age < 0.5) { target = -0.7 + age * 0.4; loadT = 0.2; }           // cranking
     else if (age < 1.3) { target = Math.max(target, 0.32 - (age - 0.5) * 0.3); loadT = 0.5; } // catches, flares, settles
-    const up = target > this.rpm ? (box === 'N' ? 7 : 4.2) : (box === 'N' ? 3.6 : 2.8);
+    // (the real engine moves in 10 Hz steps: follow it briskly but smoothly)
+    const up = E ? (target > this.rpm ? 11 : 8) : target > this.rpm ? (box === 'N' ? 7 : 4.2) : (box === 'N' ? 3.6 : 2.8);
     this.rpm += (target - this.rpm) * (1 - Math.exp(-dt * up));
     this.load += (loadT - this.load) * (1 - Math.exp(-dt * 7));
     // turbo spools slowly up, falls quickly away
@@ -237,7 +270,8 @@ class Voice {
     // distance softens the top; the load opens it
     const near = clamp(e.gain * 1.6, 0.25, 1);
     this.lp.frequency.setTargetAtTime((650 + 1500 * this.load + 900 * clamp(this.rpm, 0, 1)) * (0.4 + 0.6 * near), t, 0.08);
-    this.body.gain.setTargetAtTime(e.mine ? 5 : 2, t, 0.3);
+    // working hard, the note deepens: more body down low
+    this.body.gain.setTargetAtTime((e.mine ? 5 : 2) + 4 * clamp(this.load, 0, 1) * clamp(1 - this.rpm, 0.3, 1), t, 0.2);
     // a lugging engine stumbles: the sound drops out in ragged little gaps
     const stumble = lug > 0 && Math.random() < 0.2 + lug * 0.35 ? 1 - lug * 0.6 : 1;
     const level = (0.5 + 0.28 * clamp(this.rpm, 0, 1) + 0.32 * this.load) * stumble;
@@ -261,6 +295,42 @@ class Voice {
     this.gear += dir;
     if (dir > 0) { this.dipFrom = this.rpm; this.shiftUntil = t + 0.22; }
     else this.rpm = Math.min(1, this.rpm + 0.18);                         // downshift: the revs jump
+  }
+
+  /** A gear change heard: an old crash box clunks steel on steel (and grinds now and then under load);
+   *  a powershift gives a soft hydraulic thunk and the hiss of its clutch packs; a range change thuds as it engages. */
+  private clunk(E: SimEngine, e: EngineInput, range: boolean) {
+    const g = e.gain * (e.mine ? 1 : 0.45);
+    if (g < 0.03 || !ctx) return;
+    if (E.hydro) { if (range) tone(this.pan, 62, 0.1, 'sine', g * 0.08, 0, 44); return; }
+    if (E.old) {
+      tone(this.pan, 92 + Math.random() * 24, 0.1, 'triangle', g * 0.1, 0, 58);
+      noise(this.pan, 0.05, g * 0.07, 1300 + Math.random() * 700, 2.2, 0.012, 'bandpass');
+      if (!range && E.load > 0.6 && Math.random() < 0.35) noise(this.pan, 0.13, g * 0.045, 2700, 5, 0, 'bandpass', 1700);
+    } else {
+      tone(this.pan, 72, 0.07, 'sine', g * 0.08, 0, 46);
+      noise(this.pan, 0.04, g * 0.035, 520, 1, 0, 'lowpass');
+      noise(this.pan, 0.15, g * 0.014, 3800, 0.8, 0.02, 'highpass');
+    }
+    if (range) tone(this.pan, 54, 0.13, 'sine', g * 0.1, 0.02, 40);
+  }
+
+  /** Gears singing: the straight-cut low range and reverse whine with road speed; a combine's hydrostat hums with load. */
+  private gearWhine(E: SimEngine, e: EngineInput, t: number) {
+    const v = Math.abs(e.spd);
+    const kind = E.hydro ? 1 : E.range === 'R' ? 2.4 : E.range === 'L' ? 1 : 0.3;
+    const amt = e.gain * (e.mine ? 1 : 0.4) * clamp(v / 2, 0, 1) * (E.hydro ? 0.5 + 0.5 * E.load : 0.4 + 0.6 * E.load);
+    if (!this.whine) {
+      if (amt < 0.02) return;
+      const c = ctx!;
+      this.whine = c.createOscillator(); this.whine.type = 'triangle'; this.whine.frequency.value = 300;
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8;
+      this.whineG = c.createGain(); this.whineG.gain.value = 0;
+      this.whine.connect(f); f.connect(this.whineG); this.whineG.connect(this.pan); this.whine.start(t);
+    }
+    const freq = E.hydro ? 420 + 90 * v + 260 * E.load : (E.range === 'R' ? 260 : 170) + v * (E.range === 'R' ? 230 : E.range === 'L' ? 150 : 60);
+    this.whine.frequency.setTargetAtTime(freq, t, 0.08);
+    this.whineG!.gain.setTargetAtTime(amt * 0.012 * kind, t, 0.12);
   }
 
   private blowOff(gain: number) {
@@ -347,10 +417,10 @@ class Voice {
     // run-down: the revs fall away and the last few strokes thud out
     for (const s of this.src) { s.playbackRate.cancelScheduledValues(t); s.playbackRate.setValueAtTime(s.playbackRate.value, t); s.playbackRate.linearRampToValueAtTime(0.1, t + 0.8); }
     this.vol.gain.setTargetAtTime(0.0001, t + 0.25, 0.22);
-    this.whistleG?.gain.setTargetAtTime(0, t, 0.3);
+    this.whistleG?.gain.setTargetAtTime(0, t, 0.3); this.whineG?.gain.setTargetAtTime(0, t, 0.1);
     this.stopLayer(); this.soil?.stop(); this.soil = null;
     setTimeout(() => {
-      try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.pan.disconnect(); this.toolPan.disconnect(); } catch { /* ok */ }
+      try { for (const s of this.src) s.stop(); this.sub.stop(); this.whistle?.stop(); this.whistleN?.stop(); this.whine?.stop(); this.pan.disconnect(); this.toolPan.disconnect(); } catch { /* ok */ }
     }, 1500);
   }
 }

@@ -18,8 +18,9 @@ const KG_PER_L = 0.75;
 const ENGINE_BRAKE = 0.8;
 /** Below this share of road speed the gearbox gives no more pull (stops "rocket" starts). */
 export const LOW_GEAR = 0.35;
-/** Draft of a lowered tool: this share of its rated hp at work speed. */
-const DRAFT_SHARE = 0.35;
+/** Draft of a lowered tool: this share of its rated hp at work speed (the drivetrain, sim/drivetrain.ts,
+ *  gives a plough or cultivator in the field range all the pull it needs; in the road range it lugs). */
+const DRAFT_SHARE: Partial<Record<string, number>> = { plough: 0.6, cultivator: 0.5, mower: 0.12, spreader: 0.1 };
 
 export interface Surface {
   /** rolling-resistance coefficient */ crr: number;
@@ -71,7 +72,7 @@ export function massOf(v: Vehicle): number {
 export function draftOf(t: Vehicle): number {
   const d = MACHINES[t.model];
   if (!t.lowered || !d.hpNeeded || !d.workSpeed) return 0;
-  return DRAFT_SHARE * d.hpNeeded * 746 * ETA / d.workSpeed;
+  return (DRAFT_SHARE[d.tool ?? ''] ?? 0.3) * d.hpNeeded * 746 * ETA / d.workSpeed;
 }
 
 export interface Rig {

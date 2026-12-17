@@ -174,12 +174,14 @@ describe('lockstep co-op (§18.1)', () => {
     attach(s, t, pl);
     expect(apply(s, { type: 'enterDrive', by: FRIEND, vehicle: t.id })).toBeNull();
     pl.lowered = true;
+    expect(apply(s, { type: 'gear', by: FRIEND, vehicle: t.id, gear: 'L' })).toBeNull(); // ploughing: the low range
     const sent: Command[] = [];
     const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
-    pred.setInput(0, 60);
+    pred.setGear('L');
+    pred.setInput(0, 100);
     const ploughed = (f: { cells?: number[] }) => (f.cells ?? []).filter(c => (c & 3) === 2).length;
     let ahead = 0;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) { // (a plough takes a few seconds to get going)
       pred.update(s, 100);
       // the farm hears about each move five steps late
       step(s, sent.length > 5 ? [sent.shift()!] : []);

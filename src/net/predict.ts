@@ -12,6 +12,7 @@ import type { CropId } from '../data/crops';
 import { MACHINES, type OpKind } from '../data/machines';
 import { inRect } from '../data/map';
 import { flingDir, whoBreaks } from '../sim/wreck';
+import { engToPose, type Eng } from '../sim/drivetrain';
 
 interface Pt { x: number; y: number; dx: number; dy: number; sp: number }
 interface Rec { vid: number; car: Pt; slip: number; steerA: number; imp?: Pt & { id: number } }
@@ -25,6 +26,8 @@ export class Predictor {
   private input = { steer: 0, throttle: 0 };
   /** the gear you picked, used at once (the shared farm gets it as a command) */
   private gear: Gear | null = null;
+  /** our engine (revs, gear, load…): it runs here with the machine; the farm gets it in each pose */
+  private eng: Eng | undefined;
   /** tool switches you pressed, shown (and felt) at once until the shared farm agrees */
   private flags = new Map<number, { lowered?: boolean; on?: boolean; until: number }>();
   private cache: { s: GameState; tick: number; n: number; view: GameState } | null = null;
@@ -72,16 +75,18 @@ export class Predictor {
     const v = s.vehicles.find(x => x.drive?.by === this.me);
     if (!v) { this.rec = this.prev = null; this.stopped = false; return; }
     if (this.stopped || this.now() < this.heldUntil) return;
-    if (!this.rec || this.rec.vid !== v.id) this.rec = recOf(v, s.vehicles.find(x => x.id === v.implement), 0, 0);
+    if (!this.rec || this.rec.vid !== v.id) { this.rec = recOf(v, s.vehicles.find(x => x.id === v.implement), 0, 0); this.eng = v.drive?.eng && { ...v.drive.eng }; }
     const { car, impl, view } = this.build(s, v);
     this.prev = this.rec;
     const bump = moveDriven(view, car, POSE_DT);
     const struck = lastStruck;
+    this.eng = car.drive?.eng;
     this.rec = recOf(car, impl, car.slip ?? 0, car.steerA ?? 0);
     this.paintAhead(view, car);
     this.n++;
     const p = [car.pos.x, car.pos.y, car.dir.x, car.dir.y, car.speed, car.slip ?? 0, car.steerA ?? 0, this.input.steer, this.input.throttle, bump];
     p.push(...(impl ? [impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y] : [0, 0, 0, 0]), struck ?? -1);
+    if (this.eng) p.push(...engToPose(this.eng));
     this.send({ type: 'pose', by: this.me, vehicle: v.id, p });
     // the same rule every copy applies to this pose (sim/wreck.ts): show the crash now, not after the round trip
     const other = struck !== null ? view.vehicles.find(x => x.id === struck) : undefined;
@@ -133,7 +138,7 @@ export class Predictor {
   private build(s: GameState, v: Vehicle) {
     const r = this.rec!;
     const car: Vehicle = { ...v, pos: { x: r.car.x, y: r.car.y }, dir: { x: r.car.dx, y: r.car.dy }, speed: r.car.sp, slip: r.slip, steerA: r.steerA,
-      drive: { ...v.drive!, steer: this.input.steer, throttle: this.input.throttle, gear: this.gear ?? v.drive!.gear } };
+      drive: { ...v.drive!, steer: this.input.steer, throttle: this.input.throttle, gear: this.gear ?? v.drive!.gear, eng: this.eng } };
     const src = s.vehicles.find(x => x.id === v.implement);
     const impl: Vehicle | undefined = src && { ...src, ...(r.imp?.id === src.id ? { pos: { x: r.imp.x, y: r.imp.y }, dir: { x: r.imp.dx, y: r.imp.dy }, speed: r.car.sp } : {}) };
     for (const m of [car, impl]) {
