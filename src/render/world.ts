@@ -7,6 +7,8 @@ import {
   BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
   Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
+import { QualityLadder, LADDER, targetMs, type GraphicsMode } from './quality';
+import { settings } from '../audio/core';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { POIS, type Rect } from '../data/map';
 import { CROPS } from '../data/crops';
@@ -192,14 +194,16 @@ export class WorldRenderer {
   private fieldFrame = new Group();
   private t0 = performance.now();
   private lastFrame = performance.now();
-  // adaptive resolution (§2: hold 60 fps on phones)
+  // graphics quality ladder (quality.ts; §2: hold 60 fps on phones): grass, shadows, then resolution
   private maxPr: number;
   pr: number;
-  private slow = 0; private fast = 0; private ema = 16.7;
+  readonly quality: QualityLadder;
+  /** the last rAF drew nothing (idle), so the next frame time says nothing about speed */
+  private gap = true;
   /** frames per second over the last second */
   fps = 60;
   /** last frame's draw calls and triangles (debug) */
-  get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles, pr: this.pr, fps: this.fps }; }
+  get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles, pr: this.pr, fps: this.fps, level: this.quality.level, mode: this.quality.mode }; }
   private fpsN = 0; private fpsT = performance.now();
   private testFrame = 0;
 
@@ -212,13 +216,17 @@ export class WorldRenderer {
     r.shadowMap.type = PCFShadowMap;
     setMaxAniso(Math.min(8, r.capabilities.getMaxAnisotropy()));
     this.maxPr = TEST_MODE ? 0.25 : Math.min(window.devicePixelRatio || 1, 2);
-    this.pr = this.maxPr;
+    let start = LADDER.length - 1;
+    try { const v = Number(localStorage.getItem('ra.gfxLevel')); if (localStorage.getItem('ra.gfxLevel') !== null && Number.isFinite(v)) start = Math.min(LADDER.length - 1, v + 1); } catch { /* private mode */ }
+    this.quality = new QualityLadder(settings.graphics, start);
+    this.pr = this.prFor();
     if (!TEST_MODE) {
       const pmrem = new PMREMGenerator(r);
       this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       pmrem.dispose();
     }
     this.sky = new Sky(this.scene, mobile);
+    this.sky.setShadowSize(this.quality.step.shadow[mobile ? 0 : 1]);
     this.terrain = new Terrain(this.scene);
     this.fields = new Fields3D(this.scene);
     this.props = new Props3D(this.scene, mobile);
@@ -351,14 +359,27 @@ export class WorldRenderer {
     return null;
   }
 
+  /** the pixel ratio for the current step (never below 0.75 of a CSS pixel) */
+  private prFor() { return TEST_MODE ? this.maxPr : Math.max(Math.min(this.maxPr, 0.75), this.maxPr * this.quality.step.res); }
+  private applyQuality() {
+    const pr = this.prFor();
+    if (Math.abs(pr - this.pr) > 0.01) { this.pr = pr; this.resize(); }
+    this.sky.setShadowSize(this.quality.step.shadow[mobile ? 0 : 1]);
+    try { localStorage.setItem('ra.gfxLevel', String(this.quality.level)); } catch { /* private mode */ }
+    this.dirty = true;
+  }
   private adapt(frameMs: number) {
     if (TEST_MODE) return;
-    if (frameMs > 200) return; // tab switch etc.
-    this.ema = this.ema * 0.9 + frameMs * 0.1;
-    if (this.ema > 19.5) { this.slow += frameMs; this.fast = 0; } else if (this.ema < 15) { this.fast += frameMs; this.slow = 0; } else { this.slow = 0; this.fast = 0; }
-    const minPr = mobile ? 0.8 : 1;
-    if (this.slow > 1200 && this.pr > minPr) { this.pr = Math.max(minPr, this.pr * 0.85); this.slow = 0; this.resize(); }
-    else if (this.fast > 5000 && this.pr < this.maxPr) { this.pr = Math.min(this.maxPr, this.pr + 0.1); this.fast = 0; this.resize(); }
+    const mode = settings.graphics as GraphicsMode;
+    if (mode !== this.quality.mode) { this.quality.setMode(mode); if (this.quality.changed) this.applyQuality(); }
+    if (this.gap) { this.gap = false; return; }
+    if (this.quality.frame(frameMs)) this.applyQuality();
+  }
+  /** Call once per animation frame: draws when something changed (and, in battery saver, at most 30 times a second). */
+  frame(now: number) {
+    if (!this.dirty) { this.gap = true; return; }
+    if (!TEST_MODE && now - this.lastFrame < targetMs(this.quality.mode) - 4) return;
+    this.render();
   }
 
   render() {
@@ -397,8 +418,8 @@ export class WorldRenderer {
     if (this.chase !== null) {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner
       const p = cam.three.position, fx = cam.x - p.x, fy = cam.y - p.z, n = Math.hypot(fx, fy) || 1;
-      this.props.update(t, dt, day.night, cam.dist, cam.x + fx / n * 34, cam.y + fy / n * 34, 0.72);
-    } else this.props.update(t, dt, day.night, TEST_MODE ? 9999 : cam.dist, cam.x, cam.y);
+      this.props.update(t, dt, day.night, cam.dist, cam.x + fx / n * 34, cam.y + fy / n * 34, 0.72 * this.quality.step.grass);
+    } else this.props.update(t, dt, day.night, TEST_MODE ? 9999 : cam.dist, cam.x, cam.y, this.quality.step.grass);
     this.fields.setTime(t, Math.min(420, cam.dist * 1.6 + 80));
     // low chase camera looks across the crop: fewer shell layers, far less overdraw
     this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);

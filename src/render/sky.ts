@@ -97,6 +97,13 @@ export class Sky {
     scene.add(this.dome);
   }
 
+  /** Sun shadow detail (quality ladder): a new size frees the old map; no shader rebuild. */
+  setShadowSize(n: number) {
+    const sh = this.sun.shadow;
+    if (sh.mapSize.x === n) return;
+    sh.mapSize.set(n, n);
+    if (sh.map) { sh.map.dispose(); (sh as { map: unknown }).map = null; }
+  }
   /** Update for the clock; place the shadow box around the view target. */
   update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number }) {
     const s = this.state = dayState(minute);
