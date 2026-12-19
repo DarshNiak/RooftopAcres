@@ -7,6 +7,7 @@ import { Color, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, type Scen
 import { ATMOS_U, CLOUD_SCALE } from './atmos';
 
 /** Layer heights above the ground (m) and how close the camera must come before each shows. */
+const STORM_LIT = new Color('#565D66'), STORM_SHADE = new Color('#2C3238');
 const LAYERS = [{ h: 250, from: 0.56, to: 0.36, a: 0.62 }, { h: 330, from: 0.46, to: 0.32, a: 0.4 }];
 
 /** How much of a layer shows (0..1) for the camera's zoom and height above the ground. */
@@ -66,13 +67,14 @@ export class Clouds3D {
 
   /**
    * zoom/camPos/target from the orbit camera (`on` false in the chase view or the lightest quality step);
-   * sunDir toward the sun; night 0..1; overcast 0..1; fog colour for the shaded side. Returns true while showing.
+   * sunDir toward the sun; night 0..1; overcast 0..1; fog colour for the shaded side; rain 0..1 (dark storm cloud,
+   * thicker). Returns true while showing.
    */
   update(t: number, on: boolean, zoom: number, camPos: Vector3, tx: number, tz: number, sunDir: Vector3,
-    night: number, overcast: number, fogCol: Color): boolean {
-    // white tops by day, grey under a dull sky, dim blue-grey at night
-    this.lit.setRGB(1, 0.98, 0.95).lerp(fogCol, 0.25 + 0.4 * overcast).multiplyScalar(1 - 0.8 * night);
-    this.shade.copy(fogCol).multiplyScalar(0.8 * (1 - 0.6 * night));
+    night: number, overcast: number, fogCol: Color, rain = 0): boolean {
+    // white tops by day, grey under a dull sky, storm-dark in rain, dim blue-grey at night
+    this.lit.setRGB(1, 0.98, 0.95).lerp(fogCol, 0.25 + 0.4 * overcast).lerp(STORM_LIT, 0.8 * rain).multiplyScalar(1 - 0.8 * night);
+    this.shade.copy(fogCol).multiplyScalar(0.8).lerp(STORM_SHADE, 0.8 * rain).multiplyScalar(1 - 0.6 * night);
     let any = false;
     this.layers.forEach((m, i) => {
       const f = on ? cloudFade(zoom, camPos.y, i) : 0;
@@ -89,7 +91,7 @@ export class Clouds3D {
       u.uShift.value.set(-sunDir.x / sy * L.h, -sunDir.z / sy * L.h);
       u.uDrift.value.set(-0.8 * t * (2 + i) / 900, -0.6 * t * (2 + i) / 900);
       u.uDrift.value.set(u.uDrift.value.x % 1, u.uDrift.value.y % 1);
-      u.uAmt.value = f * L.a * (1 - 0.5 * night);
+      u.uAmt.value = Math.min(0.95, f * L.a * (1 + 0.45 * rain) * (1 - 0.5 * night));
       u.uLit.value.copy(this.lit); u.uShade.value.copy(this.shade);
     });
     return any;

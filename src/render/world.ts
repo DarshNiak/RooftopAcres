@@ -443,7 +443,7 @@ export class WorldRenderer {
     this.weather.update(t, look.rain, look.snowfall, cam.x, cam.y, this.chase !== null ? 60 : cam.dist, this.renderer.getPixelRatio());
     // zoomed right out: a thin cloud layer drifts below the camera (keeps drawing while it shows)
     if (this.clouds.update(t, !TEST_MODE && this.chase === null && this.quality.level > 0, cam.zoom, cam.three.position, cam.x, cam.y,
-      day.sunDir, day.night, look.overcast, this.sky.fog.color)) this.dirty = true;
+      day.sunDir, day.night, look.overcast, this.sky.fog.color, look.rain)) this.dirty = true;
     this.terrain.update(t, day, look.rain);
     if (this.chase !== null) {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner

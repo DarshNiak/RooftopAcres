@@ -872,6 +872,8 @@ Replaces the anonymous device profile below as the identity:
 - Join check (M8): the host only admits a peer whose username is owner/member; the first time a member joins, the host stores their PIN hash and requires it on later joins (trust on first use).
 - `GameState.owner` + `GameState.members` (usernames); `FarmerId` = username (lower case).
 
+> **Storm clouds (v0.63.0), M14 visual pass.** Cloud amount and darkness come from the weather's rain strength. The sky dome gets weather clouds (none when clear, broken grey in drizzle, a full dark lid in heavy rain); rain also dims the sun and greys the sky, fog and grade. The zoomed-out cloud layer turns storm grey and thicker, and ground cloud-cover scales with rain. Render-only: the sim and saves are unchanged.
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).

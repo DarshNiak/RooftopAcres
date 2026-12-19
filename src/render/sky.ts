@@ -2,6 +2,7 @@
 import {
   BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3, type Scene,
 } from 'three';
+import { ATMOS_U } from './atmos';
 import { SUNRISE, SUNSET, sunElevation } from '../data/daylight';
 
 interface Look { sun: string; sunI: number; sky: string; gnd: string; hemiI: number; top: string; hor: string; fog: string; exp: number }
@@ -56,6 +57,7 @@ void main() {
 }`;
 const skyFrag = /* glsl */`
 uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform float uNight;
+uniform sampler2D uCloudMap; uniform vec2 uCloudOff; uniform float uCloudCov, uStorm, uSkyCloud;
 varying vec3 vDir;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
@@ -64,6 +66,17 @@ void main() {
   vec3 col = mix(uHor, uTop, pow(h, 0.55));
   float s = max(dot(d, uSunDir), 0.0);
   col += uSunCol * (pow(s, 600.0) * 3.0 + pow(s, 18.0) * 0.35) * (1.0 - uNight * 0.85);
+  // weather clouds (v0.63): the same drifting puff tile as the cloud shadows, spread over the sky; more of them
+  // the harder it rains, and darker: light grey in drizzle, near-black storm cloud in a downpour
+  if (uSkyCloud > 0.003 && d.y > 0.0) {
+    vec2 p = d.xz / (d.y + 0.12) * 0.55 + uCloudOff * 3.0;
+    float v = texture2D(uCloudMap, p).r * 1.1 + texture2D(uCloudMap, p * 2.3 + 0.41).r * 0.6;
+    float lo = 1.15 - uCloudCov * 0.95;
+    float c = smoothstep(lo, lo + 0.45, v) * smoothstep(0.0, 0.12, d.y) * uSkyCloud;
+    vec3 lit = mix(vec3(0.80, 0.82, 0.85), vec3(0.17, 0.19, 0.22), uStorm), dark = lit * (0.72 - 0.2 * uStorm);
+    vec3 cc = mix(lit, dark, smoothstep(0.4, 1.4, v)) * (1.0 - 0.85 * uNight);
+    col = mix(col, cc, clamp(c, 0.0, 0.97));
+  }
   // stars at night
   vec3 q = floor(d * 380.0);
   float st = step(0.9965, hash(q)) * smoothstep(0.05, 0.4, h) * uNight;
@@ -90,7 +103,8 @@ export class Sky {
     scene.fog = this.fog;
     this.dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
       vertexShader: skyVert, fragmentShader: skyFrag, side: BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: { uTop: { value: new Color() }, uHor: { value: new Color() }, uSunCol: { value: new Color() }, uSunDir: { value: new Vector3() }, uNight: { value: 0 } },
+      uniforms: { uTop: { value: new Color() }, uHor: { value: new Color() }, uSunCol: { value: new Color() }, uSunDir: { value: new Vector3() }, uNight: { value: 0 },
+        uCloudMap: ATMOS_U.uCloudMap, uCloudOff: ATMOS_U.uCloudOff, uCloudCov: ATMOS_U.uCloudCov, uStorm: ATMOS_U.uStorm, uSkyCloud: ATMOS_U.uSkyCloud },
     }));
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
@@ -105,7 +119,7 @@ export class Sky {
     if (sh.map) { sh.map.dispose(); (sh as { map: unknown }).map = null; }
   }
   /** Update for the clock; place the shadow box around the view target. */
-  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number }, nightLift = 0) {
+  update(minute: number, tx: number, ty: number, camPos: Vector3, viewRadius: number, look?: { overcast: number; fog: number; snow: number; rain?: number }, nightLift = 0) {
     const s = this.state = dayState(minute);
     // Settings → Night darkness (§26): lighter nights lift the light and drop the blue tint; `night` itself stays,
     // so lamps, headlights, windows and the night music still come on
@@ -127,6 +141,15 @@ export class Sky {
       s.gnd.lerp(ca.set('#E8EEF5').multiplyScalar(dim), 0.55 * look.snow);
       // a dull, cooler picture under a grey sky
       s.grade.lerp(ca.set('#8E99A8'), 0.5 * o);
+      // rain: storm clouds close in, darker the harder it rains
+      const r = Math.min(1, Math.max(0, look.rain ?? 0));
+      if (r > 0) {
+        s.sunI *= 1 - 0.3 * r;
+        s.top.lerp(ca.set('#454D57').multiplyScalar(dim), 0.65 * r);
+        s.hor.lerp(cb.set('#747C86').multiplyScalar(dim), 0.5 * r);
+        s.fog.lerp(cb, 0.4 * r);
+        s.grade.lerp(ca.set('#7C8592'), 0.3 * r);
+      }
     }
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI;
     this.hemi.color.copy(s.sky); this.hemi.groundColor.copy(s.gnd); this.hemi.intensity = s.hemiI;
