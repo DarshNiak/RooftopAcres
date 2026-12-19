@@ -897,8 +897,10 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       world.xr.setLabel(v ? machineName(state, v) : null, v ? { x: v.pos.x, y: v.pos.y, z: 4 } : undefined);
       return;
     }
+    const before = world.selectedField;
     tapAt(x, y);
-    const f = world.selectedField != null ? state.fields.find(f => f.num === world.selectedField) : null;
+    // a pen, plant or silo opens its own panel (step 2 in the headset): no stale field card then
+    const f = world.selectedField != null && (world.selectedField !== before || world.fieldAt(x, y) === before) ? state.fields.find(f => f.num === world.selectedField) : null;
     world.xr.setLabel(f ? `Field ${f.num}${f.owned ? '' : ' · for sale'}` : null, f ? { x: f.rect.x + f.rect.w / 2, y: f.rect.y + f.rect.h / 2, z: 2 } : undefined);
   };
   world.onXr = on => {
@@ -1137,6 +1139,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   };
   window.addEventListener('pagehide', handOver);
   document.addEventListener('visibilitychange', () => {
+    // in the headset the page may count as hidden, but the farm runs on (and the player is right here)
+    if (world.xr.on) return;
     last = performance.now(); acc = 0;
     if (document.hidden) {
       hiddenAt = Date.now();

@@ -114,5 +114,16 @@ export function edgePlanes(st: TableState): [number, number, number][] {
   return out;
 }
 
+/** Which headset view to offer, from the browser and what it says it can do.
+ *  Android phones' Chrome also says yes to immersive-ar (handheld AR), but this mode is for headsets:
+ *  Android counts only when it is a headset's browser (Quest, Pico). */
+export function headsetKind(ua: string, arOk: boolean, vrOk: boolean): 'immersive-ar' | 'immersive-vr' | null {
+  const headset = /OculusBrowser|Quest|Pico/i.test(ua);
+  if (/Android/i.test(ua) && !headset) return null;
+  if (/iPhone|iPad/i.test(ua)) return null;
+  if (arOk && headset) return 'immersive-ar';
+  return vrOk ? 'immersive-vr' : null;
+}
+
 /** Heading (yaw about up) of a view direction in the room: 0 = looking down −z. */
 export function yawOf(fx: number, fz: number): number { return Math.atan2(-fx, -fz); }

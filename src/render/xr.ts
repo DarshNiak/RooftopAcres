@@ -11,7 +11,7 @@ import {
   type Texture, type WebGLRenderer, CircleGeometry,
 } from 'three';
 import {
-  clampState, edgePlanes, grab, HALF, pinch, placeFor, S_START, sticks, yawOf, realToWorld, type TableState, type V3,
+  clampState, edgePlanes, grab, HALF, headsetKind, pinch, placeFor, S_START, sticks, yawOf, realToWorld, type TableState, type V3,
 } from './xrtable';
 
 export type XRKind = 'immersive-ar' | 'immersive-vr';
@@ -146,9 +146,8 @@ export class XRMode {
   static async supported(): Promise<XRKind | null> {
     const xr = (navigator as Navigator & { xr?: XRSystem }).xr;
     if (!xr) return null;
-    try { if (await xr.isSessionSupported('immersive-ar')) return 'immersive-ar'; } catch { /* no */ }
-    try { if (await xr.isSessionSupported('immersive-vr')) return 'immersive-vr'; } catch { /* no */ }
-    return null;
+    const ok = async (m: XRSessionMode) => { try { return await xr.isSessionSupported(m); } catch { return false; } };
+    return headsetKind(navigator.userAgent, await ok('immersive-ar'), await ok('immersive-vr'));
   }
 
   /** Enter the headset. Call straight from the button's click (the browser wants the tap). */
@@ -257,6 +256,8 @@ export class XRMode {
       if (b && !h.b) { this.stop(); }
       h.a = a; h.b = b;
     }
+    // B/Y may have ended the session right here (some browsers fire 'end' at once): nothing more to place
+    if (!this.on) return null;
     st = sticks(st, left, right, this.headYaw, dt);
     // hands holding the farm
     const held = this.hands.filter(h => (h.sel || h.sqz) && h.src);
