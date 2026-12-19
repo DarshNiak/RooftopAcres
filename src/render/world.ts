@@ -5,7 +5,7 @@ import { viewHeight } from '../viewport';
 import { isParcel, TEAM_NAME } from '../sim/team';
 import {
   BoxGeometry, Color, CustomBlending, DstColorFactor, Group, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, ZeroFactor, NeutralToneMapping, PCFShadowMap, PMREMGenerator,
-  Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+  Raycaster, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import { QualityLadder, LADDER, targetMs, type GraphicsMode } from './quality';
 import { settings } from '../audio/core';
@@ -42,6 +42,8 @@ import { HALOS, ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { crewOf, farmerCrew } from './crew';
 import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
+import { XRMode } from './xr';
+import { HALF } from './xrtable';
 import { TEST_MODE, TICK_MS } from '../config';
 
 /** one sim tick in seconds */
@@ -227,6 +229,14 @@ export class WorldRenderer {
   get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles, pr: this.pr, fps: this.fps, level: this.quality.level, mode: this.quality.mode }; }
   private fpsN = 0; private fpsT = performance.now();
   private testFrame = 0;
+  /** headset mode (xr.ts): the farm as a model on your table */
+  readonly xr: XRMode;
+  /** a tap in the headset (a machine, else the map point) */
+  onXrTap: ((vehicle: number | null, x: number, y: number) => void) | null = null;
+  /** the headset view began / ended */
+  onXr: ((on: boolean) => void) | null = null;
+  private eye = new Vector3();
+  private rc = new Raycaster();
 
   constructor(readonly canvas: HTMLCanvasElement, private state: () => GameState) {
     this.renderer = new WebGLRenderer({ canvas, antialias: !TEST_MODE, powerPreference: 'high-performance', stencil: false });
@@ -268,6 +278,18 @@ export class WorldRenderer {
     this.grade.frustumCulled = false; this.grade.renderOrder = 100;
     this.scene.add(this.grade);
 
+    r.xr.enabled = true;
+    this.xr = new XRMode(r, this.scene, this.cam.three, {
+      vehicleOnRay: (o, d) => this.vehicleOnRay(o, d),
+      tap: (v, x, y) => this.onXrTap?.(v, x, y),
+      changed: on => {
+        if (on) this.sky.setShadowSize(1024);
+        else { this.cam.xrDist = null; this.sky.domeShown = true; setTimeout(() => { this.applyQuality(); this.resize(); }, 0); }
+        this.dirty = true;
+        this.onXr?.(on);
+      },
+    });
+
     this.overlay = document.createElement('canvas');
     this.overlay.className = 'world-overlay';
     canvas.after(this.overlay);
@@ -276,6 +298,7 @@ export class WorldRenderer {
   }
 
   resize() {
+    if (this.renderer.xr.isPresenting) return; // the headset sets its own size (done again when it ends)
     const W = window.innerWidth, H = viewHeight();
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pr);
@@ -374,6 +397,21 @@ export class WorldRenderer {
     }
     return best;
   }
+  /** The machine a world ray hits first (headset taps). */
+  vehicleOnRay(o: Vector3, d: Vector3): { id: number; dist: number } | null {
+    this.rc.set(o, d); this.rc.camera = this.cam.three; // (machines carry sprites)
+    const s = this.state(), c = new Vector3();
+    let best: { id: number; dist: number } | null = null;
+    for (const v of s.vehicles) {
+      const obj = this.vobjs.get(v.id), p = this.pose(v).pos;
+      if (!obj) continue;
+      const r = MACHINES[v.model].length * 0.75 + 1;
+      if (this.rc.ray.distanceSqToPoint(c.set(p.x, 1.5, p.y)) > r * r) continue;
+      const h = this.rc.intersectObject(obj.root, true)[0];
+      if (h && (!best || h.distance < best.dist)) best = { id: v.id, dist: h.distance };
+    }
+    return best;
+  }
   fieldAt(x: number, y: number): number | null {
     for (const f of this.state().fields) {
       const r = f.rect;
@@ -400,6 +438,8 @@ export class WorldRenderer {
   }
   /** Call once per animation frame: draws when something changed (and, in battery saver, at most 30 times a second). */
   frame(now: number) {
+    // the headset wants a picture every frame it asks for (a skipped one flickers)
+    if (this.xr.on) { this.render(); return; }
     if (!this.dirty) { this.gap = true; return; }
     if (!TEST_MODE && now - this.lastFrame < targetMs(this.quality.mode) - 4) return;
     this.render();
@@ -409,17 +449,20 @@ export class WorldRenderer {
     const now = performance.now();
     const frameMs = now - this.lastFrame, dt = Math.min(0.1, frameMs / 1000);
     this.lastFrame = now;
-    this.adapt(frameMs);
+    if (!this.xr.on) this.adapt(frameMs);
     this.fpsN++;
     if (now - this.fpsT > 1000) { this.fps = Math.round(this.fpsN * 1000 / (now - this.fpsT)); this.fpsN = 0; this.fpsT = now; }
     this.dirty = false;
     const t = (now - this.t0) / 1000;
     const s = this.state();
     const cam = this.cam;
-    cam.update(dt);
-    cam.sync();
+    // headset: the table says where the farm is; the headset places the camera itself
+    const xs = this.xr.on ? this.xr.update(dt) : null;
+    if (xs) { cam.x = xs.cx; cam.y = xs.cy; cam.xrDist = HALF * 2 * xs.s; }
+    else { cam.update(dt); cam.sync(); }
+    const eye = xs ? cam.three.getWorldPosition(this.eye) : cam.three.position;
     // test mode: the camera stays live (taps and screen positions work), the picture updates ≤ 2 × a second
-    if (TEST_MODE) {
+    if (TEST_MODE && !xs) {
       if (now - this.testFrame < 500) { this.dirty = true; return; }
       this.testFrame = now;
     }
@@ -427,32 +470,36 @@ export class WorldRenderer {
     // sky, light, fog
     const look = { ...lookOf(s.farmId, s.clock.day, s.clock.minute), ...this.lookOverride };
     applyLook(look);
-    this.sky.update(s.clock.minute, cam.x, cam.y, cam.three.position, this.chase !== null ? 70 : cam.dist * 0.9, look, 1 - settings.nightDark);
+    this.sky.update(s.clock.minute, cam.x, cam.y, eye, this.chase !== null ? 70 : cam.dist * 0.9, look, 1 - settings.nightDark);
     const day = this.sky.state;
+    // passthrough: your room is the sky
+    this.sky.domeShown = !(xs && this.xr.mr);
     // cloud shadows, wind, puddles (atmos.ts); the lightest steps drop cloud shadows, the two lightest the lamp halos
     applyAtmos(atmosOf(look, day.night), t, this.sky.fog.color, this.quality.level > 0);
-    HALOS.on = this.quality.level >= 2;
+    HALOS.on = !xs && this.quality.level >= 2;
     this.renderer.toneMappingExposure = day.exposure;
-    (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = day.grade.r < 0.995 || day.grade.b < 0.995;
+    (this.grade.material as ShaderMaterial).uniforms.uCol.value.copy(day.grade).convertLinearToSRGB(); this.grade.visible = !xs && (day.grade.r < 0.995 || day.grade.b < 0.995);
     this.scene.environmentIntensity = 0.7 * (1 - day.night * 0.85);
     if (this.chase !== null) { this.sky.fog.near = 120; this.sky.fog.far = CHASE_FAR - 20; }
     else { this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700; }
     // weather (M14): fog closes in; rain and snow shorten the view a little
     { const k = 1 - 0.8 * look.fog - 0.25 * Math.max(look.rain, look.snowfall); this.sky.fog.near *= Math.max(0.12, k * k); this.sky.fog.far *= Math.max(0.25, k); }
+    // headset: depth is in room metres there, and a model on a table has no haze
+    if (xs) { this.sky.fog.near = 1e6; this.sky.fog.far = 2e6; }
     this.rainShown = wetStep(this.rainShown, look.rain, dt);
     this.weather.update(t, look.rain, look.snowfall, cam.x, cam.y, this.chase !== null ? 60 : cam.dist, this.renderer.getPixelRatio());
     // zoomed right out: a thin cloud layer drifts below the camera (keeps drawing while it shows)
-    if (this.clouds.update(t, !TEST_MODE && this.chase === null && this.quality.level > 0, cam.zoom, cam.three.position, cam.x, cam.y,
+    if (this.clouds.update(t, !TEST_MODE && !xs && this.chase === null && this.quality.level > 0, cam.zoom, eye, cam.x, cam.y,
       day.sunDir, day.night, look.overcast, this.sky.fog.color, look.rain)) this.dirty = true;
     this.terrain.update(t, day, look.rain);
     if (this.chase !== null) {
       // grass patch centred ahead of the driver (the half behind the camera is wasted), slightly thinner
       const p = cam.three.position, fx = cam.x - p.x, fy = cam.y - p.z, n = Math.hypot(fx, fy) || 1;
       this.props.update(t, dt, day.night, cam.dist, cam.x + fx / n * 34, cam.y + fy / n * 34, 0.72 * this.quality.step.grass);
-    } else this.props.update(t, dt, day.night, TEST_MODE ? 9999 : cam.dist, cam.x, cam.y, this.quality.step.grass);
+    } else this.props.update(t, dt, day.night, TEST_MODE ? 9999 : cam.dist, cam.x, cam.y, xs ? 0.3 : this.quality.step.grass);
     this.fields.setTime(t, Math.min(420, cam.dist * 1.6 + 80));
     // low chase camera looks across the crop: fewer shell layers, far less overdraw
-    this.fields.setLayers(TEST_MODE ? 0 : this.chase !== null ? 9 : 14);
+    this.fields.setLayers(TEST_MODE ? 0 : xs ? 8 : this.chase !== null ? 9 : 14);
     for (const f of s.fields) this.fields.sync(fieldView(s, f));
     this.keep.sync(s, Date.now());
     this.house.sync(s);
@@ -493,7 +540,7 @@ export class WorldRenderer {
       const aim = into ? { ...this.pose(into).pos, z: 1.8 } : SILO_TOP;
       o.crew(crewOf(s, v), v.rider ? farmerCrew(v.rider) : null);
       o.update(v, p.pos, p.dir, dt, day.night, aim, this.roughAt(s, v.id, p.pos.x, p.pos.y));
-      o.near(cam.three.position);
+      o.near(eye);
       // grain stream from the pipe into the silo (§23 Unload)
       const piping = v.pipe ? v.pipe.to !== undefined : v.mode === 'unloading';
       if (v.kind === 'harvester' && piping && v.tank && v.tank.litres > 0 && o.pipeTipWorld(tip)) {
@@ -572,10 +619,13 @@ export class WorldRenderer {
     }
 
     // particles
-    const pxScale = this.renderer.domElement.height / (2 * Math.tan((cam.three.fov / 2) * Math.PI / 180));
+    // (headset: one eye's picture, and depth in room metres)
+    const eyeH = xs ? this.renderer.xr.getCamera().cameras[0]?.viewport.w || 1800 : this.renderer.domElement.height;
+    const pxScale = eyeH / (2 * Math.tan((cam.three.fov / 2) * Math.PI / 180)) / (xs ? xs.s : 1);
     this.particles.update(this.fx, extra, pxScale, 0.35 + 0.65 * (1 - day.night * 0.8), { color: this.sky.fog.color, near: this.sky.fog.near, far: this.sky.fog.far });
 
     const fx = this.fxNow;
+    if (xs) { this.renderer.render(this.scene, cam.three); return; }
     if (anyFx(fx)) {
       this.post ??= new Post(this.renderer, mobile ? 2 : 4);
       this.gradeSrgb.copy(day.grade).convertLinearToSRGB();
