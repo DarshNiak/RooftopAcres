@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dolly, edgePlanes, grab, HALF, pinch, placeFor, realToWorld, rotY, S_MAX, S_MIN, sticks, yawOf, type TableState, type V3 } from '../src/render/xrtable';
+import { dolly, edgePlanes, grab, HALF, headsetKind, pinch, placeFor, realToWorld, rotY, S_MAX, S_MIN, sticks, yawOf, type TableState, type V3 } from '../src/render/xrtable';
 
 const st0 = (o: Partial<TableState> = {}): TableState => ({ cx: 470, cy: 730, s: 180, rot: 0.3, place: { x: 0.2, y: 0.8, z: -0.5, yaw: 0.7 }, ...o });
 const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
@@ -73,5 +73,24 @@ describe('headset tabletop', () => {
     for (const [tx, tz] of [[HALF + 0.02, 0], [0, -HALF - 0.02], [-HALF - 0.05, HALF + 0.05]]) {
       expect(kept(realToWorld(st, { x: st.place.x + rotY(tx, tz, st.place.yaw)[0], y: st.place.y, z: st.place.z + rotY(tx, tz, st.place.yaw)[1] }))).toBe(false);
     }
+  });
+  it('the 🥽 button is for headsets: Quest and Pico yes, Android and iPhone phones no', () => {
+    const quest3 = 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/35.2.0 SamsungBrowser/4.0 Chrome/126.0.6478.188 VR Safari/537.36';
+    const quest2 = 'Mozilla/5.0 (Linux; Android 10; Quest 2) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/23.0.0 SamsungBrowser/4.0 Chrome/104.0 Mobile VR Safari/537.36';
+    const pico = 'Mozilla/5.0 (Linux; Android 12; Pico 4) AppleWebKit/537.36 (KHTML, like Gecko) PicoBrowser/3.3 Chrome/105.0 VR Safari/537.36';
+    const pixel = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+    expect(headsetKind(quest3, true, true)).toBe('immersive-ar');
+    expect(headsetKind(quest2, true, true)).toBe('immersive-ar');
+    expect(headsetKind(quest2, false, true)).toBe('immersive-vr');
+    expect(headsetKind(pico, true, true)).toBe('immersive-ar');
+    expect(headsetKind(pixel, true, false)).toBeNull();
+    expect(headsetKind(pixel, true, true)).toBeNull();
+    expect(headsetKind(iphone, true, true)).toBeNull();
+    // a computer with a VR headset plugged in gets VR; without one, nothing
+    expect(headsetKind(desk, false, true)).toBe('immersive-vr');
+    expect(headsetKind(desk, false, false)).toBeNull();
+    expect(headsetKind(desk, true, false)).toBeNull();
   });
 });
