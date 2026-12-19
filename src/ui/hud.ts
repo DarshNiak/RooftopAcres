@@ -842,7 +842,7 @@ export class Hud {
     const s = this.state();
     const slider = (k: 'master' | 'music' | 'sfx' | 'ambience' | 'engines', label: string) =>
       `<label class="set-row"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(settings[k] * 100)}" data-vol="${k}"></label>`;
-    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps' | 'fxAo' | 'fxBloom' | 'fxGrade' | 'fxTilt' | 'cbSafe' | 'stickRight', label: string) =>
+    const toggle = (k: 'muted' | 'haptics' | 'reduceMotion' | 'notify' | 'walk' | 'straight' | 'showFps' | 'fxAo' | 'fxBloom' | 'fxGrade' | 'fxTilt' | 'fxDrops' | 'cbSafe' | 'stickRight', label: string) =>
       `<label class="set-row toggle"><span>${label}</span><input type="checkbox" data-tog="${k}" ${settings[k] ? 'checked' : ''}></label>`;
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
@@ -868,7 +868,7 @@ export class Hud {
       <div class="settings">${toggle('showFps', '📈 Show frame rate')}</div>
       <h3>🎬 Premium look</h3>
       <p class="hint">Extra polish for the picture. Each one can be switched off. On ⚖️ Auto they rest while this phone needs the speed (soft shading needs the most); 🔋 Battery turns them all off.</p>
-      <div class="settings">${toggle('fxAo', '🌑 Soft shading where things meet')}${toggle('fxBloom', '✨ Glow on lamps, windows and sunsets')}${toggle('fxTilt', '🔍 Miniature blur (tilt-shift)')}</div>
+      <div class="settings">${toggle('fxAo', '🌑 Soft shading where things meet')}${toggle('fxBloom', '✨ Glow on lamps, windows and sunsets')}${toggle('fxTilt', '🔍 Miniature blur (tilt-shift)')}${toggle('fxDrops', '💧 Raindrops on the screen when it rains')}</div>
       <p class="hint"><b>🎞️ Cinematic colour</b></p>
       <div class="keeps">${[['off', '⬜ Off', 'as drawn'] as const, ...GRADE_LOOKS.map(k => [k, GRADES[k].name, GRADES[k].note] as const)].map(([v, n, d]) => `<button type="button" class="chip ${(v === 'off' ? !settings.fxGrade : settings.fxGrade && settings.fxLook === v) ? 'on' : ''}" data-look="${v}">${n}<br><small>${d}</small></button>`).join('')}</div>
       <h3>🎮 Driving controls</h3>
