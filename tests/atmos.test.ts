@@ -19,4 +19,14 @@ describe('atmosphere from the weather', () => {
     expect(grey.puddle).toBe(0);
     expect(rain.puddle).toBe(1);
   });
+  it('clouds darken and fill the sky as hard as it rains; a clear day stays clear', () => {
+    const sun = atmosOf(L({}), 0), driz = atmosOf(L({ overcast: 0.7, rain: 0.3 }), 0), rain = atmosOf(L({ overcast: 0.9, rain: 1 }), 0);
+    expect(sun.sky).toBe(0);
+    expect(sun.storm).toBe(0);
+    expect(driz.sky).toBeGreaterThan(0.4);
+    expect(rain.sky).toBe(1);
+    expect(rain.storm).toBeGreaterThan(driz.storm * 2);
+    expect(rain.cover).toBeGreaterThan(driz.cover);
+    expect(driz.cover).toBeGreaterThan(sun.cover);
+  });
 });
