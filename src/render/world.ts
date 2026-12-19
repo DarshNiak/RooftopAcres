@@ -36,6 +36,7 @@ import { Clouds3D } from './clouds3d';
 import { applyLook, lookOf } from './seasonlook';
 import { applyAtmos, atmosOf } from './atmos';
 import { Post, anyFx, type PostFx } from './post';
+import { wetStep } from './raindrops';
 import { Particles3D, type ExtraPoint } from './particles3d';
 import { HALOS, ROUGH, VehicleObj, selectionRing } from './vehicles3d';
 import { crewOf, farmerCrew } from './crew';
@@ -207,13 +208,16 @@ export class WorldRenderer {
   /** premium screen effects (post.ts), made the first time one is on */
   private post: Post | null = null;
   private gradeSrgb = new Color();
-  /** the effects in use this frame: the player's switches, limited by the quality step (auto: glow, grade and
-   *  miniature on the two finest steps, soft shading on the finest only; best: all; battery: none) */
+  /** how wet the screen's glass looks (raindrops.ts): follows the rain, dries slowly */
+  private rainShown = 0;
+  /** the effects in use this frame: the player's switches, limited by the quality step (auto: glow, grade,
+   *  miniature and raindrops on the two finest steps, soft shading on the finest only; best: all; battery: none) */
   get fxNow(): PostFx {
     const q = this.quality, mode = q.mode;
     const top = mode === 'best' || q.level >= LADDER.length - 1, high = mode === 'best' || q.level >= LADDER.length - 2;
     const on = !TEST_MODE && mode !== 'battery' && high;
-    return { ao: on && top && settings.fxAo, bloom: on && settings.fxBloom, grade: on && settings.fxGrade, tilt: on && settings.fxTilt, look: settings.fxLook };
+    return { ao: on && top && settings.fxAo, bloom: on && settings.fxBloom, grade: on && settings.fxGrade, tilt: on && settings.fxTilt, look: settings.fxLook,
+      drops: on && settings.fxDrops ? this.rainShown : 0, still: settings.reduceMotion };
   }
   /** tests and screenshots: force parts of the season/weather look */
   lookOverride: Partial<import('./seasonlook').Look> = {};
@@ -435,6 +439,7 @@ export class WorldRenderer {
     else { this.sky.fog.near = cam.dist * 1.5; this.sky.fog.far = cam.dist * 6 + 700; }
     // weather (M14): fog closes in; rain and snow shorten the view a little
     { const k = 1 - 0.8 * look.fog - 0.25 * Math.max(look.rain, look.snowfall); this.sky.fog.near *= Math.max(0.12, k * k); this.sky.fog.far *= Math.max(0.25, k); }
+    this.rainShown = wetStep(this.rainShown, look.rain, dt);
     this.weather.update(t, look.rain, look.snowfall, cam.x, cam.y, this.chase !== null ? 60 : cam.dist, this.renderer.getPixelRatio());
     // zoomed right out: a thin cloud layer drifts below the camera (keeps drawing while it shows)
     if (this.clouds.update(t, !TEST_MODE && this.chase === null && this.quality.level > 0, cam.zoom, cam.three.position, cam.x, cam.y,
