@@ -342,6 +342,7 @@ export class WorldRenderer {
   /** chase camera look-ahead (m), eased so starting and stopping don't jerk the view */
   private ahead = -1;
   updateFollow(dt: number) {
+    if (this.xr.on) return; // the headset's table follows by itself (xr.ts)
     const cam = this.cam;
     cam.tracking = this.chase !== null || this.follow !== null;
     // frame-rate independent easing: fraction of the gap closed this frame at `rate` per second
@@ -457,7 +458,8 @@ export class WorldRenderer {
     const s = this.state();
     const cam = this.cam;
     // headset: the table says where the farm is; the headset places the camera itself
-    const xs = this.xr.on ? this.xr.update(dt) : null;
+    const fv = this.xr.on && this.follow !== null ? s.vehicles.find(v => v.id === this.follow) : undefined;
+    const xs = this.xr.on ? this.xr.update(dt, fv ? this.pose(fv).pos : null) : null;
     if (xs) { cam.x = xs.cx; cam.y = xs.cy; cam.xrDist = HALF * 2 * xs.s; }
     else { cam.update(dt); cam.sync(); }
     const eye = xs ? cam.three.getWorldPosition(this.eye) : cam.three.position;

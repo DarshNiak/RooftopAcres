@@ -767,6 +767,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     command: c => command(c),
     exit: () => void exitDrive(),
     toggleCamera: () => {
+      if (world.xr.on) return; // the headset's table has no chase view
       // each view keeps the zoom you last chose for it (the chase view keeps its own distance)
       if (world.chase !== null) { world.chase = null; world.cam.chaseAz = null; world.follow = drive.vehicleId; world.cam.zoom = topZoom; }
       else { topZoom = world.cam.zoom; world.follow = null; world.chase = drive.vehicleId; }
@@ -906,11 +907,21 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   world.onXr = on => {
     document.body.classList.toggle('in-headset', on);
     if (on) {
-      // the table shows the farm from above: no cab view, no camera following
-      if (drive.active) void exitDrive();
+      // the table shows the farm from above: driving goes on (the table follows the machine), no chase view
       if (ride.active) void exitRide();
-      world.follow = null; walk.detach();
+      world.chase = null; world.cam.chaseAz = null;
+      world.follow = drive.active ? drive.vehicleId : null; walk.detach();
     } else { world.xr.setLabel(null); hud.refresh(true); }
+  };
+  // driving from the headset: triggers are the pedals, the left stick steers, the rest is on the table's edge
+  world.xr.cab = {
+    view: () => drive.xrView(),
+    pad: (steer, gas, brake) => { drive.pad.steer = steer; drive.pad.gas = gas; drive.pad.brake = brake; },
+    canDrive: () => {
+      const v = world.selectedVehicle !== null ? state.vehicles.find(v => v.id === world.selectedVehicle) : undefined;
+      return v && !drive.active && (v.kind === 'tractor' || v.kind === 'harvester' || v.kind === 'pickup') && !MACHINES[v.model].npc && (!v.drive || v.drive.by === me) ? machineName(state, v) : null;
+    },
+    drive: () => { const id = world.selectedVehicle; if (id !== null) { world.xr.setLabel(null); void enterDrive(id); } },
   };
   let xrKind: XRKind | null = null;
   if (!TEST_MODE) void XRMode.supported().then(k => { xrKind = k; hud.showHeadset(!!k); });

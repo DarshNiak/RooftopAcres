@@ -127,3 +127,27 @@ export function headsetKind(ua: string, arOk: boolean, vrOk: boolean): 'immersiv
 
 /** Heading (yaw about up) of a view direction in the room: 0 = looking down −z. */
 export function yawOf(fx: number, fz: number): number { return Math.atan2(-fx, -fz); }
+
+// ---- the table's edge: where its buttons go (table frame, metres; the player stands on the +z side)
+export interface Slot { x: number; z: number; w: number; h: number }
+/** a strip just beyond the rim */
+const EDGE = HALF + 0.016 + 0.05;
+export const BTN = { w: 0.08, h: 0.055 };
+/** Buttons on the table's edges.
+ *  Looking at the farm: the help card, Drive (when a machine is picked) and Leave along the front.
+ *  Driving: the dash, Exit and Leave along the front, the gearbox, cruise and straight line down the left edge,
+ *  the machine's tool buttons down the right edge (nearest you first). */
+export function edgeLayout(driving: boolean, tools: number): { front: Record<string, Slot>; left: Slot[]; right: Slot[] } {
+  const f = (x: number, w: number, h = BTN.h): Slot => ({ x, z: EDGE, w, h });
+  const col = (x: number, n: number, gap = BTN.h + 0.012): Slot[] => Array.from({ length: n }, (_, i) => ({ x, z: HALF - 0.04 - i * gap, w: BTN.w, h: BTN.h }));
+  if (!driving) return { front: { help: f(-0.24, 0.38, 0.07), drive: f(0.04, 0.13), leave: f(0.3, 0.13) }, left: [], right: [] };
+  return {
+    front: { dash: f(-0.1, 0.4, 0.09), exit: f(0.21, 0.11), leave: f(0.35, 0.11) },
+    left: col(-EDGE + 0.005, 6),
+    right: col(EDGE - 0.005, Math.min(tools, 12)),
+  };
+}
+/** Is a point (in a button's own frame, metres: x across, y up its face, z out of it) pressing that button? */
+export function poking(p: V3, w: number, h: number): boolean {
+  return Math.abs(p.x) <= w / 2 + 0.008 && Math.abs(p.y) <= h / 2 + 0.008 && p.z > -0.02 && p.z < 0.035;
+}
