@@ -4,6 +4,7 @@ import { UpdateWatcher } from './ui/update';
 import { Chat, ChatLog } from './ui/chat';
 import { Walkie } from './ui/walkie';
 import { distText, machineName } from './ui/fleetinfo';
+import { XRMode, type XRKind } from './render/xr';
 import { NavHud } from './ui/navhud';
 import { PorchLamp, Uncle, UNCLE_LINES } from './walk/uncle';
 import { ZOOM_MAX } from './render/camera';
@@ -442,6 +443,11 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     },
     recenter: () => { world.follow = null; world.cam.x = HOME.x; world.cam.y = HOME.y; world.cam.zoom = HOME.zoom; world.dirty = true; },
     rotate: dir => { world.cam.rotate(dir); world.dirty = true; },
+    headset: () => {
+      if (!xrKind || world.xr.on) return;
+      // straight from the tap: the browser only opens the headset view from a user gesture
+      world.xr.start(xrKind, { x: world.cam.x, y: world.cam.y }).catch((e: Error) => hud.toast(`🥽 Couldn’t open the headset view${e?.message ? ': ' + e.message : ''}`));
+    },
     zoom: f => { world.cam.zoomAt(f, world.cam.W / 2, world.cam.H / 2); world.dirty = true; },
     closeCard: () => select(null),
     home: () => void leave(false),
@@ -858,13 +864,8 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
     world.dirty = true;
   }
 
-  const input = new PointerInput(canvas, world.cam, {
-    changed: () => { world.dirty = true; },
-    tap: (sx, sy) => {
-      if (drive.active || ride.active) return;
-      const vid = world.vehicleAt(sx, sy);
-      if (vid !== null) { selectVehicle(vid); return; }
-      const [x, y] = world.cam.toWorld(sx, sy);
+  /** a tap on the farm at map point (x, y): a pen, a plant, the silo, else a field */
+  function tapAt(x: number, y: number) {
       // a built pen: tap it to look after the animals
       if (state.animals?.pens.some(p => inRect(x, y, penRect(p.animal)))) { hud.openPanel('animals'); return; }
       // a built plant: tap it to see what it is making
@@ -873,11 +874,44 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       if (BUILDINGS.some(b => b.kind === 'silo' && inRect(x, y, b.rect, 6) && inRect(b.rect.x, b.rect.y, POIS[0].rect))) { select(null); hud.openPanel('silo'); return; }
       const num = world.fieldAt(x, y);
       select(num === world.selectedField ? null : num);
+  }
+  const input = new PointerInput(canvas, world.cam, {
+    changed: () => { world.dirty = true; },
+    tap: (sx, sy) => {
+      if (drive.active || ride.active) return;
+      const vid = world.vehicleAt(sx, sy);
+      if (vid !== null) { selectVehicle(vid); return; }
+      const [x, y] = world.cam.toWorld(sx, sy);
+      tapAt(x, y);
     },
     escape: () => { if (drive.active) void exitDrive(); else if (ride.active) void exitRide(); else select(null); },
     keysBlocked: () => drive.active || ride.active || walk.ownsKeys,
     userMoved: () => { if (!drive.active && !ride.active) { world.follow = null; walk.detach(); } }, // while driving the camera always follows
   });
+  // 🥽 headset (render/xr.ts): a tap on the table picks the same things, with a name card over it
+  // (the cards and menus come into the headset in step 2)
+  world.onXrTap = (vid, x, y) => {
+    if (vid !== null) {
+      selectVehicle(vid);
+      const v = state.vehicles.find(v => v.id === vid);
+      world.xr.setLabel(v ? machineName(state, v) : null, v ? { x: v.pos.x, y: v.pos.y, z: 4 } : undefined);
+      return;
+    }
+    tapAt(x, y);
+    const f = world.selectedField != null ? state.fields.find(f => f.num === world.selectedField) : null;
+    world.xr.setLabel(f ? `Field ${f.num}${f.owned ? '' : ' · for sale'}` : null, f ? { x: f.rect.x + f.rect.w / 2, y: f.rect.y + f.rect.h / 2, z: 2 } : undefined);
+  };
+  world.onXr = on => {
+    document.body.classList.toggle('in-headset', on);
+    if (on) {
+      // the table shows the farm from above: no cab view, no camera following
+      if (drive.active) void exitDrive();
+      if (ride.active) void exitRide();
+      world.follow = null; walk.detach();
+    } else { world.xr.setLabel(null); hud.refresh(true); }
+  };
+  let xrKind: XRKind | null = null;
+  if (!TEST_MODE) void XRMode.supported().then(k => { xrKind = k; hud.showHeadset(!!k); });
 
   // ---- sim events → paint, toasts (§21.6 juice)
   const handleEvents = () => {
@@ -1011,7 +1045,7 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
   function frame(now: number) {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
-    if (!document.hidden) {
+    if (!document.hidden || world.xr.on) {
       if (net) {
         // live: the host runs ticks and sends them out; a guest runs the ticks it has received
         net.pump(dt * 1000);
@@ -1089,9 +1123,9 @@ function startGame(initial: GameState, from: SaveBlob, me: string, backups: Back
       replay?.update(dt);
       world.frame(now);
     }
-    requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  // three's loop: the page's own frames normally, the headset's frames while in the headset view
+  world.renderer.setAnimationLoop(frame);
   // a phone that kept the game in the background for a while catches up on return, like a reopen (§4.4)
   let hiddenAt = 0, handedOff = false;
   /** The farm can't wait for a phone in a pocket: leaving the app hands it to the friends here at once.

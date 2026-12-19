@@ -1,5 +1,6 @@
 // Draws the Fx particle pool as soft GPU point sprites in the 3D world (§22.8),
 // plus extra points such as the grain stream, and field glow frames.
+import { clippable } from './clip';
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, Mesh, MeshBasicMaterial, Points,
   ShaderMaterial, BoxGeometry, type Scene,
@@ -72,10 +73,10 @@ export class Particles3D {
   constructor(scene: Scene) {
     const add = (name: string, a: Float32Array, n: number) => { const b = new BufferAttribute(a, n); b.setUsage(DynamicDrawUsage); this.geo.setAttribute(name, b); };
     add('position', this.pos, 3); add('aColor', this.col, 3); add('aSize', this.size, 1); add('aAlpha', this.alpha, 1); add('aShape', this.shape, 1); add('aRot', this.rot, 1);
-    this.mat = new ShaderMaterial({
+    this.mat = clippable(new ShaderMaterial({
       vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false, fog: true,
       uniforms: { uScale: { value: 800 }, uLight: { value: 1 }, fogColor: { value: new Color() }, fogNear: { value: 1 }, fogFar: { value: 2000 } },
-    });
+    }));
     const pts = new Points(this.geo, this.mat);
     pts.frustumCulled = false;
     pts.renderOrder = 5;

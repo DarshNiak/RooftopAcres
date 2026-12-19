@@ -111,6 +111,8 @@ export class Sky {
     scene.add(this.dome);
   }
 
+  /** The sky dome: hidden in the headset's passthrough mode, where your room is the sky. */
+  set domeShown(v: boolean) { this.dome.visible = v; }
   /** Sun shadow detail (quality ladder): a new size frees the old map; no shader rebuild. */
   setShadowSize(n: number) {
     const sh = this.sun.shadow;

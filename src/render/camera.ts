@@ -32,10 +32,12 @@ export class Camera {
   chaseLook = 0;
   /** following a vehicle (or driving): zoom keeps it centred instead of zooming toward the pointer */
   tracking = false;
+  /** in the headset (render/xr.ts): how wide the table's farm is (m); the headset places the camera itself */
+  xrDist: number | null = null;
   private key = '';
   readonly three = new PerspectiveCamera(FOV, 1, 1, 4000);
 
-  get dist() { return this.chaseAz !== null ? this.chaseDist : BASE_DIST / this.zoom; }
+  get dist() { return this.xrDist ?? (this.chaseAz !== null ? this.chaseDist : BASE_DIST / this.zoom); }
   /** Pitch above the horizon: steeper when far out, lower when close in. */
   get pitch() {
     if (this.chaseAz !== null) return (15 + this.chaseDist * 0.3) * Math.PI / 180;
@@ -61,6 +63,7 @@ export class Camera {
   /** Place the three.js camera from (x, y, zoom, yaw). */
   private keyNow() { return `${this.x}|${this.y}|${this.zoom}|${this.yaw}|${this.W}|${this.H}|${this.chaseAz}|${this.chaseDist}|${this.chaseLook}`; }
   sync() {
+    if (this.xrDist !== null) return;
     this.key = this.keyNow();
     const c = this.three;
     // rot 0 looks from the south-east (like the old iso view); each step turns 90°

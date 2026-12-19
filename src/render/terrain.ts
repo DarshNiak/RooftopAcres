@@ -1,6 +1,7 @@
 // Valley ground (§4.2 in 3D): a flat playable valley with rolling hills beyond the
 // map edge, a soft macro colour texture, detail texture close up, real road ribbons,
 // a bridge, and an animated river and ponds.
+import { clippable } from './clip';
 import { SEASON_U } from './seasonlook';
 import { ATMOS_U, CLOUD_GLSL, PUDDLE_GLSL } from './atmos';
 import {
@@ -286,13 +287,13 @@ export class Terrain {
     }
 
     // ---- water
-    this.water = new ShaderMaterial({
+    this.water = clippable(new ShaderMaterial({
       vertexShader: waterVert, fragmentShader: waterFrag, transparent: true, fog: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
       uniforms: UniformsUtils.merge([UniformsLib.fog, {
         uTime: { value: 0 }, uDeep: { value: new Color('#2E86C8') }, uShallow: { value: new Color('#62C2EE') },
         uSky: { value: new Color('#CFEAFB') }, uSunDir: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color('#fff') }, uFlow: { value: 0.9 }, uRain: { value: 0 },
       }]),
-    });
+    }));
     const river = new Mesh(ribbon(smoothLine(RIVER.pts), RIVER.width, 0.07, 30), this.water);
     this.group.add(river);
     const pondMat = this.water.clone();

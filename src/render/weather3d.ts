@@ -1,5 +1,6 @@
 // Falling rain and snow (M14 step 1): one box of streaks / flakes that travels with the camera
 // target and loops in the vertex shader, so it costs one draw call and no per-frame uploads.
+import { clippable } from './clip';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, LineSegments, Points, ShaderMaterial, Vector3, NormalBlending, type Scene } from 'three';
 
 const rainVert = /* glsl */`
@@ -63,10 +64,10 @@ export class Weather3D {
       }
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('aEnd', new BufferAttribute(end, 1)); g.setAttribute('aSeed', new BufferAttribute(seed, 1));
-      this.rain = new LineSegments(g, new ShaderMaterial({
+      this.rain = new LineSegments(g, clippable(new ShaderMaterial({
         vertexShader: rainVert, fragmentShader: rainFrag, transparent: true, depthWrite: false, blending: NormalBlending,
         uniforms: { uTime: { value: 0 }, uSize: { value: 100 }, uAmount: { value: 0 }, uCentre: { value: new Vector3() } },
-      }));
+      }), '(viewMatrix * vec4(w, 1.0)).xyz'));
     }
     {
       const m = Math.round(n * 0.8);
@@ -74,10 +75,10 @@ export class Weather3D {
       for (let i = 0; i < m; i++) { pos.set([Math.random(), Math.random() * 400, Math.random()], i * 3); seed[i] = Math.random(); }
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('aSeed', new BufferAttribute(seed, 1));
-      this.snow = new Points(g, new ShaderMaterial({
+      this.snow = new Points(g, clippable(new ShaderMaterial({
         vertexShader: snowVert, fragmentShader: snowFrag, transparent: true, depthWrite: false, blending: AdditiveBlending,
         uniforms: { uTime: { value: 0 }, uSize: { value: 100 }, uAmount: { value: 0 }, uPx: { value: 1 }, uCentre: { value: new Vector3() } },
-      }));
+      }), 'mv.xyz'));
     }
     for (const o of [this.rain, this.snow]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 50; scene.add(o); }
   }

@@ -66,6 +66,8 @@ export interface HudActions {
   album: AlbumActions;
   recenter(): void;
   rotate(dir: 1 | -1): void;
+  /** 🥽 put the farm on your table in a headset (Quest MR / VR) */
+  headset(): void;
   zoom(f: number): void;
   closeCard(): void;
   /** Leave this career for the careers screen. */
@@ -221,7 +223,11 @@ export class Hud {
       this.btn('⌖', 'icon-btn', () => act.recenter()),
       this.btn('⟲', 'icon-btn', () => act.rotate(-1)),
       this.btn('⟳', 'icon-btn', () => act.rotate(1)),
+      this.xrBtn,
     );
+    this.xrBtn.hidden = true;
+    this.xrBtn.title = 'Put the farm on your table (headset)';
+    this.xrBtn.setAttribute('aria-label', 'Headset view: put the farm on your table');
 
     const tabs = h('nav', 'tabbar');
     const open: Record<string, () => void> = {
@@ -254,6 +260,10 @@ export class Hud {
     this.updateFarmers();
     applyHudHidden();
   }
+
+  /** 🥽 shown only where a headset can show the farm (showHeadset) */
+  private xrBtn = this.btn('🥽', 'icon-btn xrbtn', () => this.act.headset());
+  showHeadset(on: boolean) { this.xrBtn.hidden = !on; }
 
   private btn(html: string, cls: string, fn: () => void) {
     const b = h('button', cls, html) as HTMLButtonElement;
