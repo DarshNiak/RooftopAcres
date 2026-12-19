@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dolly, edgePlanes, grab, HALF, headsetKind, pinch, placeFor, realToWorld, rotY, S_MAX, S_MIN, sticks, yawOf, type TableState, type V3 } from '../src/render/xrtable';
+import { dolly, edgeLayout, edgePlanes, grab, HALF, headsetKind, poking, type Slot, pinch, placeFor, realToWorld, rotY, S_MAX, S_MIN, sticks, yawOf, type TableState, type V3 } from '../src/render/xrtable';
 
 const st0 = (o: Partial<TableState> = {}): TableState => ({ cx: 470, cy: 730, s: 180, rot: 0.3, place: { x: 0.2, y: 0.8, z: -0.5, yaw: 0.7 }, ...o });
 const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
@@ -92,5 +92,24 @@ describe('headset tabletop', () => {
     expect(headsetKind(desk, false, true)).toBe('immersive-vr');
     expect(headsetKind(desk, false, false)).toBeNull();
     expect(headsetKind(desk, true, false)).toBeNull();
+  });
+  it('the table-edge buttons never overlap, sit outside the farm and within reach', () => {
+    const overlap = (a: Slot, b: Slot) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.h + b.h) / 2;
+    for (const [driving, tools] of [[false, 0], [true, 0], [true, 5], [true, 12], [true, 20]] as const) {
+      const L = edgeLayout(driving, tools), all = [...Object.values(L.front), ...L.left, ...L.right];
+      expect(L.right.length).toBe(driving ? Math.min(tools, 12) : 0);
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(overlap(all[i], all[j])).toBe(false);
+      for (const sl of all) {
+        // outside the farm square (on the rim strip or beyond), and no further than a short reach from the table's middle
+        expect(Math.max(Math.abs(sl.x) - sl.w / 2, Math.abs(sl.z) - sl.h / 2)).toBeGreaterThan(HALF);
+        expect(Math.hypot(sl.x, sl.z)).toBeLessThan(0.75);
+      }
+    }
+  });
+  it('a controller tip presses a button only when touching its face', () => {
+    expect(poking({ x: 0.01, y: -0.01, z: 0.01 }, 0.08, 0.055)).toBe(true);
+    expect(poking({ x: 0.06, y: 0, z: 0.01 }, 0.08, 0.055)).toBe(false);
+    expect(poking({ x: 0, y: 0, z: 0.08 }, 0.08, 0.055)).toBe(false);
+    expect(poking({ x: 0, y: 0, z: -0.05 }, 0.08, 0.055)).toBe(false);
   });
 });

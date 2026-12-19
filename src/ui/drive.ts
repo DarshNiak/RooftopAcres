@@ -21,6 +21,15 @@ import { GOODS, GOOD_IDS, type GoodId } from '../data/goods';
 import { cruiseStep, newCruise, quantise, toggleCruise, type CruiseState } from './cruise';
 import { straightLine } from './autosteer';
 
+/** one tool button on the headset's table edge */
+export interface XRDriveButton { key: string; icon: string; label: string; on: boolean; ready: boolean; off: boolean; press(): void }
+/** the cab as the headset shows it */
+export interface XRDriveView {
+  name: string; kmh: number; gear: Gear; gearShown: string; reverse: boolean; cruise: number | null; straight: boolean; holding: boolean;
+  status: string; hint: string; buttons: XRDriveButton[];
+  setGear(g: Gear): void; toggleCruise(): void; toggleLine(): void; exit(): void;
+}
+
 export interface DriveActions {
   command(c: Command): Promise<string | null>;
   exit(): void;
@@ -171,6 +180,8 @@ export class DriveUI {
   private wheelDeg = 0;
   private grab: { id: number; a: number } | null = null;
   private gasOn = 0; private brakeOn = 0;
+  /** the headset's controllers (render/xr.ts): left stick steers, the triggers are the pedals */
+  readonly pad = { steer: 0, gas: 0, brake: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
   private vHeld = false;
@@ -292,6 +303,7 @@ export class DriveUI {
   open(id: number) {
     this.id = id;
     this.wheelDeg = 0; this.keySteer = 0; this.gasOn = 0; this.brakeOn = 0; this.keys.clear();
+    this.pad.steer = this.pad.gas = this.pad.brake = 0;
     this.sent = { steer: 0, throttle: 0, at: 0 };
     this.cc = newCruise();
     this.gear = 'D'; this.paintGear();
@@ -476,15 +488,15 @@ export class DriveUI {
     else this.keySteer += (0 - this.keySteer) * Math.min(1, dt * 6);
     if (!this.grab) this.wheelDeg += (0 - this.wheelDeg) * Math.min(1, dt * 5);
     const LOCK = lockDeg();
-    const hand = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer));
+    const hand = Math.max(-1, Math.min(1, this.wheelDeg / LOCK + this.keySteer + this.pad.steer));
     // straight-line assist (autosteer.ts): on a field with the tool working and the wheel let go, hold the row
     const as = this.assist(s, v, hand);
     const steer = as ?? hand;
     const shownDeg = (steer * LOCK).toFixed(1);
     if (shownDeg !== this.wheelShown) { this.wheelShown = shownDeg; this.wheelRot.setAttribute('transform', `rotate(${shownDeg} 100 100)`); }
     // the gear decides where the gas goes; the on-screen brake only brakes, while S / space keep their "brake, then reverse"
-    const gasIn = Math.max(this.gasOn, fwd ? 1 : 0), reverse = this.gear === 'R';
-    const kbBack = back ? 1 : 0, padBrake = this.brakeOn;
+    const gasIn = Math.max(this.gasOn, this.pad.gas, fwd ? 1 : 0), reverse = this.gear === 'R';
+    const kbBack = back ? 1 : 0, padBrake = Math.max(this.brakeOn, this.pad.brake);
     const gas = reverse ? 0 : gasIn, brk = Math.max(padBrake, kbBack);
     const stopCmd = v.speed > 0.3 ? -padBrake : v.speed < -0.3 ? padBrake : 0;
     const manual = brk > 0 ? (kbBack > 0 ? -kbBack : stopCmd) : reverse && gasIn > 0 ? -gasIn : gas > 0 ? gas : 0;
@@ -641,6 +653,31 @@ export class DriveUI {
     this.bDeliver.style.display = load && atDrop ? '' : 'none';
     this.bDeliver.classList.toggle('ready', !!(load && atDrop));
     this.label(this.bSeed, CROPS[t?.seed ?? 'wheat'].name);
+  }
+  /** What the headset's table edge shows (render/xr.ts): the same read-outs and buttons as the screen, as data. */
+  xrView(): XRDriveView | null {
+    const v = this.v();
+    if (!this.active || !v) return null;
+    const tools: [HTMLButtonElement, string, () => void][] = [
+      [this.bHitch, '🔗', () => this.doHitch()], [this.bLower, this.bLower.classList.contains('on') ? '⬆️' : '⬇️', () => this.doLower()],
+      [this.bPower, '⚙️', () => this.doPower()], [this.bSeed, '🌱', () => this.doSeed()], [this.bAuto, '🧑‍🌾', () => this.bAuto.click()],
+      // the headset has no grain picker yet: load what the silo holds most of
+      [this.bLoad, '📦', () => { const g = this.loadGood(); if (g) this.load(g); }], [this.bDeliver, '🤝', () => this.bDeliver.click()],
+      [this.bPipe, '🌾', () => this.doPipe()], [this.bTip, '⤵️', () => this.bTip.click()], [this.bFill, '🧪', () => this.bFill.click()],
+      [this.bTow, '🪢', () => this.bTow.click()], [this.bCall, '📞', () => this.bCall.click()],
+    ];
+    const buttons: XRDriveButton[] = tools.filter(([b]) => b.style.display !== 'none').map(([b, icon, press]) => ({
+      key: b.querySelector('small')!.textContent || '', icon, label: b.querySelector('small')!.textContent || '',
+      on: b.classList.contains('on'), ready: b.classList.contains('ready'), off: b.disabled, press,
+    }));
+    return {
+      name: MACHINES[v.model].name, kmh: Math.round(Math.abs(v.speed) * 3.6), gear: this.gear,
+      gearShown: this.speedo.querySelector('.gr')?.textContent || this.gear, reverse: v.speed < -0.1,
+      cruise: this.cruise === null ? null : Math.round(this.cruise * 3.6), straight: settings.straight !== false, holding: this.holding,
+      status: this.status.textContent || '', hint: this.hint.classList.contains('show') ? this.hint.textContent || '' : '',
+      buttons,
+      setGear: g => this.setGear(g), toggleCruise: () => this.toggleCruise(), toggleLine: () => this.toggleLine(), exit: () => this.act.exit(),
+    };
   }
   private label(b: HTMLElement, text: string) { b.querySelector('small')!.textContent = text; }
 
