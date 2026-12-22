@@ -4,6 +4,7 @@ import type { GameState } from './state';
 import { apply, type Command } from './commands';
 import { tickJobs } from './jobs';
 import { tickManual } from './manual';
+import { looseTows } from './mud';
 import { tickGrowth } from './growth';
 import { dailyMarket, tickTrucks } from './market';
 import { emit, simEvents } from './events';
@@ -32,6 +33,8 @@ export function step(s: GameState, cmds: Command[] = []): (string | null)[] {
   tickJobs(s, TICK_SECONDS * s.settings.timeSpeed);
   // hand driving runs at real speed whatever the clock speed (you can't steer at 3×)
   tickManual(s, TICK_SECONDS);
+  // a machine half out of the mud whose rope came off settles back in (never frozen on no rope)
+  looseTows(s);
   tickLoading(s, TICK_SECONDS);
   tickTipping(s, TICK_SECONDS);
   tickProduction(s, MINUTES_PER_TICK * s.settings.timeSpeed);
