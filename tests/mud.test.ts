@@ -158,6 +158,40 @@ describe('mud holes', () => {
     expect(pred.local(t.id)).toBeNull();
   });
 
+  it('pulled out backwards with its driver helping (reverse), it comes away from the hole, not back in', () => {
+    // both ways round in a live session: the friend in the stuck cab, or the friend on the rope
+    for (const friendStuck of [true, false]) {
+      const s = farm(), t = byModel(s, 't_rusty');
+      s.members.push(FRIEND);
+      const p = lineUp(s, t, 0);   // facing into the hole (+x)
+      s.money = 1e6;
+      step(s, [{ type: 'buyMachine', by: ME, model: 't_small' }]);
+      const helper = byModel(s, 't_small');
+      helper.pos = { x: p.x - 9, y: p.y }; helper.dir = { x: -1, y: 0 };   // behind it, facing away
+      const [stuckBy, towBy] = friendStuck ? [FRIEND, ME] : [ME, FRIEND];
+      expect(step(s, [{ type: 'enterDrive', by: stuckBy, vehicle: t.id }, { type: 'enterDrive', by: towBy, vehicle: helper.id }])).toEqual([null, null]);
+      t.mud = { depth: 1, stuck: true };
+      expect(step(s, [{ type: 'tow', by: towBy, vehicle: helper.id, on: true }])).toEqual([null]);
+      const sent: Command[] = [];
+      const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
+      // whoever is in the stuck cab helps the way the rope pulls (reverse) the whole time, and the tower drives on
+      pred.setInput(0, friendStuck ? -100 : 100);
+      const tick = () => {
+        pred.update(s, 100);
+        const cmds = sent.splice(0);
+        step(s, [...cmds, ...(friendStuck ? gas(helper) : gas(t, -100))]);
+      };
+      let out = -1;
+      for (let i = 0; i < 600 && out < 0; i++) { tick(); if (!t.mud) out = i; }
+      expect(out).toBeGreaterThanOrEqual(0);
+      expect(clearOfMud(s, t)).toBe(true);
+      for (let i = 0; i < 80; i++) tick();   // 8 more seconds, still on the gas
+      expect(t.mud?.stuck ?? false).toBe(false);
+      expect(t.pos.x).toBeLessThan(p.x - p.r);   // came away on the side it was pulled to
+      drainEvents();
+    }
+  });
+
   it('a rope that comes off half way leaves the machine stuck again (a rope or a neighbour can still free it), never frozen', () => {
     const s = farm(), t = byModel(s, 't_rusty');
     const p = lineUp(s, t, 0);

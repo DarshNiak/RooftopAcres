@@ -117,9 +117,11 @@ export function pullOf(v: Vehicle): number {
 /** What a stuck rig needs to come out (N). */
 export function holdOf(s: GameState, v: Vehicle): number { return MUD_HOLD * rigMass(s, v) * G; }
 
-/** Can this tow pull that machine out? (its driver giving gas helps with half its own pull) */
+/** Can this tow pull that machine out? (its driver giving gas the way the rope pulls helps with half its own pull) */
 export function towStrongEnough(s: GameState, tower: Vehicle, stuck: Vehicle): boolean {
-  const help = stuck.drive && stuck.drive.throttle !== 0 ? pullOf(stuck) * 0.5 : 0;
+  // forward gas helps a pull ahead of it, reverse a pull from behind; pushing against the rope doesn't
+  const along = (stuck.dir.x * (tower.pos.x - stuck.pos.x) + stuck.dir.y * (tower.pos.y - stuck.pos.y)) * (stuck.drive?.throttle ?? 0);
+  const help = along > 0 ? pullOf(stuck) * 0.5 : 0;
   return pullOf(tower) + help >= holdOf(s, stuck);
 }
 
