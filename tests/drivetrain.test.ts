@@ -77,13 +77,13 @@ describe('drivetrain', () => {
     }
   });
 
-  it('in D a tool matched to the tractor lugs it until it blows; one with power to spare pulls it in D', () => {
+  it('in D a tool matched to the tractor lugs it until it blows; one with power to spare pulls for a while, then blows too', () => {
     for (const m of TRACTORS) for (const p of HEAVY) {
       const hp = MACHINES[m].hp ?? 0, need = MACHINES[p].hpNeeded ?? 0;
       if (hp < need) continue;
       const r = run(m, p, 'D', 120);
-      if (hp <= need * 1.2) { expect(r.lug, `${m}+${p}`).toBeGreaterThan(0.5); expect(r.blown, `${m}+${p}`).toBe(true); }
-      else if (hp >= need * 1.5) { expect(r.blown, `${m}+${p}`).toBe(false); expect(r.kmh, `${m}+${p}`).toBeGreaterThan(5); }
+      expect(r.blown, `${m}+${p}`).toBe(true);
+      if (hp <= need * 1.2) expect(r.lug, `${m}+${p}`).toBeGreaterThan(0.5);
     }
   });
 

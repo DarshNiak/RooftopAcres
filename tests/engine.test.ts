@@ -3,7 +3,8 @@ import { createFarm, type GameState, type Vehicle } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { attach, pullImplement } from '../src/sim/vehicles';
-import { STRAIN_BLOW } from '../src/sim/engine';
+import { STRAIN_BLOW, STRAIN_MIN_RATE } from '../src/sim/engine';
+import { MACHINES } from '../src/data/machines';
 
 // Gearbox and engine blow-out (sim/engine.ts): N revs only, L is slow and strong, a plough dragged in D blows the engine.
 const ME = 'yumpri';
@@ -69,6 +70,27 @@ describe('gears and the engine', () => {
     expect(t.engineOut).toBeUndefined();
     expect(step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }])[0]).toBeNull();
   });
+  it('every tractor blows its engine dragging any plough or cultivator in D (a bigger one just lasts longer), and pulls it fine in L', () => {
+    const tractors = Object.keys(MACHINES).filter(k => MACHINES[k].kind === 'tractor' && !MACHINES[k].gold);
+    const tools = Object.keys(MACHINES).filter(k => MACHINES[k].tool === 'plough' || MACHINES[k].tool === 'cultivator');
+    const limit = Math.ceil(STRAIN_BLOW / STRAIN_MIN_RATE * 10) + 5;
+    for (const tm of tractors) for (const pm of tools) for (const gear of ['D', 'L'] as const) {
+      const s = createFarm({ farmId: 'f', name: 'T', owner: ME });
+      s.money = 1e7;
+      for (const m of [tm, pm]) if (!s.vehicles.some(v => v.model === m)) step(s, [{ type: 'buyMachine', by: ME, model: m }]);
+      const f = s.fields.find(f => f.num === 1)!;
+      const t = s.vehicles.find(v => v.model === tm)!, p = s.vehicles.find(v => v.model === pm)!;
+      for (const v of s.vehicles) if (v !== t && v !== p) v.pos = { x: 5, y: 5 + v.id * 8 };
+      t.pos = { x: f.rect.x + 10, y: f.rect.y + f.rect.h / 2 }; t.dir = { x: 1, y: 0 };
+      step(s, [{ type: 'enterDrive', by: ME, vehicle: t.id }]);
+      attach(s, t, p); pullImplement(s, t);
+      step(s, [{ type: 'lowerTool', by: ME, vehicle: t.id, down: true }, { type: 'gear', by: ME, vehicle: t.id, gear }]);
+      drive(s, t, limit);
+      expect({ tm, pm, gear, blown: !!t.engineOut }).toEqual({ tm, pm, gear, blown: gear === 'D' });
+      drainEvents();
+    }
+  });
+
   it('in L the plough pulls all day without hurting the engine; easing off in D cools it down', () => {
     const { s, t, f } = setup();
     step(s, [{ type: 'lowerTool', by: ME, vehicle: t.id, down: true }, { type: 'gear', by: ME, vehicle: t.id, gear: 'L' }]);
