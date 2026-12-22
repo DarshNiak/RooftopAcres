@@ -75,6 +75,10 @@ export class Predictor {
     const v = s.vehicles.find(x => x.drive?.by === this.me);
     if (!v) { this.rec = this.prev = null; this.stopped = false; return; }
     if (this.stopped || this.now() < this.heldUntil) return;
+    // stuck, or being dragged out on a rope: the farm moves it, so carry on from where the farm has it
+    // (else the first pose after the tow would be metres off and refused)
+    const held = !!(v.mud?.stuck || v.mud?.towed);
+    if (held) this.rec = recOf(v, s.vehicles.find(x => x.id === v.implement), 0, 0);
     if (!this.rec || this.rec.vid !== v.id) { this.rec = recOf(v, s.vehicles.find(x => x.id === v.implement), 0, 0); this.eng = v.drive?.eng && { ...v.drive.eng }; }
     const { car, impl, view } = this.build(s, v);
     this.prev = this.rec;
@@ -83,6 +87,8 @@ export class Predictor {
     this.eng = car.drive?.eng;
     this.rec = recOf(car, impl, car.slip ?? 0, car.steerA ?? 0);
     this.paintAhead(view, car);
+    // held by the farm: draw it where the farm has it (its own smoothing), not between our steps
+    if (held) this.prev = null;
     this.n++;
     const p = [car.pos.x, car.pos.y, car.dir.x, car.dir.y, car.speed, car.slip ?? 0, car.steerA ?? 0, this.input.steer, this.input.throttle, bump];
     p.push(...(impl ? [impl.pos.x, impl.pos.y, impl.dir.x, impl.dir.y] : [0, 0, 0, 0]), struck ?? -1);

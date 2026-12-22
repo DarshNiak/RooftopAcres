@@ -456,17 +456,22 @@ export function drivePose(s: GameState, by: FarmerId, id: number, p: Pose): stri
   const dl = p[2] * p[2] + p[3] * p[3];
   const jx = p[0] - v.pos.x, jy = p[1] - v.pos.y;
   // a heading must be a unit vector; nothing drives 6 m in a tenth of a second
-  if (dl < 0.98 || dl > 1.02 || jx * jx + jy * jy > 36 || p[4] > 30 || p[4] < -30) return 'Bad pose';
+  // stuck in a hole or on a tow rope, the farm says where it is (the rope drags it), not the driver's phone
+  const held = !!(v.mud?.stuck || v.mud?.towed);
+  if (dl < 0.98 || dl > 1.02 || (!held && jx * jx + jy * jy > 36) || p[4] > 30 || p[4] < -30) return 'Bad pose';
   v.drive!.remote = true;
-  v.pos = { x: p[0], y: p[1] }; v.dir = { x: p[2], y: p[3] };
-  v.speed = p[4]; v.slip = p[5]; v.steerA = p[6];
+  if (!held) {
+    v.pos = { x: p[0], y: p[1] }; v.dir = { x: p[2], y: p[3] };
+    v.speed = p[4]; v.slip = p[5];
+  }
+  v.steerA = p[6];
   const q = (n: number) => { const r = Math.round(n); return r < -100 ? -100 : r > 100 ? 100 : r; };
   v.drive!.steer = q(p[7]); v.drive!.throttle = q(p[8]);
   // p[15..22]: the engine as it ran on the driver's phone (an older app sends none: lugging falls back to the gear rule)
   const eng = engFromPose(p, 15);
   if (eng) v.drive!.eng = eng; else delete v.drive!.eng;
   const impl = byId(s, v.implement);
-  if (impl) {
+  if (impl && !held) {
     if (p.length >= 14 && p[12] * p[12] + p[13] * p[13] > 0.98 && p[12] * p[12] + p[13] * p[13] < 1.02) {
       impl.pos = { x: p[10], y: p[11] }; impl.dir = { x: p[12], y: p[13] }; impl.speed = v.speed;
     } else pullImplement(s, v);

@@ -206,12 +206,39 @@ export function towStep(s: GameState, v: Vehicle, dt: number) {
   t.pos = { x: t.pos.x + dx * k, y: t.pos.y + dy * k };
   t.speed = 0;
   pullImplement(s, t);
-  // out of every hole: the rope comes off
-  const i = byId(s, t.implement);
-  if (!mudAt(s, t.pos.x, t.pos.y) && !(i && mudAt(s, i.pos.x, i.pos.y))) {
+  // well clear of every hole (not just over the rim, or it rolls straight back in): the rope comes off
+  if (clearOfMud(s, t)) {
     t.mud = undefined;
     v.tow = undefined;
     emit({ k: 'towedOut', vehicle: t.id, by: v.drive?.by ?? s.owner, coins: 0, tower: v.id });
+  }
+}
+
+/** Metres of firm ground a towed rig is dragged onto past the rim before the rope comes off. */
+export const TOW_CLEAR = 3;
+
+/** Is the rig (machine and what it pulls) all the way out of every hole, with TOW_CLEAR to spare? */
+export function clearOfMud(s: GameState, v: Vehicle): boolean {
+  const i = byId(s, v.implement);
+  const away = (m: Vehicle) => {
+    const pad = MACHINES[m.model].length / 2 + TOW_CLEAR;
+    for (const p of activeMud(s)) if (sq(m.pos.x - p.x) + sq(m.pos.y - p.y) < sq(p.r + pad)) return false;
+    return true;
+  };
+  return away(v) && (!i || away(i));
+}
+
+/**
+ * A machine half dragged out whose rope came off (untied, the tower's driver got out, it broke
+ * loose or fell apart): still in the hole, it settles back in, stuck (so a rope or a neighbour
+ * can free it again); on firm ground it's free. Never left frozen on a rope that isn't there.
+ */
+export function looseTows(s: GameState) {
+  for (const v of s.vehicles) {
+    if (!v.mud?.towed || s.vehicles.some(o => o.tow?.to === v.id)) continue;
+    const i = byId(s, v.implement);
+    if (mudAt(s, v.pos.x, v.pos.y) || (i && mudAt(s, i.pos.x, i.pos.y))) v.mud = { depth: 1, stuck: true };
+    else v.mud = undefined;
   }
 }
 

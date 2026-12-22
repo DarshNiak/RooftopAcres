@@ -6,11 +6,13 @@ import { step } from '../src/sim/tick';
 import { drainEvents } from '../src/sim/events';
 import { FIELDS, inRect, onRoad } from '../src/data/map';
 import { attach, trailOf } from '../src/sim/vehicles';
-import { activeMud, allMud, mudAt, TOW_FEE } from '../src/sim/mud';
+import { activeMud, allMud, clearOfMud, mudAt, TOW_CLEAR, TOW_FEE } from '../src/sim/mud';
+import { MACHINES } from '../src/data/machines';
+import { Predictor } from '../src/net/predict';
 import { hashState } from '../src/sim/hash';
 import type { Command } from '../src/sim/commands';
 
-const ME = 'yumpri';
+const ME = 'yumpri', FRIEND = 'vortex';
 const farm = (id = 'mudfarm') => createFarm({ farmId: id, name: 'M', owner: ME });
 const byModel = (s: GameState, m: string) => s.vehicles.find(v => v.model === m)!;
 const run = (s: GameState, n: number, cmds: () => Command[] = () => []) => { for (let i = 0; i < n; i++) step(s, cmds()); };
@@ -93,6 +95,9 @@ describe('mud holes', () => {
     expect(t.mud).toBeUndefined();
     expect(helper.tow).toBeUndefined();
     expect(mudAt(s, t.pos.x, t.pos.y)).toBeUndefined();
+    // dragged well clear, not left on the rim to roll straight back in
+    expect(Math.hypot(t.pos.x - p.x, t.pos.y - p.y)).toBeGreaterThanOrEqual(p.r + MACHINES[t.model].length / 2 + TOW_CLEAR - 0.01);
+    expect(clearOfMud(s, t)).toBe(true);
     expect(drainEvents().some(e => e.k === 'towedOut' && e.coins === 0)).toBe(true);
 
     // the other way round: Rusty can't shift the old combine
@@ -106,6 +111,78 @@ describe('mud holes', () => {
     run(s, 100, () => gas(t));
     expect(h.pos).toEqual(at);
     expect(h.mud?.stuck).toBe(true);
+    drainEvents();
+  });
+
+  it('a friend sitting in the stuck machine (its moves come from their phone) is still dragged all the way out', () => {
+    const s = farm(), t = byModel(s, 't_rusty');
+    s.members.push(FRIEND);
+    const p = lineUp(s, t, 0);
+    s.money = 1e6;
+    step(s, [{ type: 'buyMachine', by: ME, model: 't_small' }]);
+    const helper = byModel(s, 't_small');
+    helper.pos = { x: p.x + 9, y: p.y }; helper.dir = { x: 1, y: 0 };
+    expect(step(s, [{ type: 'enterDrive', by: FRIEND, vehicle: t.id }, { type: 'enterDrive', by: ME, vehicle: helper.id }])).toEqual([null, null]);
+    t.mud = { depth: 1, stuck: true };
+    expect(step(s, [{ type: 'tow', by: ME, vehicle: helper.id, on: true }])).toEqual([null]);
+    // the friend's phone keeps saying "still here, on the gas" from where it got stuck
+    const stale = [t.pos.x, t.pos.y, 1, 0, 0, 0, 0, 0, 100, 0];
+    const results: (string | null)[] = [];
+    for (let i = 0; i < 400 && t.mud; i++) results.push(...step(s, [...gas(helper), { type: 'pose', by: FRIEND, vehicle: t.id, p: stale }]));
+    expect(results.every(r => r === null)).toBe(true);
+    expect(t.mud).toBeUndefined();
+    expect(clearOfMud(s, t)).toBe(true);
+    expect(Math.hypot(t.pos.x - p.x, t.pos.y - p.y)).toBeGreaterThan(p.r + 3);
+    // free again: the friend's next pose from where the farm left it is taken as given
+    const next = [t.pos.x + 0.1, t.pos.y, 1, 0, 1, 0, 0, 0, 100, 0];
+    expect(step(s, [{ type: 'pose', by: FRIEND, vehicle: t.id, p: next }])).toEqual([null]);
+    expect(t.pos.x).toBeCloseTo(next[0], 5);
+    drainEvents();
+  });
+
+  it('on a friend\'s phone, a machine on a tow rope is drawn and sent where the farm has dragged it', () => {
+    const s = farm(), t = byModel(s, 't_rusty');
+    s.members.push(FRIEND);
+    lineUp(s, t, 0);
+    step(s, [{ type: 'enterDrive', by: FRIEND, vehicle: t.id }]);
+    t.mud = { depth: 0, stuck: false, towed: true };
+    const sent: Command[] = [];
+    const pred = new Predictor(FRIEND, c => sent.push(c), () => 0);
+    pred.setInput(0, 100);
+    pred.update(s, 100);
+    t.pos = { x: t.pos.x + 2, y: t.pos.y };   // the rope pulled it on the farm
+    pred.update(s, 100);
+    const last = sent[sent.length - 1] as Extract<Command, { type: 'pose' }>;
+    expect([last.p[0], last.p[1]]).toEqual([t.pos.x, t.pos.y]);
+    expect(pred.view(s).vehicles.find(v => v.id === t.id)!.pos).toEqual(t.pos);
+    expect(pred.local(t.id)).toBeNull();
+  });
+
+  it('a rope that comes off half way leaves the machine stuck again (a rope or a neighbour can still free it), never frozen', () => {
+    const s = farm(), t = byModel(s, 't_rusty');
+    const p = lineUp(s, t, 0);
+    t.mud = { depth: 1, stuck: true };
+    s.money = 1e6;
+    step(s, [{ type: 'buyMachine', by: ME, model: 't_small' }]);
+    const helper = byModel(s, 't_small');
+    helper.pos = { x: p.x + 9, y: p.y }; helper.dir = { x: 1, y: 0 };
+    step(s, [{ type: 'enterDrive', by: ME, vehicle: helper.id }]);
+    step(s, [{ type: 'tow', by: ME, vehicle: helper.id, on: true }]);
+    for (let i = 0; i < 400 && !t.mud?.towed; i++) step(s, gas(helper));
+    expect(t.mud?.towed).toBe(true);
+    // the tower's driver gets out mid-pull
+    step(s, [{ type: 'exitDrive', by: ME, vehicle: helper.id }]);
+    expect(t.mud).toEqual({ depth: 1, stuck: true });
+    expect(step(s, [{ type: 'callTow', by: ME, vehicle: t.id }])).toEqual([null]);
+    expect(t.mud).toBeUndefined();
+
+    // untied on firm ground (dragged past the rim, not yet clear): it's simply free
+    const u = farm('mudfarm'), r = byModel(u, 't_rusty');
+    const q = lineUp(u, r, 0);
+    r.pos = { x: q.x + q.r + 0.5, y: q.y };
+    r.mud = { depth: 0, stuck: false, towed: true };
+    step(u);
+    expect(r.mud).toBeUndefined();
     drainEvents();
   });
 
