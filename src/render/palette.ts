@@ -1,6 +1,6 @@
 // Colour palette (Appendix C) plus the in-between tones the painters need.
 export const PAL = {
-  grass: '#7CC45A', grassDark: '#73BB52', grassLight: '#86CB64', grassPatch: '#6AB24A', flowerA: '#FFF7E6', flowerB: '#F7D94C',
+  grass: '#6EAF4E', grassDark: '#73BB52', grassLight: '#86CB64', grassPatch: '#6AB24A', flowerA: '#FFF7E6', flowerB: '#F7D94C',
   pasture: '#86CC60',
   stubble: '#C9B07A', stubbleDark: '#B89C64', stubbleTick: '#E2CC92',
   cultivated: '#8B5E3C', cultivatedDark: '#7A5233', cultivatedLight: '#9C6C47',
@@ -9,7 +9,7 @@ export const PAL = {
   leafLight: '#9FD86E',
   hedge: '#4E8E3A', fence: '#8A6A45',
   asphalt: '#6E6A66', roadEdge: '#5A5652', roadLine: '#F5F0E1',
-  gravel: '#B9A98A', gravelEdge: '#A08F6E', paving: '#C8BBA4',
+  gravel: '#A49272', gravelEdge: '#A08F6E', paving: '#C8BBA4',
   water: '#5DB7E8', waterDeep: '#4AA3D6', waterLight: '#8FD0F2', foam: '#E6F6FF', shore: '#B9A98A',
   bridge: '#A27B52', bridgeRail: '#6B4C2E',
   panel: '#FFF7E6', outline: '#8A6A45', text: '#3E2F22',

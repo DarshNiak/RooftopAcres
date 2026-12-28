@@ -11,7 +11,7 @@ import { FIELDS, MAP_SIZE, PASTURES, PONDS, POIS, RIVER, ROADS, WINDMILL, inRect
 import { BUILDINGS, generateTrees, type Building } from './objects';
 import { shade } from './palette';
 import { patch } from './textures';
-import { heightAt, smoothLine } from './terrain';
+import { GROUND_U, heightAt, smoothLine } from './terrain';
 
 const tint = new Color();
 /** Non-indexed copy of a geometry with a flat vertex colour. */
@@ -341,10 +341,11 @@ export class Props3D {
       const maskTex = new CanvasTexture(mc);
       const carpetMat = new MeshLambertMaterial({ vertexColors: true });
       patch(carpetMat, {
-        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn, ...SEASON_U, ...ATMOS_U },
+        key: 'carpet', uniforms: { uTime: this.time, uCam: this.carpetCentre, uMask: { value: maskTex }, uT: { value: T }, uOn: this.carpetOn, ...SEASON_U, ...ATMOS_U, ...GROUND_U },
         vertPre: 'uniform float uTime, uT, uOn, uSnow, uWind; uniform vec2 uCam; uniform sampler2D uMask;',
-        fragPre: 'uniform float uAutumn, uWet;' + CLOUD_GLSL,
+        fragPre: 'uniform float uAutumn, uWet, uTone;' + CLOUD_GLSL,
         fragColor: `
+          diffuseColor.rgb *= 0.25 + 0.75 * uTone; // in step with the ground under them (terrain.ts)
           float cg = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 5.0, 0.0, 1.0);
           float cl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.5, 0.22) * (cl / 0.55), cg * uAutumn * 0.75);

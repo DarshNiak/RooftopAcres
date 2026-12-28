@@ -6,6 +6,7 @@ import {
   AdditiveBlending, BufferGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Object3D, PlaneGeometry, RingGeometry, Vector3, BoxGeometry, ExtrudeGeometry, LatheGeometry, Shape, Vector2,
 } from 'three';
+import type { Tyre } from './tracks3d';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelOf, partsOf, seatOf, trailerBed, type Box, type Cyl, type Ext, type Seat } from './models';
@@ -280,6 +281,8 @@ const HOP_S = 0.45;
 
 export class VehicleObj {
   readonly root = new Group();
+  /** each tyre's place on the machine and its width (tracks3d.ts lays its marks) */
+  readonly tyres: Tyre[] = [];
   private wheels: { o: Object3D; piv: Object3D; r: number; x: number; z: number; h: number }[] = [];
   private steerers: Object3D[] = [];
   /** body (cab, bonnet, mudguards…): fixed to the chassis */
@@ -347,6 +350,9 @@ export class VehicleObj {
       const piv = new Group(); piv.position.copy(w.pos);
       const m = new Mesh(w.geo, tyreMat); m.castShadow = true; piv.add(m);
       this.chassis.add(piv); this.wheels.push({ o: m, piv, r: w.r, x: w.pos.x, z: w.pos.z, h: w.pos.y });
+      if (!w.geo.boundingBox) w.geo.computeBoundingBox();
+      const bb = w.geo.boundingBox!;
+      this.tyres.push({ x: w.pos.x, z: w.pos.z, w: Math.max(0.12, bb.max.z - bb.min.z) });
       if (w.steer) this.steerers.push(piv);
     }
     if (t.pipe) {
