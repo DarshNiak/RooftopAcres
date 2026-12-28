@@ -17,7 +17,7 @@ import { fieldGate } from '../sim/nav';
 
 const M = MAP_SIZE;
 const RIM = 30; // flat margin outside the map before hills rise
-/** The valley floor's albedo scale: a little under the palette's, so the noon sun doesn't flatten the meadow's patches. */
+/** The valley floor's albedo scale: a little under the palette's, so the meadow is a natural green and its patches show. */
 export const GROUND_U = { uTone: { value: 0.82 } };
 
 function vnoise(x: number, y: number) {
