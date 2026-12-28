@@ -18,7 +18,7 @@ import { fieldGate } from '../sim/nav';
 const M = MAP_SIZE;
 const RIM = 30; // flat margin outside the map before hills rise
 /** The valley floor's albedo scale: a little under the palette's, so the meadow is a natural green and its patches show. */
-export const GROUND_U = { uTone: { value: 0.82 } };
+export const GROUND_U = { uTone: { value: 0.88 } };
 
 function vnoise(x: number, y: number) {
   return Math.sin(x * 0.011 + Math.sin(y * 0.007) * 2) * 0.5 + Math.sin(y * 0.013 + x * 0.004) * 0.35 + Math.sin((x + y) * 0.023) * 0.15;
@@ -171,7 +171,7 @@ export function yardAtlas(): YardAtlas {
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] === 0) continue;
     const grassy = d[i + 1] > d[i] + 12;
-    const k = (Math.random() - 0.5) * (grassy ? 22 : 30) + (Math.random() < 0.04 ? 26 : 0) - (Math.random() < 0.05 ? 24 : 0);
+    const k = (Math.random() - 0.5) * (grassy ? 18 : 24) + (Math.random() < 0.05 ? 24 : 0) - (Math.random() < 0.03 ? 18 : 0);
     d[i] = Math.max(0, Math.min(255, d[i] + k)); d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + k)); d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + k * 0.9));
   }
   g.putImageData(img, 0, 0);
@@ -206,24 +206,24 @@ function yardFine(g: CanvasRenderingContext2D, r: { x: number; y: number; w: num
   g.fillStyle = PAL.gravel; g.fillRect(r.x, r.y, r.w, r.h);
   const area = r.w * r.h;
   // broad and small patches of packed earth and cleaner gravel
-  for (let i = 0; i < area / 60; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(3, 12), Math.random() < 0.55 ? '120,104,78' : '200,188,160', 0.4);
-  for (let i = 0; i < area / 10; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(0.5, 2.2), Math.random() < 0.5 ? '128,110,82' : '196,184,156', 0.3);
+  for (let i = 0; i < area / 60; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(3, 12), Math.random() < 0.5 ? '136,118,88' : '210,198,170', 0.36);
+  for (let i = 0; i < area / 10; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(0.5, 2.2), Math.random() < 0.5 ? '140,122,92' : '212,200,174', 0.28);
   // the lane in from the road: a worn band, two ruts, a lighter crown between
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rd = nearestRoad(cx, cy);
   const ex = Math.max(r.x, Math.min(r.x + r.w, rd.x)), ey = Math.max(r.y, Math.min(r.y + r.h, rd.y));
   const bend = rnd(-8, 8);
   const lane = (w: number, col: string) => { g.beginPath(); g.moveTo(rd.x, rd.y); g.lineTo(ex, ey); g.quadraticCurveTo((ex + cx) / 2, (ey + cy) / 2 + bend, cx, cy); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
   g.lineCap = 'round'; g.lineJoin = 'round';
-  lane(6.5, 'rgba(126,108,80,0.32)');
-  lane(2.9, 'rgba(98,82,60,0.5)');
-  lane(1.3, 'rgba(190,176,146,0.75)');
+  lane(6.5, 'rgba(138,120,90,0.3)');
+  lane(2.9, 'rgba(112,94,68,0.46)');
+  lane(1.3, 'rgba(212,200,172,0.7)');
   // turning circles: pairs of tyre tracks round the places machines turn and stand
   for (let i = 0; i < 5; i++) {
     const tx = cx + rnd(-r.w * 0.3, r.w * 0.3), ty = cy + rnd(-r.h * 0.3, r.h * 0.3), ra = rnd(6, 12), rb = ra * rnd(0.6, 0.9), rot = rnd(0, Math.PI);
     const a0 = rnd(0, Math.PI * 2), a1 = a0 + rnd(Math.PI, Math.PI * 1.9);
     for (const o of [-0.85, 0.85]) {
       g.beginPath(); g.ellipse(tx, ty, ra + o, rb + o, rot, a0, a1);
-      g.strokeStyle = 'rgba(96,80,58,0.3)'; g.lineWidth = rnd(0.45, 0.65); g.stroke();
+      g.strokeStyle = 'rgba(104,88,64,0.32)'; g.lineWidth = rnd(0.45, 0.65); g.stroke();
     }
   }
   // oil drips and damp patches near where things are parked
@@ -232,13 +232,13 @@ function yardFine(g: CanvasRenderingContext2D, r: { x: number; y: number; w: num
     blob(ox, oy, rnd(0.5, 1.6), '44,38,32', 0.55);
     for (let k = 0; k < 4; k++) blob(ox + rnd(-1.5, 1.5), oy + rnd(-1.5, 1.5), rnd(0.12, 0.35), '40,34,30', 0.6);
   }
-  for (let i = 0; i < area / 1500; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(2, 5), '92,82,66', 0.35);
+  for (let i = 0; i < area / 1500; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(2, 5), '120,108,88', 0.25);
   // grass creeping in: green patches along the edges and in the corners
   for (let i = 0; i < (r.w + r.h) * 2.4; i++) {
     const side = Math.floor(Math.random() * 4), d = Math.pow(Math.random(), 2.2) * 6;
     const x = side === 0 ? r.x + d : side === 1 ? r.x + r.w - d : rnd(r.x, r.x + r.w);
     const y = side === 2 ? r.y + d : side === 3 ? r.y + r.h - d : rnd(r.y, r.y + r.h);
-    blob(x, y, rnd(0.5, 2.2), Math.random() < 0.7 ? '104,160,66' : '140,190,90', 0.6);
+    blob(x, y, rnd(0.5, 2.2), Math.random() < 0.7 ? '112,176,70' : '150,204,96', 0.6);
   }
   g.restore();
 }
@@ -251,9 +251,9 @@ function yardTop(g: CanvasRenderingContext2D, r: { x: number; y: number; w: numb
   const area = r.w * r.h;
   for (let i = 0; i < area * 0.7; i++) {
     const x = rnd(r.x, r.x + r.w), y = rnd(r.y, r.y + r.h), s = rnd(0.07, 0.22), rot = rnd(0, Math.PI);
-    g.fillStyle = 'rgba(70,58,42,0.35)'; g.beginPath(); g.ellipse(x + s * 0.3, y + s * 0.35, s, s * 0.7, rot, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(96,82,62,0.28)'; g.beginPath(); g.ellipse(x + s * 0.3, y + s * 0.35, s, s * 0.7, rot, 0, Math.PI * 2); g.fill();
     const v = Math.random();
-    g.fillStyle = v < 0.4 ? 'rgba(214,204,182,0.9)' : v < 0.75 ? 'rgba(176,164,140,0.9)' : 'rgba(150,140,126,0.9)';
+    g.fillStyle = v < 0.4 ? 'rgba(236,228,208,0.9)' : v < 0.75 ? 'rgba(204,192,168,0.9)' : 'rgba(176,166,150,0.9)';
     g.beginPath(); g.ellipse(x, y, s, s * 0.7, rot, 0, Math.PI * 2); g.fill();
   }
   // blades of grass along the edges, thinning out into the yard
@@ -263,7 +263,7 @@ function yardTop(g: CanvasRenderingContext2D, r: { x: number; y: number; w: numb
     const x = side === 0 ? r.x + d : side === 1 ? r.x + r.w - d : rnd(r.x, r.x + r.w);
     const y = side === 2 ? r.y + d : side === 3 ? r.y + r.h - d : rnd(r.y, r.y + r.h);
     const a = rnd(0, Math.PI * 2), l = rnd(0.18, 0.45);
-    g.strokeStyle = Math.random() < 0.6 ? 'rgba(86,142,52,0.85)' : 'rgba(130,180,80,0.85)'; g.lineWidth = rnd(0.05, 0.1);
+    g.strokeStyle = Math.random() < 0.6 ? 'rgba(96,160,58,0.85)' : 'rgba(140,196,84,0.85)'; g.lineWidth = rnd(0.05, 0.1);
     g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
   }
   g.restore();
@@ -455,8 +455,8 @@ export class Terrain {
         // weather touches: drifting cloud shadows; puddles on bare ground in the rain
         float bareG = (1.0 - gr) * inside * (1.0 - uSnow);
         float pud = puddleAt(gw, bareG);
-        // a real meadow is a softer, less saturated green than the pure palette one (snow and bare ground left as they are)
-        gc = mix(vec3(dot(gc, vec3(0.3, 0.59, 0.11))), gc, 1.0 - 0.2 * gr * (1.0 - uSnow));
+        // sunny but not neon: the palette green, a shade softer (snow and bare ground left as they are)
+        gc = mix(vec3(dot(gc, vec3(0.3, 0.59, 0.11))), gc, 1.0 - 0.06 * gr * (1.0 - uSnow));
         diffuseColor.rgb = gc * cloudShade(gw) * mix(1.0, uTone, 1.0 - uSnow * 0.5);`,
       fragEnd: 'gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * bareG);',
     });
