@@ -888,6 +888,8 @@ Replaces the anonymous device profile below as the identity:
 
 > **Sharp farm yards (v0.66.1).** Render only. The four gravel yards are drawn into one atlas canvas at 5 px/m (about 1270×1275 px, ~8 MB on the GPU with mipmaps, ~0.3 s to draw at load on a desktop), which the ground shader samples inside each yard's rect (uniform arrays uYR/uYA, one lookup) over the macro colour; the macro keeps only the yards' broad patches for the far view. The paved town stays in the macro. Real-phone load time unmeasured.
 
+> **Brighter, sunnier valley (v0.66.2).** Player feedback: v0.66 felt dark and dull. Ground tone uTone 0.82 → 0.88, meadow desaturation 0.2 → 0.06, palette grass #6EAF4E → #72B54F, gravel #A49272 → #B6A480, yard atlas patches and ruts a shade lighter. A trial at 0.93 / #78BE50 went back to the old neon look and was dropped.
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).
