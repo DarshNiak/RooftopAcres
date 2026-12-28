@@ -13,9 +13,12 @@ import { BRIDGES, FIELDS, MAP_SIZE, PASTURES, PONDS, POIS, RIVER, ROADS, type Pt
 import { PAL } from './palette';
 import { detailTexture, maxAniso, patch, roadTexture } from './textures';
 import { generateTrees } from './objects';
+import { fieldGate } from '../sim/nav';
 
 const M = MAP_SIZE;
 const RIM = 30; // flat margin outside the map before hills rise
+/** The valley floor's albedo scale: a little under the palette's, so the noon sun doesn't flatten the meadow's patches. */
+export const GROUND_U = { uTone: { value: 0.82 } };
 
 function vnoise(x: number, y: number) {
   return Math.sin(x * 0.011 + Math.sin(y * 0.007) * 2) * 0.5 + Math.sin(y * 0.013 + x * 0.004) * 0.35 + Math.sin((x + y) * 0.023) * 0.15;
@@ -78,18 +81,90 @@ function ribbon(pts: Pt[], width: number, y: number | ((x: number, z: number) =>
   return g;
 }
 
+/** The nearest point of any road to (x, y). */
+function nearestRoad(x: number, y: number): { x: number; y: number } {
+  let best = { x, y }, bd = Infinity;
+  for (const r of ROADS) for (let i = 0; i < r.pts.length - 1; i++) {
+    const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const px = ax + dx * t, py = ay + dy * t, d = (px - x) ** 2 + (py - y) ** 2;
+    if (d < bd) { bd = d; best = { x: px, y: py }; }
+  }
+  return best;
+}
+
+/**
+ * A yard that machines use every day: packed earth and gravel that's never one colour, the lane worn
+ * in from the road (two dark wheel ruts with a lighter crown), turning circles, oil and wet patches,
+ * and grass creeping in round the edges where nothing drives. Town paving just gets weathered.
+ */
+function yardWear(g: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, paved: boolean) {
+  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+  const blob = (x: number, y: number, rad: number, col: string, a: number) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  };
+  g.save();
+  g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 6); g.clip();
+  const area = r.w * r.h;
+  // packed earth and gravel: darker and lighter patches, then grit
+  for (let i = 0; i < area / 60; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(3, 12), Math.random() < 0.55 ? '120,104,78' : '200,188,160', paved ? 0.18 : 0.4);
+  for (let i = 0; i < area * 1.4; i++) {
+    const v = Math.random();
+    g.fillStyle = v < 0.5 ? `rgba(96,82,60,${paved ? 0.14 : 0.3})` : `rgba(222,212,188,${paved ? 0.12 : 0.26})`;
+    g.fillRect(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), 1, 1);
+  }
+  if (!paved) {
+    // the lane in from the road to the middle of the yard: two ruts, a lighter crown between
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rd = nearestRoad(cx, cy);
+    const ex = Math.max(r.x, Math.min(r.x + r.w, rd.x)), ey = Math.max(r.y, Math.min(r.y + r.h, rd.y));
+    const lane = (w: number, col: string) => { g.beginPath(); g.moveTo(rd.x, rd.y); g.lineTo(ex, ey); g.quadraticCurveTo((ex + cx) / 2, (ey + cy) / 2 + rnd(-8, 8), cx, cy); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    lane(7, 'rgba(112,94,68,0.42)');
+    lane(2.2, 'rgba(206,194,166,0.35)');
+    // turning circles and the places machines stand: worn, darker rings
+    for (let i = 0; i < 4; i++) {
+      g.beginPath(); g.ellipse(cx + rnd(-r.w * 0.3, r.w * 0.3), cy + rnd(-r.h * 0.3, r.h * 0.3), rnd(7, 13), rnd(5, 10), rnd(0, Math.PI), 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(104,88,64,0.28)'; g.lineWidth = 2.2; g.stroke();
+    }
+    // oil drips and wet patches near where things are parked
+    for (let i = 0; i < area / 900; i++) blob(rnd(r.x + 6, r.x + r.w - 6), rnd(r.y + 6, r.y + r.h - 6), rnd(0.8, 2.4), '52,44,36', 0.5);
+    for (let i = 0; i < area / 1500; i++) blob(rnd(r.x, r.x + r.w), rnd(r.y, r.y + r.h), rnd(2, 5), '92,82,66', 0.35);
+    // grass creeping in along the edges and into the corners
+    for (let i = 0; i < (r.w + r.h) * 1.6; i++) {
+      const side = Math.floor(Math.random() * 4), d = Math.pow(Math.random(), 2.2) * 7;
+      const x = side === 0 ? r.x + d : side === 1 ? r.x + r.w - d : rnd(r.x, r.x + r.w);
+      const y = side === 2 ? r.y + d : side === 3 ? r.y + r.h - d : rnd(r.y, r.y + r.h);
+      blob(x, y, rnd(0.8, 2.6), Math.random() < 0.7 ? '104,160,66' : '140,190,90', 0.55);
+    }
+  }
+  g.restore();
+}
+
 /** Soft macro colour of the valley floor, 1 px per metre. */
 function macroTexture(): CanvasTexture {
   const c = document.createElement('canvas'); c.width = M; c.height = M;
   const g = c.getContext('2d')!;
   g.fillStyle = PAL.grass; g.fillRect(0, 0, M, M);
-  // large soft patches of lighter / darker grass
-  for (let i = 0; i < 1100; i++) {
-    const x = Math.random() * M, y = Math.random() * M, r = 8 + Math.random() * 40;
-    const col = Math.random() < 0.5 ? '98,170,68' : '150,210,112';
+  const blob = (x: number, y: number, r: number, col: string, a: number) => {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(${col},0.42)`); gr.addColorStop(1, `rgba(${col},0)`);
+    gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
     g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  // a real meadow is never one green: broad lush (darker) and thinner (paler) zones…
+  for (let i = 0; i < 260; i++) blob(Math.random() * M, Math.random() * M, 30 + Math.random() * 70, Math.random() < 0.6 ? '78,146,54' : '146,196,98', 0.34);
+  // …large soft patches of lighter / darker grass…
+  for (let i = 0; i < 1100; i++) blob(Math.random() * M, Math.random() * M, 8 + Math.random() * 40, Math.random() < 0.5 ? '90,160,62' : '150,210,112', 0.42);
+  // …small patches you see close up (a few metres: richer and thinner turf)…
+  for (let i = 0; i < 5200; i++) blob(Math.random() * M, Math.random() * M, 2.5 + Math.random() * 8, Math.random() < 0.55 ? '66,128,46' : '152,206,106', 0.4);
+  // …drier, straw-tinted spots where the soil is thin…
+  for (let i = 0; i < 320; i++) blob(Math.random() * M, Math.random() * M, 4 + Math.random() * 14, '176,184,104', 0.32);
+  // …and clumps: tussocks, clover, thistles (a metre or two each)
+  for (let i = 0; i < 26000; i++) {
+    const x = Math.random() * M, y = Math.random() * M, k = Math.random();
+    g.fillStyle = k < 0.55 ? 'rgba(58,118,40,0.30)' : k < 0.9 ? 'rgba(160,214,110,0.26)' : 'rgba(190,186,110,0.30)';
+    g.fillRect(x, y, 1 + Math.random() * 1.5, 1 + Math.random() * 1.5);
   }
   // soft shade under every tree (cheap ambient occlusion)
   for (const t of generateTrees()) {
@@ -122,11 +197,18 @@ function macroTexture(): CanvasTexture {
     g.fillStyle = p.kind === 'town' ? PAL.paving : PAL.gravel;
     g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 6); g.fill();
     g.strokeStyle = 'rgba(140,120,90,0.5)'; g.lineWidth = 2; g.stroke();
+    yardWear(g, r, p.kind === 'town');
   }
   for (const p of PASTURES) { g.fillStyle = PAL.pasture; g.fillRect(p.rect.x, p.rect.y, p.rect.w, p.rect.h); }
   // bare soil under every field (no frame round it: the meadow runs right up to the field)
   for (const f of FIELDS) {
     const r = f.rect;
+    // the uncut strip along the edge (the mower never quite reaches it): longer, darker grass
+    g.strokeStyle = 'rgba(60,120,42,0.34)'; g.lineWidth = 5; g.strokeRect(r.x - 1.5, r.y - 1.5, r.w + 3, r.h + 3);
+    // the gate: grass worn to bare earth where every machine turns in
+    const gt = fieldGate(r);
+    blob(gt.x, gt.y, 9, '126,104,72', 0.75);
+    blob(gt.x + (Math.random() - 0.5) * 6, gt.y + (Math.random() - 0.5) * 6, 6, '104,86,58', 0.5);
     g.fillStyle = '#7A6040'; g.fillRect(r.x, r.y, r.w, r.h);
   }
   const t = new CanvasTexture(c);
@@ -211,14 +293,18 @@ export class Terrain {
     const groundMat = new MeshLambertMaterial({ map: macro, vertexColors: true });
     patch(groundMat, {
       key: 'ground',
-      uniforms: { detailMap: { value: detailTexture() }, ...SEASON_U, ...ATMOS_U },
-      fragPre: 'uniform sampler2D detailMap; uniform float uSnow, uAutumn, uWet;' + CLOUD_GLSL + PUDDLE_GLSL,
+      uniforms: { detailMap: { value: detailTexture() }, ...SEASON_U, ...ATMOS_U, ...GROUND_U },
+      fragPre: 'uniform sampler2D detailMap; uniform float uSnow, uAutumn, uWet, uTone;' + CLOUD_GLSL + PUDDLE_GLSL,
       frag: `
         vec2 gw = vWPos.xz;
         float inside = step(0.0, gw.x) * step(gw.x, ${M}.0) * step(0.0, gw.y) * step(gw.y, ${M}.0);
         diffuseColor.rgb = mix(vec3(${base.r.toFixed(4)}, ${base.g.toFixed(4)}, ${base.b.toFixed(4)}), diffuseColor.rgb, inside);
         vec3 dA = texture2D(detailMap, gw * 0.31).rgb, dB = texture2D(detailMap, gw * 0.043).rgb;
         diffuseColor.rgb *= mix(vec3(1.0), (dA * 0.55 + dB * 0.45) * 2.0, 0.9);
+        // bare ground (yards, gates, banks): fine grit and pebbles close up
+        float bare0 = (1.0 - clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 5.0, 0.0, 1.0)) * inside;
+        vec3 dC = texture2D(detailMap, gw * 1.37).rgb;
+        diffuseColor.rgb *= mix(vec3(1.0), dC * 2.0, bare0 * 0.6);
         // seasons (M14): autumn browns the grass, rain darkens it, winter covers it with snow
         vec3 gc = diffuseColor.rgb;
         float gr = clamp((gc.g - max(gc.r, gc.b)) * 5.0, 0.0, 1.0);
@@ -229,7 +315,9 @@ export class Terrain {
         // weather touches: drifting cloud shadows; puddles on bare ground in the rain
         float bareG = (1.0 - gr) * inside * (1.0 - uSnow);
         float pud = puddleAt(gw, bareG);
-        diffuseColor.rgb = gc * cloudShade(gw);`,
+        // a real meadow is a softer, less saturated green than the pure palette one (snow and bare ground left as they are)
+        gc = mix(vec3(dot(gc, vec3(0.3, 0.59, 0.11))), gc, 1.0 - 0.2 * gr * (1.0 - uSnow));
+        diffuseColor.rgb = gc * cloudShade(gw) * mix(1.0, uTone, 1.0 - uSnow * 0.5);`,
       fragEnd: 'gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * bareG);',
     });
     const ground = new Mesh(geo, groundMat);

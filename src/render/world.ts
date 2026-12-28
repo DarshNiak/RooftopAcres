@@ -28,7 +28,7 @@ import { cellState, fertOf, groundOf, PLANTED, plantOf } from '../sim/cells';
 import { Camera, CHASE_FAR } from './camera';
 import { PAL, shade } from './palette';
 import { Sky } from './sky';
-import { Terrain } from './terrain';
+import { GROUND_U, Terrain } from './terrain';
 import { Fields3D, LOOKS } from './fields3d';
 import { Props3D } from './props3d';
 import { Weather3D } from './weather3d';
@@ -43,6 +43,8 @@ import { crewOf, farmerCrew } from './crew';
 import { surfaceAt } from '../sim/physics';
 import { setMaxAniso } from './textures';
 import { XRMode } from './xr';
+import { Tracks } from './tracks3d';
+import { SEASON_U } from './seasonlook';
 import { HALF } from './xrtable';
 import { TEST_MODE, TICK_MS } from '../config';
 
@@ -168,6 +170,8 @@ export class WorldRenderer {
   private animals: Animals3D;
   private plants: Plants3D;
   private mud: Mud3D;
+  /** tyre marks where machines have driven (tracks3d.ts) */
+  private tracks: Tracks;
   private vobjs = new Map<number, VehicleObj>();
   /** per machine: where its ground roughness was last looked up (refreshed every couple of metres) */
   private rough = new Map<number, { x: number; y: number; r: number }>();
@@ -223,6 +227,8 @@ export class WorldRenderer {
   }
   /** tests and screenshots: force parts of the season/weather look */
   lookOverride: Partial<import('./seasonlook').Look> = {};
+  /** the valley floor's brightness (terrain.ts; debug and screenshots) */
+  readonly groundTone = GROUND_U.uTone;
   /** frames per second over the last second */
   fps = 60;
   /** last frame's draw calls and triangles (debug) */
@@ -270,6 +276,7 @@ export class WorldRenderer {
     this.animals = new Animals3D(this.scene);
     this.plants = new Plants3D(this.scene);
     this.mud = new Mud3D(this.scene);
+    this.tracks = new Tracks(this.scene);
     this.scene.add(this.ring);
     const fm = new MeshBasicMaterial({ color: '#FFF7E6', transparent: true, opacity: 0.95, depthWrite: false });
     for (let i = 0; i < 4; i++) this.fieldFrame.add(new Mesh(new BoxGeometry(1, 1, 1), fm));
@@ -526,6 +533,9 @@ export class WorldRenderer {
 
     // vehicles
     const seen = new Set<number>();
+    // tyre marks: not in battery saver, on the two lightest quality steps or in tests
+    const marks = !TEST_MODE && this.quality.mode !== 'battery' && (this.quality.mode === 'best' || this.quality.level >= 2);
+    const tNow = performance.now(), snow = SEASON_U.uSnow.value;
     const extra: ExtraPoint[] = [];
     const tip = new Vector3();
     for (const v of s.vehicles) {
@@ -542,6 +552,7 @@ export class WorldRenderer {
       const aim = into ? { ...this.pose(into).pos, z: 1.8 } : SILO_TOP;
       o.crew(crewOf(s, v), v.rider ? farmerCrew(v.rider) : null);
       o.update(v, p.pos, p.dir, dt, day.night, aim, this.roughAt(s, v.id, p.pos.x, p.pos.y));
+      if (marks) this.tracks.lay(s, v, o.tyres, p.pos, p.dir, tNow, snow);
       o.near(eye);
       // grain stream from the pipe into the silo (§23 Unload)
       const piping = v.pipe ? v.pipe.to !== undefined : v.mode === 'unloading';
@@ -604,6 +615,7 @@ export class WorldRenderer {
       }
     }
     for (const [id, o] of this.vobjs) if (!seen.has(id)) { this.scene.remove(o.root); o.dispose(); this.vobjs.delete(id); }
+    this.tracks.frame(tNow, marks);
 
     // selection
     const sel = this.selectedVehicle != null ? s.vehicles.find(v => v.id === this.selectedVehicle) : null;
