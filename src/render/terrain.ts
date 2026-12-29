@@ -18,7 +18,7 @@ import { fieldGate } from '../sim/nav';
 const M = MAP_SIZE;
 const RIM = 30; // flat margin outside the map before hills rise
 /** The valley floor's albedo scale: a little under the palette's, so the meadow is a natural green and its patches show. */
-export const GROUND_U = { uTone: { value: 0.88 } };
+export const GROUND_U = { uTone: { value: 0.97 } };
 
 function vnoise(x: number, y: number) {
   return Math.sin(x * 0.011 + Math.sin(y * 0.007) * 2) * 0.5 + Math.sin(y * 0.013 + x * 0.004) * 0.35 + Math.sin((x + y) * 0.023) * 0.15;
@@ -456,7 +456,7 @@ export class Terrain {
         float bareG = (1.0 - gr) * inside * (1.0 - uSnow);
         float pud = puddleAt(gw, bareG);
         // sunny but not neon: the palette green, a shade softer (snow and bare ground left as they are)
-        gc = mix(vec3(dot(gc, vec3(0.3, 0.59, 0.11))), gc, 1.0 - 0.06 * gr * (1.0 - uSnow));
+        gc = mix(vec3(dot(gc, vec3(0.3, 0.59, 0.11))), gc, 1.0 - 0.14 * gr * (1.0 - uSnow));
         diffuseColor.rgb = gc * cloudShade(gw) * mix(1.0, uTone, 1.0 - uSnow * 0.5);`,
       fragEnd: 'gl_FragColor.rgb = wetLook(gl_FragColor.rgb, pud, uPuddle * bareG);',
     });

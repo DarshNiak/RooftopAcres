@@ -890,6 +890,8 @@ Replaces the anonymous device profile below as the identity:
 
 > **Brighter, sunnier valley (v0.66.2).** Player feedback: v0.66 felt dark and dull. Ground tone uTone 0.82 → 0.88, meadow desaturation 0.2 → 0.06, palette grass #6EAF4E → #72B54F, gravel #A49272 → #B6A480, yard atlas patches and ruts a shade lighter. A trial at 0.93 / #78BE50 went back to the old neon look and was dropped.
 
+> **Brighter still (v0.66.3).** Player asked for even brighter. uTone 0.88 → 0.97 with meadow desaturation 0.06 → 0.14 (brighter, not more saturated, so it stays off neon); palette grass #72B54F → #76BA54, gravel #B6A480 → #BEAC88.
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).
