@@ -857,7 +857,7 @@ export class Hud {
     sheet.innerHTML = `<h2>⚙️ Sound & settings</h2>
       <div class="settings">
         ${slider('master', '🔊 Master')}${slider('music', '🎵 Music')}${slider('sfx', '✨ Effects')}${slider('ambience', '🐦 Ambience')}${slider('engines', '🚜 Engines')}
-        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration on tap')}${toggle('walk', '🧑‍🌾 Walk around (your farmer on foot, with a joystick)')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
+        ${toggle('muted', '🔇 Mute everything')}${toggle('haptics', '📳 Vibration (taps, and a knock at full steering lock)')}${toggle('walk', '🧑‍🌾 Walk around (your farmer on foot, with a joystick)')}${'Notification' in window ? toggle('notify', '🔔 Notifications while the game is in the background') : ''}
       </div>
       <h3>♿ Accessibility</h3>
       <p class="hint"><b>🔠 Text size</b> — menus, cards, tips and the names on the map. Only affects this device.</p>

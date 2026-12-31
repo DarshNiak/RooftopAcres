@@ -894,6 +894,8 @@ Replaces the anonymous device profile below as the identity:
 
 > **Shorter tyre trails (v0.66.4).** Player asked for shorter trails to cut load. CAP 3200 → 900 quads, SEG 0.7 → 1.0 m, lives grass 150→20 s, yard 240→30, snow 300→40, soil 420→45, ploughed 600→60. Fade pass every 500 ms (was 250) over live marks only, uploading just the changed colour range (it used to upload the whole buffer, ~200 KB, four times a second); nothing to do when no mark is showing; draw range limited to slots used.
 
+> **Steering end-stop haptic (v0.67.0).** New ui/haptics.ts `bump(strong)`: navigator.vibrate where it exists ([40,35,40] for strong), otherwise the iOS 18+ trick of clicking the label of a hidden `<input type=checkbox switch>` (one system tick; a second 70 ms later for strong; the second may not fire outside the touch handler). drive.ts fires it once when the wheel drag reaches ±lock (within 0.5°), re-armed when 10° back. Respects settings.haptics. Older iOS (17 and below) has no web haptics at all. Not yet tried on a real iPhone.
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).

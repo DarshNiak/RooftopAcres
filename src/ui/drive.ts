@@ -38,6 +38,7 @@ export interface DriveActions {
 }
 
 import { applySettings, settings } from '../audio/core';
+import { bump } from './haptics';
 export const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
 /** Wheel turn options, lock to lock (a real tractor is about 720°); the setting lives in ⚙️ Sound & settings. */
@@ -179,6 +180,8 @@ export class DriveUI {
   // controls state
   private wheelDeg = 0;
   private grab: { id: number; a: number } | null = null;
+  /** the wheel is at full lock (a haptic knock fired; re-armed once turned back a little) */
+  private atLock = false;
   private gasOn = 0; private brakeOn = 0;
   /** the headset's controllers (render/xr.ts): left stick steers, the triggers are the pedals */
   readonly pad = { steer: 0, gas: 0, brake: 0 };
@@ -250,6 +253,10 @@ export class DriveUI {
       this.grab.a = a;
       const LOCK = lockDeg();
       this.wheelDeg = Math.max(-LOCK, Math.min(LOCK, this.wheelDeg + d));
+      // the end stop: a firm knock under your thumb when the wheel reaches full lock either way
+      const off = LOCK - Math.abs(this.wheelDeg);
+      if (off <= 0.5 && !this.atLock) { this.atLock = true; bump(true); }
+      else if (off > 10) this.atLock = false;
     });
     const release = (e: PointerEvent) => { if (this.grab?.id === e.pointerId) { this.grab = null; wheel.classList.remove('held'); } };
     wheel.addEventListener('pointerup', release);
