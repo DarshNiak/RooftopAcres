@@ -1,8 +1,8 @@
 // Tyre marks (render only, nothing in the sim): every machine leaves the prints of its own tyres
 // where it drives, at the real wheel spacing and tyre width: flattened, darker grass on the meadow,
 // pressed ruts in field soil (deepest in fresh ploughing), scuffs on the yard gravel, grey slush in
-// the snow. None on roads or in the mud holes (they have their own look). They fade over a few
-// minutes, the soil ones slowest. One mesh, one draw call: a ring of short quads, the oldest reused.
+// the snow. None on roads or in the mud holes (they have their own look). Short trails: they fade
+// within a minute or so, the soil ones slowest. One mesh, one draw call: a ring of short quads, the oldest reused.
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshLambertMaterial, type Scene } from 'three';
 import type { GameState, Vehicle } from '../sim/state';
 import { inRect, onRoad, POIS } from '../data/map';
@@ -10,19 +10,19 @@ import { cellState } from '../sim/cells';
 import { mudAt } from '../sim/mud';
 
 /** Quads kept (each is one tyre over SEG metres). */
-export const CAP = 3200;
+export const CAP = 900;
 /** Metres of travel per mark. */
-const SEG = 0.7;
+const SEG = 1.0;
 /** A jump longer than this (a reload, a tow-truck pull, a new farm) starts a fresh line, not a streak. */
 const JUMP = 6;
 
 /** What a tyre leaves on this ground: colour (albedo), opacity, seconds to fade; null = nothing. */
 export interface Mark { col: Color; a: number; life: number }
-const GRASS: Mark = { col: new Color('#3B5A27'), a: 0.34, life: 150 };
-const SOIL: Mark = { col: new Color('#3F2E1F'), a: 0.42, life: 420 };
-const LOOSE: Mark = { col: new Color('#2E2116'), a: 0.55, life: 600 };
-const YARD: Mark = { col: new Color('#4F4434'), a: 0.34, life: 240 };
-const SNOW: Mark = { col: new Color('#8C939E'), a: 0.5, life: 300 };
+const GRASS: Mark = { col: new Color('#3B5A27'), a: 0.34, life: 20 };
+const SOIL: Mark = { col: new Color('#3F2E1F'), a: 0.42, life: 45 };
+const LOOSE: Mark = { col: new Color('#2E2116'), a: 0.55, life: 60 };
+const YARD: Mark = { col: new Color('#4F4434'), a: 0.34, life: 30 };
+const SNOW: Mark = { col: new Color('#8C939E'), a: 0.5, life: 40 };
 
 /** The mark a tyre leaves at (x, y) on this farm, or null (road, mud hole, off the map). */
 export function markAt(s: GameState, x: number, y: number, snow: number): Mark | null {
@@ -58,6 +58,8 @@ export class Tracks {
   private last = new Map<string, { x: number; y: number }>();
   private lo = CAP; private hi = -1;
   private fadeAt = 0;
+  /** marks still showing; slots ever used (the draw range) */
+  private live = 0; private used = 0;
   private farm = '';
 
   constructor(scene: Scene) {
@@ -74,12 +76,14 @@ export class Tracks {
     this.mesh = new Mesh(this.geo, mat);
     this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.renderOrder = 1;
     this.mesh.visible = false;
+    this.geo.setDrawRange(0, 0);
     scene.add(this.mesh);
   }
 
   /** Forget every mark (a new farm, a fresh copy from the host). */
   clear() {
-    this.col.fill(0); this.alpha.fill(0); this.last.clear(); this.next = 0;
+    this.col.fill(0); this.alpha.fill(0); this.last.clear(); this.next = 0; this.live = 0; this.used = 0;
+    this.geo.setDrawRange(0, 0);
     const c = this.geo.attributes.color as BufferAttribute; c.clearUpdateRanges(); c.needsUpdate = true;
   }
 
@@ -117,6 +121,8 @@ export class Tracks {
     const nx = -dy / d * hw, ny = dx / d * hw;
     const h = 0.032;
     this.pos.set([ax - ex + nx, h, ay - ey + ny, ax - ex - nx, h, ay - ey - ny, bx + ex + nx, h, by + ey + ny, bx + ex - nx, h, by + ey - ny], i * 12);
+    if (this.alpha[i] <= 0) this.live++;
+    if (i + 1 > this.used) { this.used = i + 1; this.geo.setDrawRange(0, this.used * 6); }
     this.born[i] = now; this.life[i] = m.life * 1000; this.alpha[i] = m.a;
     for (let k = 0; k < 4; k++) this.col.set([m.col.r, m.col.g, m.col.b, m.a], i * 16 + k * 4);
     if (i < this.lo) this.lo = i;
@@ -133,19 +139,25 @@ export class Tracks {
       c.clearUpdateRanges(); c.addUpdateRange(this.lo * 16, (this.hi - this.lo + 1) * 16); c.needsUpdate = true;
       this.lo = CAP; this.hi = -1;
     }
-    if (now < this.fadeAt) return;
-    this.fadeAt = now + 250;
-    for (let i = 0; i < CAP; i++) {
+    // fade twice a second, touching only the marks still showing, and upload only what changed
+    if (now < this.fadeAt || this.live === 0) return;
+    this.fadeAt = now + 500;
+    let lo = CAP, hi = -1;
+    for (let i = 0; i < this.used; i++) {
       const a0 = this.alpha[i];
       if (a0 <= 0) continue;
       const age = (now - this.born[i]) / this.life[i];
-      // full for the first half of its life, then it fades out
-      const a = age >= 1 ? 0 : age < 0.5 ? a0 : a0 * (1 - (age - 0.5) * 2);
-      if (age >= 1) this.alpha[i] = 0;
+      if (age < 0.5) continue;               // full for the first half of its life
+      // then it fades out
+      const a = age >= 1 ? 0 : a0 * (1 - (age - 0.5) * 2);
+      if (age >= 1) { this.alpha[i] = 0; this.live--; }
       for (let k = 0; k < 4; k++) this.col[i * 16 + k * 4 + 3] = a;
+      if (i < lo) lo = i;
+      hi = i;
     }
+    if (hi < lo) return;
     const c = this.geo.attributes.color as BufferAttribute;
-    c.clearUpdateRanges(); c.needsUpdate = true;
+    c.clearUpdateRanges(); c.addUpdateRange(lo * 16, (hi - lo + 1) * 16); c.needsUpdate = true;
   }
 
   dispose() { this.geo.dispose(); (this.mesh.material as MeshLambertMaterial).dispose(); this.mesh.removeFromParent(); }

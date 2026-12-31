@@ -892,6 +892,8 @@ Replaces the anonymous device profile below as the identity:
 
 > **Brighter still (v0.66.3).** Player asked for even brighter. uTone 0.88 → 0.97 with meadow desaturation 0.06 → 0.14 (brighter, not more saturated, so it stays off neon); palette grass #72B54F → #76BA54, gravel #B6A480 → #BEAC88.
 
+> **Shorter tyre trails (v0.66.4).** Player asked for shorter trails to cut load. CAP 3200 → 900 quads, SEG 0.7 → 1.0 m, lives grass 150→20 s, yard 240→30, snow 300→40, soil 420→45, ploughed 600→60. Fade pass every 500 ms (was 250) over live marks only, uploading just the changed colour range (it used to upload the whole buffer, ~200 KB, four times a second); nothing to do when no mark is showing; draw range limited to slots used.
+
 ### 18.2 Registration (who "belongs" to a farm)
 - Device identity: on first launch create `deviceFarmerProfile` in localStorage: `{ profileId: random 128-bit hex, gamertag, colour, keepsake }`. Gamertags only (P: never real names).
 - A farm has `farmers: Farmer[]` keyed by `profileId`. When a new profile joins a farm for the first time, the host is asked "Add **EliteRush** to the farm as a farmer?" ✓ → `joinFarmer` command (journal: "EliteRush joined the farm! 🎉", album photo).

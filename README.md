@@ -184,6 +184,7 @@ Milestone **M5.5 (real physics + fast tests)**:
 - **Sharp farm yards (v0.66.1)** — yards were drawn into the 1-pixel-per-metre ground texture and looked blurry and low-res up close. Every gravel yard (farmyard, co-op, mill, lumber yard) now has its own fine texture at 20 cm a pixel: grain, pebbles with light and shadow, crisp lane ruts and turning tracks, oil drips, and grass blades at the edges.
 - **Brighter, sunnier valley (v0.66.2)** — v0.66 had made the ground feel dark and dull. The meadow is a sunny green again (brighter, but not the old flat neon), and the yards are lighter, warmer gravel with softer dark patches; all the new detail stays.
 - **Brighter still (v0.66.3)** — one more step up: a light, fresh spring-green meadow and sunny sand-coloured yards, kept just short of the old neon look.
+- **Shorter tyre trails (v0.66.4)** — tyre marks now fade within seconds to a minute (grass ~20 s, yard ~30 s, snow ~40 s, soil ~45 s, ploughed ~60 s) instead of minutes, at most 900 marks instead of 3200, and fading no longer re-sends every mark to the graphics chip: only the ones still showing, twice a second.
 - **Fast tests**: game rules are unit-tested through `step()` (77 tests then, 96 now, in about 2 s) and the browser test is
   UI-only in `?test` mode, 3 screen sizes in parallel: about 25 s instead of 17 min (see *Tests* below).
 - Physics stays deterministic (`src/sim/physics.ts`, + − × ÷ √ only) and adds about 0.4 µs per tick; hired
