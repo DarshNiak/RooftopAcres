@@ -57,14 +57,14 @@ describe('tyre marks', () => {
     const at = (x: number, now: number) => { t.lay(s, v, tyres, { x, y: g.y }, { x: 1, y: 0 }, now, 0); t.frame(now, true); };
     for (let i = 0; i <= 100; i++) at(g.x + i * 0.1, i * 16);   // 10 m on the meadow, a frame at a time
     const n = shown(t);
-    expect(n).toBeGreaterThanOrEqual(2 * 13);
-    expect(n).toBeLessThanOrEqual(2 * 15);
+    expect(n).toBeGreaterThanOrEqual(2 * 9);
+    expect(n).toBeLessThanOrEqual(2 * 11);
     // the quads lie under the tyres: 0.8 m either side of the line driven
     const p = t.mesh.geometry.attributes.position.array as Float32Array;
     const zs = new Set<number>(); for (let i = 0; i < n; i++) zs.add(Math.round((p[i * 12 + 2] + p[i * 12 + 5]) / 2 * 10) / 10);
     expect([...zs].sort((a, b) => a - b)).toEqual([g.y - 0.8, g.y + 0.8]);
     // a 40 m jump (a reload, a neighbour's tow): no streak across the map
-    at(g.x + 40, 1700); at(g.x + 40.8, 1716);
+    at(g.x + 40, 1700); at(g.x + 41.2, 1716);
     expect(shown(t)).toBe(n + 2);
     // a lowered tool behind it works the soil itself
     const pl = s.vehicles.find(x => x.model === 'p_small')!;
@@ -74,14 +74,16 @@ describe('tyre marks', () => {
     expect(shown(t)).toBe(n + 2);
   });
 
-  it('marks fade out over their life, and a new farm starts clean', () => {
+  it('marks on the meadow are gone in about 20 s, and a new farm starts clean', () => {
     const s = farm(), t = new Tracks(new Scene()), g = meadow(s);
     const v = s.vehicles.find(v => v.model === 't_rusty')!;
     const tyres = [{ x: 0, z: 0, w: 0.4 }];
     for (let i = 0; i <= 10; i++) { t.lay(s, v, tyres, { x: g.x + i, y: g.y }, { x: 1, y: 0 }, 0, 0); }
     t.frame(0, true);
     expect(shown(t)).toBe(10);
-    t.frame(1000 * 60 * 10, true);    // 10 minutes later: the meadow has sprung back
+    t.frame(9000, true);              // 9 s on: still there, still dark
+    expect(shown(t)).toBe(10);
+    t.frame(21000, true);             // 21 s on: a short trail, the meadow has sprung back
     expect(shown(t)).toBe(0);
     for (let i = 0; i <= 10; i++) { t.lay(s, v, tyres, { x: g.x + i, y: g.y }, { x: 1, y: 0 }, 1e6, 0); }
     t.frame(1e6, true);
